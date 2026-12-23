@@ -1,0 +1,1 @@
+// Gửi CHAT_SEND, nhận CHAT_MESSAGE, truy vấn CHAT_HISTORY và CHAT_STATUS.
