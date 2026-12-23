@@ -17,13 +17,13 @@ Mọi lệnh dưới đây dùng `POST /api/v1/auth`, `Content-Type: application
 
 ## Khôi phục và kết thúc phiên
 
-- `RESUME_SESSION` gửi Bearer và `clientInfo` tùy chọn. Dùng phản hồi mới để cập nhật User, thời hạn và token. Nếu xác thực thất bại do `SESSION_EXPIRED` thì dọn phiên và về đăng nhập. Nếu kết nối tạm lỗi, giữ trạng thái chưa xác nhận.
+- `RESUME_SESSION` gửi Bearer và cùng `clientInfo` đã dùng khi `LOGIN`. Nếu phiên đã lưu trường này, Java kiểm tra khớp khi khôi phục. Mobile tự gắn trường này ở [ApiClient](../../lib/api/api_client.dart). Nếu server trả `SESSION_EXPIRED` thì dọn phiên và về đăng nhập. Nếu mạng tạm lỗi, giữ phiên ở trạng thái chưa xác nhận.
 - `LOGOUT` gửi Bearer của phiên đang dùng. Ngừng listener, xóa token và dữ liệu tạm gắn với người dùng. Nếu lỗi mạng, đừng thông báo server đã thu hồi phiên thành công.
 - Bốn lệnh email đã đăng nhập cùng hai lệnh sửa hồ sơ, mật khẩu ở [account.md](account.md). `RESUME_ROOM` là thao tác khác, chỉ dùng sau khi WSS đã xác thực.
 
 ## Quy tắc nhập
 
-Tên đăng nhập dài 1–50 ký tự, khi đăng ký không có khoảng trắng. Tên hiển thị sau khi cắt khoảng trắng dài 1–100. Email tối đa 255. Mật khẩu mới dài 8–128, có chữ hoa, chữ thường, chữ số và ký tự đặc biệt. Khi LOGIN chỉ kiểm tra độ dài 1–128 để hỗ trợ tài khoản cũ. Không trim mật khẩu. `clientInfo` chỉ dùng mô tả thiết bị hoặc phiên bản ứng dụng, server bỏ ký tự điều khiển và giới hạn 255.
+Tên đăng nhập dài 1–50 ký tự, khi đăng ký không có khoảng trắng. Tên hiển thị sau khi cắt khoảng trắng dài 1–100. Email tối đa 255. Mật khẩu mới dài 8–128, có chữ hoa, chữ thường, chữ số và ký tự đặc biệt. Khi LOGIN chỉ kiểm tra độ dài 1–128 để hỗ trợ tài khoản cũ. Không trim mật khẩu. Server có thể thu hồi phiên cũ khi đăng nhập lại cùng tài khoản với cùng `clientInfo`. Mỗi bản cài Mobile dùng một ID ngẫu nhiên riêng theo server.
 
 Trên luồng đăng ký có OTP, tài khoản được tạo khi xác minh thành công. OTP là chuỗi 6 chữ số, giữ số 0 ở đầu. Hiệu lực 5 phút, tối đa 5 lần đoán sai, các lần gửi cách nhau ít nhất 60 giây và tối đa 5 lần mỗi giờ theo email và mục đích. Dùng mã lỗi server để quyết định khi nào cho gửi lại. Khi dịch vụ OTP không gắn vào server, REGISTER có nhánh trả `OK` trực tiếp.
 

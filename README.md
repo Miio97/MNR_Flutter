@@ -4,7 +4,7 @@
 
 Ứng dụng **MNR_Flutter** dùng Dart và Flutter cho Android và iOS. Mục tiêu là thực hiện các nghiệp vụ của Desktop trên điện thoại, dùng chung Backend Java với Flutter Web. Repo Mobile có thể mở, phân tích và kiểm thử độc lập.
 
-**Bản bàn giao đầu tiên** đã có khung Android/iOS, màn hình khởi động, cấu hình và 7 file model. Khi chạy, ứng dụng chỉ hiển thị biểu tượng camera và tên Mini Meeting Room. Chưa gọi mạng, đăng nhập hoặc xin quyền thiết bị. Các file trong `api/`, `controller/` và `services/` mới có chú thích giao việc. Các thư mục trong `ui/` và `assets/` đang để trống.
+**Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, 7 file model và khung Android/iOS. Khi khởi động, ứng dụng tìm phiên đã lưu để xác minh với server. Màn hình vẫn chỉ hiển thị biểu tượng camera và tên ứng dụng. Nhóm tính năng tiếp tục viết 12 API nghiệp vụ, controller, giao diện và dịch vụ thiết bị. Mỗi nhóm dùng chung `SessionScope.of(context)`.
 
 - [Khởi chạy và kiểm tra](#khoi-chay)
 - [Phân công và tiêu chí nghiệm thu](#phan-cong)
@@ -35,7 +35,7 @@ flutter run
 - Android dùng `com.minimeeting.mnr_flutter`, iOS dùng `com.minimeeting.mnrFlutter`. Đây là mã định danh khởi tạo để phát triển. Cần thống nhất trước khi ký phát hành hoặc đăng ký dịch vụ thông báo.
 - Repo cha bỏ qua `/mobile_client/`. Khi lấy dự án ở máy mới, clone repo Mobile riêng. Các lệnh kiểm thử trong repo Mobile không cần repo cha. Không đưa vào Git tệp cấu hình máy, khóa ký, token hoặc thư mục build.
 
-**Kiểm tra tại thời điểm bàn giao** — 13 bài kiểm thử model và 1 bài khởi động giao diện đã đạt. Flutter không báo lỗi phân tích tĩnh. APK Android debug đã dựng được. Chưa kiểm thử cuộc gọi, quyền thiết bị hay kết nối Backend thật.
+**Kiểm tra** — Xem [cách chạy và phạm vi kiểm thử](docs/api/bridge.md#kiem-thu). Bài thử tích hợp với Java cần cấu hình riêng. Chưa thử cuộc gọi hay quyền camera, micro và chia sẻ màn hình.
 
 <a id="phan-cong"></a>
 ## 2. Phân công đề xuất và điều kiện bàn giao giữa các nhóm
@@ -61,8 +61,8 @@ Mỗi nhóm phụ trách cả màn hình và các thành phần giao diện thu�
 
 | Vị trí | Trách nhiệm |
 |---|---|
-| [`lib/main.dart`](lib/main.dart) | Điểm khởi chạy. Hiện dựng màn hình tên ứng dụng, hỗ trợ giao diện sáng và tối. Nhóm A phụ trách ghép điều hướng. |
-| [`lib/config.dart`](lib/config.dart) | Tên ứng dụng và biến biên dịch `API_BASE_URL`. Giá trị mặc định để trống. Không lưu mật khẩu hoặc khóa máy chủ. |
+| [`lib/main.dart`](lib/main.dart) | Tạo một SessionService, cung cấp SessionScope, quản lý vòng đời ứng dụng và màn hình đầu tiên. |
+| [`lib/config.dart`](lib/config.dart) | HTTPS mặc định `https://127.0.0.1:9443`, WSS từ server, Origin, chứng chỉ công khai và tạo ID yêu cầu. |
 | [`android/`](android/) | Vỏ ứng dụng Android, Gradle, cấu hình Kotlin và [AndroidManifest.xml](android/app/src/main/AndroidManifest.xml). |
 | [`ios/`](ios/) | Vỏ ứng dụng iOS, Xcode, Swift và [Info.plist](ios/Runner/Info.plist). |
 | [`assets/images/`](assets/images/), [`icons/`](assets/icons/), [`fonts/`](assets/fonts/) | Tài nguyên ứng dụng đã khai báo theo thư mục. Khi có font, thêm tên họ và biến thể vào pubspec. |
@@ -124,16 +124,18 @@ RoomJoinReply readJoin(Map<String, dynamic> body) {
 Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành công. Trường bắt buộc sai kiểu có thể phát sinh `TypeError`, lỗi định dạng có thể phát sinh `FormatException`. Chặn chúng ở biên nhận dữ liệu và thông báo lỗi phù hợp. Không dùng giá trị mặc định để biến yêu cầu thất bại thành thành công.
 
 <a id="nhiem-vu"></a>
-## 5. Nhiệm vụ của từng file cần triển khai
+## 5. Trách nhiệm từng file
 
 **UI → Controller → API hoặc Service.** UI hiển thị và nhận thao tác. Controller điều phối trạng thái. API đóng gói yêu cầu mạng. Service thao tác với thiết bị hoặc xử lý kỹ thuật. Model trao đổi dữ liệu giữa các phần. Tùy chọn giao diện cục bộ có thể chỉ cần Controller và Storage.
 
-### `lib/api/` · 14 file
+### `lib/api/` · 4 file dùng chung và 12 API nghiệp vụ
 
 | File | Nhóm | Nhiệm vụ cần triển khai |
 |---|---|---|
-| [`api_client.dart`](lib/api/api_client.dart) | A | Gửi HTTPS đến /api/v1, gắn Bearer và Idempotency-Key, xử lý timeout và lỗi. |
-| [`signaling_client.dart`](lib/api/signaling_client.dart) | A | Quản lý WSS /signaling, xác thực, heartbeat và ghép phản hồi theo requestId. |
+| [`api_client.dart`](lib/api/api_client.dart) | A | Đã có HTTPS /api/v1, Bearer, Idempotency-Key, JSON và truyền byte. |
+| [`signaling_client.dart`](lib/api/signaling_client.dart) | A | Đã có WSS /signaling, xác thực, heartbeat, requestId, sự kiện và kết nối lại. |
+| [`api_exception.dart`](lib/api/api_exception.dart) | A | Lỗi chung cho HTTPS, WSS và phiên. |
+| [`connection_state.dart`](lib/api/connection_state.dart) | A | Trạng thái kết nối signaling. |
 | [`auth_api.dart`](lib/api/auth_api.dart) | B | Đóng gói yêu cầu đăng ký, OTP, đăng nhập, khôi phục phiên và đăng xuất. |
 | [`account_api.dart`](lib/api/account_api.dart) | B | Trao đổi thông tin tài khoản và ảnh đại diện với Backend. |
 | [`room_api.dart`](lib/api/room_api.dart) | C | Tra cứu mã phòng, tạo, mở lại phòng và đăng ký nhận danh sách phòng. |
@@ -168,7 +170,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`game_controller.dart`](lib/controller/game_controller.dart) | G | Quản lý lượt chơi, đồng hồ và kết quả đã được máy chủ đồng bộ. |
 | [`settings_controller.dart`](lib/controller/settings_controller.dart) | B | Quản lý giao diện, thiết bị ưu tiên và các tùy chọn trên máy. |
 
-### `lib/services/` · 10 file
+### `lib/services/` · 11 file
 
 | File | Nhóm | Nhiệm vụ cần triển khai |
 |---|---|---|
@@ -180,7 +182,8 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`effect_service.dart`](lib/services/effect_service.dart) | G | Tải tài nguyên cục bộ và xử lý hiệu ứng trên khung hình camera. |
 | [`recording_service.dart`](lib/services/recording_service.dart) | G | Thu và lưu bản ghi trên thiết bị sau khi được cấp quyền. |
 | [`file_service.dart`](lib/services/file_service.dart) | D | Đọc, ghi tệp theo khối, kiểm tra checksum và quản lý tệp tạm. |
-| [`storage_service.dart`](lib/services/storage_service.dart) | A | Tách kho thông tin phiên bảo mật khỏi tùy chọn và cache theo tài khoản. |
+| [`storage_service.dart`](lib/services/storage_service.dart) | A | Đã có kho bảo mật theo server và tùy chọn theo tài khoản. |
+| [`session_service.dart`](lib/services/session_service.dart) | A | Nhận phiên đăng nhập, khôi phục, kết nối WSS, hết hạn và đăng xuất. |
 | [`permission_service.dart`](lib/services/permission_service.dart) | A | Kiểm tra và xin quyền hệ điều hành khi người dùng yêu cầu tính năng. |
 
 <a id="tich-hop"></a>
@@ -199,7 +202,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | Media | `GET /api/v1/ice`, MEDIA_WATCH, MEDIA_SOURCES và các lệnh PUBLISH/SUBSCRIBE | Media WebRTC đi qua Go/Pion SFU hoặc đường kết nối cá nhân do server chọn. Không đẩy frame qua WSS. |
 | Kết nối lại và rời phòng | RESUME_ROOM, LEAVE_ROOM | Giữ phiên độc lập theo phòng. Xác thực lại trước khi khôi phục. Phân biệt rời phòng, đóng phòng và đăng xuất. |
 
-**Máy chủ thử nghiệm.** Cổng mặc định của dự án là HTTPS 9443 và WSS 9444. Trên điện thoại, `127.0.0.1` là chính điện thoại. Khi tích hợp, nhóm A cần địa chỉ Backend và ICE mà điện thoại truy cập được, chứng chỉ được tin cậy, Origin được phép và cấu hình quyền mạng của ứng dụng. Sau khi API được viết, có thể truyền địa chỉ bằng `flutter run --dart-define=API_BASE_URL=https://meet.example.com:9443`. Tên miền này chỉ để minh họa. Bản khởi tạo chưa sử dụng địa chỉ để gửi request.
+**Máy chủ thử nghiệm** — Xem [cấu hình Android, LAN, Radmin và VPS](docs/api/bridge.md). Kết nối WebRTC sẽ cần cấu hình ICE và địa chỉ SFU truy cập được từ điện thoại.
 
 **Nguồn đối chiếu trong repo MiniMeetingRoom.** [Bộ tài liệu API](docs/api/README.md) mô tả backend tại commit `5d0396f`. Khi tích hợp với bản khác, đối chiếu các thay đổi của server trước khi sửa model.
 

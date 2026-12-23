@@ -2,7 +2,7 @@
 
 [Bàn giao Flutter](../../README.md) · [OpenAPI 3.0.3](openapi.yaml) · [Mẫu request và response](examples/README.md) · [Tra lỗi](error_codes.md)
 
-**Phạm vi** — giao thức v1 trên backend MiniMeetingRoom `5d0396f`, đối chiếu Model Mobile `cf95d65`. Tài liệu dùng được khi chỉ clone repo Flutter. Các đường dẫn Java trong từng trang tính từ `src/main/java/` của repo chính. Các ví dụ dùng dữ liệu giả. Tính năng mô tả là khả năng từ phía server, các file Dart trong `lib/api/` vẫn là khung cần triển khai.
+**Phạm vi** — giao thức v1 trên backend MiniMeetingRoom `5d0396f`. Tài liệu dùng được khi chỉ clone repo Flutter. Đường dẫn Java tính từ `src/main/java/` của repo chính. Các ví dụ dùng dữ liệu giả. Mobile đã có [HTTPS, WSS và quản lý phiên dùng chung](bridge.md). Các API nghiệp vụ sẽ dùng lớp này.
 
 ## Bắt đầu trong một buổi tích hợp
 
@@ -10,7 +10,7 @@
 2. Khi chưa có server, mở [dữ liệu mẫu](examples/README.md). Chạy `flutter test` từ thư mục chứa pubspec.yaml để kiểm tra model hiện có với [fixture gốc](../../test/fixtures/server.json). Các file mẫu mới là dữ liệu minh họa độc lập, không tự chạy khi gọi flutter test.
 3. Khi có server, gọi health và config. Đăng nhập, lấy token và kết nối tới signalingUrl do config trả về. Không nhầm cổng WSS với socket TCP của Desktop.
 4. Thử mốc đầu tiên với hai tài khoản thử. Một bên tạo phòng, vào bằng JOIN_ROOM. Bên còn lại tra cứu, tham gia, gửi tin, xem ACK và push. Kiểm tra rời phòng. Chỉ thử lệnh đóng, xóa hay đổi mật khẩu trên dữ liệu thử được phép.
-5. [config.dart](../../lib/config.dart) đọc `API_BASE_URL` khi build. Ví dụ `flutter run --dart-define=API_BASE_URL=https://meet.example.invalid:9443`. Thay host minh họa trước khi dùng. Nhóm Mobile cần nối biến này với api_client.dart khi triển khai HTTP.
+5. [config.dart](../../lib/config.dart) đọc `API_BASE_URL` khi build. Xem [cách chạy với server local và thiết bị thật](bridge.md).
 
 ## Dùng openapi.yaml
 
