@@ -1,1 +1,215 @@
-# MNR_Flutter
+# Mini Meeting Room · Bàn giao Flutter Mobile
+
+Ứng dụng **MNR_Flutter** dùng Dart và Flutter cho Android và iOS. Mục tiêu là thực hiện các nghiệp vụ của Desktop trên điện thoại, dùng chung Backend Java với Flutter Web. Repo Mobile có thể mở, phân tích và kiểm thử độc lập.
+
+**Bản bàn giao đầu tiên** đã có khung Android/iOS, màn hình khởi động, cấu hình và 7 file model. Khi chạy, ứng dụng chỉ hiển thị biểu tượng camera và tên Mini Meeting Room. Chưa gọi mạng, đăng nhập hoặc xin quyền thiết bị. Các file trong `api/`, `controller/` và `services/` mới có chú thích giao việc. Các thư mục trong `ui/` và `assets/` đang để trống.
+
+- [Khởi chạy và kiểm tra](#khoi-chay)
+- [Phân công và tiêu chí nghiệm thu](#phan-cong)
+- [Các thư mục và file nền tảng](#nen-tang)
+- [Cách dùng model hiện có](#model)
+- [Nhiệm vụ của từng file API, Controller và Service](#nhiem-vu)
+- [Luồng tích hợp và quy tắc dữ liệu](#tich-hop)
+
+<a id="khoi-chay"></a>
+## 1. Khởi chạy và kiểm tra
+
+Môi trường đã dùng trên Windows gồm Flutter 3.50.2 và Dart 3.14.2. Tên package Dart là `mnr_flutter`. Thư mục dự án có `pubspec.yaml` ở ngay cạnh `README.md`.
+
+Mở terminal tại gốc **repo Mobile**. Nếu đặt cạnh dự án chính thì đường dẫn là `MiniMeetingRoom/mobile_client/MNR_Flutter/`. Kiểm tra kết quả lệnh đầu trỏ đúng vào repo này trước khi thao tác Git.
+
+```shell
+git rev-parse --show-toplevel
+flutter doctor -v
+flutter pub get
+flutter analyze
+flutter test
+flutter devices
+flutter run
+```
+
+- Android cần Android SDK và thiết bị hoặc máy ảo khi chạy. Dùng `flutter build apk --debug` để tạo `build/app/outputs/flutter-apk/app-debug.apk`.
+- iOS cần máy macOS có Xcode. Chọn thiết bị hoặc simulator bằng `flutter run -d <device-id>`. Bản bàn giao này chưa được biên dịch trên macOS.
+- Android dùng `com.minimeeting.mnr_flutter`, iOS dùng `com.minimeeting.mnrFlutter`. Đây là mã định danh khởi tạo để phát triển. Cần thống nhất trước khi ký phát hành hoặc đăng ký dịch vụ thông báo.
+- Repo cha bỏ qua `/mobile_client/`. Khi lấy dự án ở máy mới, clone repo Mobile riêng. Các lệnh kiểm thử trong repo Mobile không cần repo cha. Không đưa vào Git tệp cấu hình máy, khóa ký, token hoặc thư mục build.
+
+**Kiểm tra tại thời điểm bàn giao** — 13 bài kiểm thử model và 1 bài khởi động giao diện đã đạt. Flutter không báo lỗi phân tích tĩnh. APK Android debug đã dựng được. Chưa kiểm thử cuộc gọi, quyền thiết bị hay kết nối Backend thật.
+
+<a id="phan-cong"></a>
+## 2. Phân công đề xuất và điều kiện bàn giao giữa các nhóm
+
+Các chữ A–G là nhóm việc, có thể gộp tùy nhân lực. Trưởng nhóm điền người phụ trách trước khi bắt đầu. Các tiêu chí dưới đây dành cho phần sẽ triển khai.
+
+| Nhóm | Người nhận | Phạm vi | Phụ thuộc và kết quả cần kiểm chứng |
+|---|---|---|---|
+| A | … | Nền tảng, HTTPS, WSS, lưu trữ, quyền, cấu hình và giao diện dùng chung | Làm trước. Đọc được cấu hình, xử lý lỗi mạng, ghép đúng phản hồi theo requestId. Phối hợp B xác thực WSS. |
+| B | … | Đăng ký, OTP, đăng nhập, tài khoản, cài đặt | Dùng A. Đăng nhập bằng tài khoản thử, mở lại ứng dụng vẫn xác minh được phiên, đăng xuất dọn dữ liệu của tài khoản đó. |
+| C | … | Sảnh, lịch sử, tạo và tham gia phòng, thành viên, chuyển host | Dùng A và B. Hai thiết bị vào cùng phòng, kiểm tra duyệt, khóa, mất kết nối, chuyển host và đóng phòng. |
+| D | … | Chat và tệp | Dùng phiên của C. Không trùng tin khi nhận cả ACK và push. Truyền hai chiều với Desktop, hủy và tải tiếp đúng tệp. |
+| E | … | Camera, thoại, chia sẻ màn hình và chất lượng mạng | Dùng quyền từ A và phiên từ C. Kiểm thử trên thiết bị thật, kiểm tra hình và tiếng hai chiều, giải phóng thiết bị sau khi rời. |
+| F | … | Lịch hẹn, hộp thư và lời mời | Dùng A và B. Kiểm tra ngày Việt Nam, khung giờ mở và số chưa đọc. Phối hợp C để mở cuộc họp. |
+| G | … | Hiệu ứng, ghi hình, cộng tác và trò chơi | Dùng C và E theo chức năng. Kiểm tra quyền trước khi xử lý, cô lập dữ liệu giữa các phòng. |
+
+**Mốc đầu tiên nên hoàn thành** là đăng nhập → sảnh → tạo phòng → tham gia từ Web hoặc Desktop → gửi một tin → rời phòng. Dùng [dữ liệu mẫu](test/fixtures/server.json) để phát triển giao diện và model trong lúc nhóm A hoàn thiện kết nối.
+
+Mỗi nhóm phụ trách cả màn hình và các thành phần giao diện thuộc nghiệp vụ của mình. Đề xuất dùng `ChangeNotifier` cho trạng thái và chỉ bổ sung Provider khi triển khai phần quản lý trạng thái. Chưa có Provider, WebRTC hay thư viện kết nối mạng chuyên dụng trong bản khởi tạo.
+
+<a id="nen-tang"></a>
+## 3. Thư mục và file nền tảng
+
+| Vị trí | Trách nhiệm |
+|---|---|
+| [`lib/main.dart`](lib/main.dart) | Điểm khởi chạy. Hiện dựng màn hình tên ứng dụng, hỗ trợ giao diện sáng và tối. Nhóm A phụ trách ghép điều hướng. |
+| [`lib/config.dart`](lib/config.dart) | Tên ứng dụng và biến biên dịch `API_BASE_URL`. Giá trị mặc định để trống. Không lưu mật khẩu hoặc khóa máy chủ. |
+| [`android/`](android/) | Vỏ ứng dụng Android, Gradle, cấu hình Kotlin và [AndroidManifest.xml](android/app/src/main/AndroidManifest.xml). |
+| [`ios/`](ios/) | Vỏ ứng dụng iOS, Xcode, Swift và [Info.plist](ios/Runner/Info.plist). |
+| [`assets/images/`](assets/images/), [`icons/`](assets/icons/), [`fonts/`](assets/fonts/) | Tài nguyên ứng dụng đã khai báo theo thư mục. Khi có font, thêm tên họ và biến thể vào pubspec. |
+| [`pubspec.yaml`](pubspec.yaml), [`pubspec.lock`](pubspec.lock) | Khai báo package, SDK, tài nguyên và cố định phiên bản thư viện của ứng dụng. |
+| [`analysis_options.yaml`](analysis_options.yaml) | Quy tắc phân tích Dart. |
+| [`.gitignore`](.gitignore), [`.metadata`](.metadata) | Loại dữ liệu sinh ra khi build và lưu thông tin dự án để Flutter quản lý nâng cấp. |
+| [`test/model_contract_test.dart`](test/model_contract_test.dart) | Đọc dữ liệu mẫu, kiểm tra kiểu ID, trạng thái, tin nhắn, tệp, lịch và đơn vị đo. |
+| [`test/fixtures/server.json`](test/fixtures/server.json) | Dữ liệu giả tạo bằng Gson, các record Java, RoomChatStore và FileCatalog. Token, mã phòng và thông tin người dùng đều là mẫu. |
+| [`test/widget_test.dart`](test/widget_test.dart) | Kiểm tra ứng dụng khởi động độc lập. Thay kỳ vọng khi chuyển sang màn hình đầu tiên có nghiệp vụ. |
+
+### Giao diện trong `lib/ui/`
+
+| Thư mục | Khi sử dụng | Ví dụ sắp triển khai |
+|---|---|---|
+| [`screens/`](lib/ui/screens/) | Màn hình có điều hướng riêng | Đăng nhập, trang chủ, phòng họp |
+| [`components/`](lib/ui/components/) | Thành phần ghép vào màn hình | Ô video, thanh công cụ, thẻ phòng |
+| [`dialogs/`](lib/ui/dialogs/) | Quyết định cần xác nhận | Rời phòng, chuyển host, đóng phòng |
+| [`sheets/`](lib/ui/sheets/) | Bảng trượt từ dưới lên | Chat, thành viên, duyệt, tệp |
+| [`overlays/`](lib/ui/overlays/) | Nội dung nổi trên màn hình | Thống kê mạng, biểu cảm, trạng thái kết nối lại |
+| [`theme/`](lib/ui/theme/) | Quy chuẩn hiển thị dùng chung | Màu, kích thước chữ, giao diện sáng và tối |
+
+Các tệp `.gitkeep` chỉ giữ thư mục trống trong Git. Đóng một sheet hoặc dialog không kết thúc phiên họp.
+
+<a id="model"></a>
+## 4. Model đã triển khai
+
+Mỗi model đọc **đúng đối tượng JSON bên trong phản hồi**. Với WSS, tầng signaling kiểm tra phong bì trước khi chuyển `body` cho nhóm nghiệp vụ. Các file này không mở kết nối, không ghi cache và không truy vấn MySQL.
+
+| File | Kiểu dữ liệu và cách sử dụng |
+|---|---|
+| [`user.dart`](lib/model/user.dart) | `AuthResponse` nhận kết quả auth hoặc danh sách phòng. `User` nhận thông tin công khai trong `user`. Có thể thiếu email hoặc người dùng khi xác thực thất bại. Token và mã xác nhận nằm ngoài User. |
+| [`room.dart`](lib/model/room.dart) | `CreateRoomRequest` tạo body gửi đi. `RoomPreview` đọc `preview`. `Room` đọc snapshot trong `room`. `RoomJoinReply` đọc `body.join`. `RoomType.fromCode` nhận cả mã loại phòng cũ. |
+| [`room.dart`](lib/model/room.dart) | `RoomInfo` cho sảnh và `collaborationRoom`. `RoomCatalog` cho danh sách hoặc thay đổi. `RoomDelta` đọc `body.delta`. `AdmissionState` đọc `body.admission` gồm `RoomResponse` và `RoomView` phục vụ quản lý phòng. |
+| [`participant.dart`](lib/model/participant.dart) | `Participant` là thành viên phiên họp. `MediaState` tách trạng thái yêu cầu và phát thật. `RoomParticipant` là danh tính tài khoản. `AdmissionMember` dùng trong danh sách thành viên và chờ duyệt. |
+| [`message.dart`](lib/model/message.dart) | `ChatSend` tạo nội dung gửi. `ChatAck` đọc xác nhận và trạng thái. `Message` đọc tin đẩy và lịch sử. Tin lịch sử có thể thiếu `clientMessageId`. |
+| [`meeting_file.dart`](lib/model/meeting_file.dart) | `MeetingFile` chứa metadata công khai. `FilePage` cho trang danh sách. `FileDelta` cho thay đổi theo phiên bản. Không lưu nội dung nhị phân trong model. |
+| [`schedule.dart`](lib/model/schedule.dart) | `ScheduleBoard` đọc `SCHEDULE_VIEW`. `Schedule` đọc từng lịch và `body.meeting`. Ngày lịch là chuỗi theo giờ Việt Nam. Thời điểm lưu UTC. Không có giờ kết thúc. |
+| [`network_stats.dart`](lib/model/network_stats.dart) | `NetworkStats` chứa một chiều của một luồng trên máy. RTT và jitter tính bằng ms, mất gói theo %, bitrate theo bit/s. Trường `bitrateKbps` phục vụ hiển thị. Dữ liệu thiếu hoặc ngoài miền là null. |
+
+### Ví dụ sử dụng trong API hoặc Controller
+
+```dart
+import 'package:mnr_flutter/model/room.dart';
+
+RoomJoinReply readJoin(Map<String, dynamic> body) {
+  return RoomJoinReply.fromJson(body['join'] as Map<String, dynamic>);
+}
+```
+
+| Trường | Kiểu | Dùng ở đâu |
+|---|---|---|
+| `RoomInfo.id` hoặc `Room.databaseRoomId` | int | Điều khiển phòng qua HTTPS, metadata tệp |
+| `Room.roomId` | String | Phiên WSS, đăng ký media và khôi phục kết nối |
+| `Room.joinCode` hoặc `RoomInfo.code` | String | Mã mời hiển thị cho người dùng |
+| `Participant.participantId` | String | Thành viên trong đúng phiên họp, chuyển host |
+| `RoomParticipant.userId` | int | Danh tính tài khoản, danh sách duyệt |
+| `Message.id` và `clientMessageId` | int và String | ID tin do server cấp và mã đối chiếu do client tạo |
+
+Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành công. Trường bắt buộc sai kiểu có thể phát sinh `TypeError`, lỗi định dạng có thể phát sinh `FormatException`. Chặn chúng ở biên nhận dữ liệu và thông báo lỗi phù hợp. Không dùng giá trị mặc định để biến yêu cầu thất bại thành thành công.
+
+<a id="nhiem-vu"></a>
+## 5. Nhiệm vụ của từng file cần triển khai
+
+**UI → Controller → API hoặc Service.** UI hiển thị và nhận thao tác. Controller điều phối trạng thái. API đóng gói yêu cầu mạng. Service thao tác với thiết bị hoặc xử lý kỹ thuật. Model trao đổi dữ liệu giữa các phần. Tùy chọn giao diện cục bộ có thể chỉ cần Controller và Storage.
+
+### `lib/api/` · 14 file
+
+| File | Nhóm | Nhiệm vụ cần triển khai |
+|---|---|---|
+| [`api_client.dart`](lib/api/api_client.dart) | A | Gửi HTTPS đến /api/v1, gắn Bearer và Idempotency-Key, xử lý timeout và lỗi. |
+| [`signaling_client.dart`](lib/api/signaling_client.dart) | A | Quản lý WSS /signaling, xác thực, heartbeat và ghép phản hồi theo requestId. |
+| [`auth_api.dart`](lib/api/auth_api.dart) | B | Đóng gói yêu cầu đăng ký, OTP, đăng nhập, khôi phục phiên và đăng xuất. |
+| [`account_api.dart`](lib/api/account_api.dart) | B | Trao đổi thông tin tài khoản và ảnh đại diện với Backend. |
+| [`room_api.dart`](lib/api/room_api.dart) | C | Tra cứu mã phòng, tạo, mở lại phòng và đăng ký nhận danh sách phòng. |
+| [`meeting_api.dart`](lib/api/meeting_api.dart) | C | Tham gia, khôi phục, rời phòng và gửi lệnh quản lý thành viên, chờ duyệt. |
+| [`chat_api.dart`](lib/api/chat_api.dart) | D | Gửi CHAT_SEND, nhận CHAT_MESSAGE, truy vấn CHAT_HISTORY và CHAT_STATUS. |
+| [`file_api.dart`](lib/api/file_api.dart) | D | Đóng gói khung MMRF qua HTTPS và đồng bộ danh sách tệp qua WSS. |
+| [`media_api.dart`](lib/api/media_api.dart) | E | Lấy cấu hình ICE và trao đổi tín hiệu phát, nhận hoặc dừng media qua WSS. |
+| [`schedule_api.dart`](lib/api/schedule_api.dart) | F | Gửi yêu cầu xem, đặt, sửa, hủy và mở lịch hẹn qua WSS. |
+| [`notification_api.dart`](lib/api/notification_api.dart) | F | Đồng bộ hộp thư, lời mời, trạng thái đã đọc và yêu cầu xóa thông báo. |
+| [`effect_api.dart`](lib/api/effect_api.dart) | G | Trao đổi danh mục hiệu ứng và nhận thay đổi từ máy chủ. |
+| [`collaboration_api.dart`](lib/api/collaboration_api.dart) | G | Đồng bộ bảng trắng, tài liệu, ghi chú và nét vẽ theo phiên họp. |
+| [`game_api.dart`](lib/api/game_api.dart) | G | Gửi lệnh trò chơi và nhận trạng thái do máy chủ xác nhận. |
+
+### `lib/controller/` · 16 file
+
+| File | Nhóm | Nhiệm vụ cần triển khai |
+|---|---|---|
+| [`auth_controller.dart`](lib/controller/auth_controller.dart) | B | Điều phối đăng nhập, OTP, khôi phục phiên và dọn phiên khi đăng xuất. |
+| [`account_controller.dart`](lib/controller/account_controller.dart) | B | Quản lý trạng thái hồ sơ, đổi mật khẩu và ảnh đại diện. |
+| [`home_controller.dart`](lib/controller/home_controller.dart) | C | Đồng bộ sảnh, lịch sử và danh sách phòng theo watchId và revision. |
+| [`room_controller.dart`](lib/controller/room_controller.dart) | C | Điều phối tạo phòng, nhập mã, xem trước và chờ chủ phòng duyệt. |
+| [`meeting_controller.dart`](lib/controller/meeting_controller.dart) | C | Điều phối vòng đời từng phiên họp, sự kiện phòng, kết nối lại và rời phòng. |
+| [`participant_controller.dart`](lib/controller/participant_controller.dart) | C | Quản lý danh sách thành viên, chờ duyệt, quyền và chuyển chủ phòng. |
+| [`chat_controller.dart`](lib/controller/chat_controller.dart) | D | Quản lý tin tạm, xác nhận gửi, chống trùng và tải lịch sử theo trang. |
+| [`file_controller.dart`](lib/controller/file_controller.dart) | D | Theo dõi danh sách tệp, tiến độ, hủy và tiếp tục truyền tệp. |
+| [`media_controller.dart`](lib/controller/media_controller.dart) | E | Điều phối trạng thái camera, micro, chia sẻ và video cần nhận theo phòng. |
+| [`schedule_controller.dart`](lib/controller/schedule_controller.dart) | F | Quản lý ngày được chọn, khung giờ và trạng thái đặt hoặc mở lịch hẹn. |
+| [`notification_controller.dart`](lib/controller/notification_controller.dart) | F | Cập nhật hộp thư, lời mời và số thông báo chưa đọc. |
+| [`recording_controller.dart`](lib/controller/recording_controller.dart) | G | Quản lý quyền ghi hình, trạng thái ghi và thư viện bản ghi. |
+| [`effect_controller.dart`](lib/controller/effect_controller.dart) | G | Quản lý lựa chọn sticker, bộ lọc và nền theo quyền của thành viên. |
+| [`collaboration_controller.dart`](lib/controller/collaboration_controller.dart) | G | Quản lý phiên bản và trạng thái bảng trắng, tài liệu, ghi chú, nét vẽ. |
+| [`game_controller.dart`](lib/controller/game_controller.dart) | G | Quản lý lượt chơi, đồng hồ và kết quả đã được máy chủ đồng bộ. |
+| [`settings_controller.dart`](lib/controller/settings_controller.dart) | B | Quản lý giao diện, thiết bị ưu tiên và các tùy chọn trên máy. |
+
+### `lib/services/` · 10 file
+
+| File | Nhóm | Nhiệm vụ cần triển khai |
+|---|---|---|
+| [`camera_service.dart`](lib/services/camera_service.dart) | E | Mở, chuyển và giải phóng camera dùng cho xem trước và phát video. |
+| [`audio_service.dart`](lib/services/audio_service.dart) | E | Quản lý micro, đường phát âm thanh, loa, tai nghe và gián đoạn âm thanh. |
+| [`webrtc_service.dart`](lib/services/webrtc_service.dart) | E | Quản lý PeerConnection, track, SDP, ICE và thống kê WebRTC theo phiên. |
+| [`screen_share_service.dart`](lib/services/screen_share_service.dart) | E | Điều khiển thu màn hình và dừng chia sẻ bằng cơ chế của Android và iOS. |
+| [`adaptive_video_service.dart`](lib/services/adaptive_video_service.dart) | E | Đánh giá mẫu mạng, điều chỉnh video tự động và ưu tiên thoại. |
+| [`effect_service.dart`](lib/services/effect_service.dart) | G | Tải tài nguyên cục bộ và xử lý hiệu ứng trên khung hình camera. |
+| [`recording_service.dart`](lib/services/recording_service.dart) | G | Thu và lưu bản ghi trên thiết bị sau khi được cấp quyền. |
+| [`file_service.dart`](lib/services/file_service.dart) | D | Đọc, ghi tệp theo khối, kiểm tra checksum và quản lý tệp tạm. |
+| [`storage_service.dart`](lib/services/storage_service.dart) | A | Tách kho thông tin phiên bảo mật khỏi tùy chọn và cache theo tài khoản. |
+| [`permission_service.dart`](lib/services/permission_service.dart) | A | Kiểm tra và xin quyền hệ điều hành khi người dùng yêu cầu tính năng. |
+
+<a id="tich-hop"></a>
+## 6. Luồng tích hợp với Java Backend
+
+| Giai đoạn | Trao đổi | Điểm cần kiểm tra |
+|---|---|---|
+| Khởi động | `GET /api/v1/health` và `GET /api/v1/config` | Đọc `signalingUrl`, phiên bản giao thức và khả năng truyền tệp. |
+| Tài khoản | `POST /api/v1/auth`, `POST /api/v1/avatar/{get,upload,delete}` | Truyền token trong Authorization khi cần. Ảnh có cơ chế vé riêng. |
+| Kết nối thời gian thực | WSS `/signaling`, `SERVER_WELCOME`, `AUTHENTICATE`, `HEARTBEAT` | Kiểm tra Origin khi bắt tay. Ghép ACK theo requestId, loại sự kiện cũ theo serverEpoch, connectionId và generation. |
+| Sảnh | `GET /api/v1/rooms`, `ROOM_CATALOG_WATCH` và `ROOM_CATALOG_CHANGED` | Tách dữ liệu theo watchId. Nếu thiếu revision thì lấy lại snapshot. Phân biệt cleaning, removed và evicted. |
+| Vào phòng | `POST /api/v1/rooms` với CREATE_ROOM hoặc LOOKUP_ROOM, sau đó WSS JOIN_ROOM | Giữ Idempotency-Key cho cùng yêu cầu tạo. APPROVAL_PENDING chuyển sang chờ duyệt. Kiểm tra ADMISSION_STATUS. |
+| Trong phòng | `POST /api/v1/room-control`, WSS GET_ADMISSION_VIEW, SET_LOCKED, KICK | Dùng quyền từ server. Revision phòng và version của danh sách chờ là độc lập. Chỉ áp dụng delta khi đúng phòng và liên tiếp. |
+| Chat | CHAT_SEND, CHAT_SENT, CHAT_MESSAGE, CHAT_HISTORY, CHAT_STATUS | Đối chiếu tin tạm theo clientMessageId và ID server trong đúng phòng. Khi timeout kiểm tra trạng thái trước khi quyết định thử lại. |
+| Tệp | `POST /api/v1/transfers`, WSS FILES_WATCH | HTTPS dùng khung MMRF, không gửi tệp dạng JSON. Theo dõi `transport:id`. Tải lại trang nếu thiếu phiên bản. |
+| Media | `GET /api/v1/ice`, MEDIA_WATCH, MEDIA_SOURCES và các lệnh PUBLISH/SUBSCRIBE | Media WebRTC đi qua Go/Pion SFU hoặc đường kết nối cá nhân do server chọn. Không đẩy frame qua WSS. |
+| Kết nối lại và rời phòng | RESUME_ROOM, LEAVE_ROOM | Giữ phiên độc lập theo phòng. Xác thực lại trước khi khôi phục. Phân biệt rời phòng, đóng phòng và đăng xuất. |
+
+**Máy chủ thử nghiệm.** Cổng mặc định của dự án là HTTPS 9443 và WSS 9444. Trên điện thoại, `127.0.0.1` là chính điện thoại. Khi tích hợp, nhóm A cần địa chỉ Backend và ICE mà điện thoại truy cập được, chứng chỉ được tin cậy, Origin được phép và cấu hình quyền mạng của ứng dụng. Sau khi API được viết, có thể truyền địa chỉ bằng `flutter run --dart-define=API_BASE_URL=https://meet.example.com:9443`. Tên miền này chỉ để minh họa. Bản khởi tạo chưa sử dụng địa chỉ để gửi request.
+
+**Nguồn đối chiếu trong repo MiniMeetingRoom.** Đọc các file trong working tree tương ứng với bản bàn giao. Thư mục `server/api` được tách cục bộ sau commit `4286735`, nên cần lấy cả thay đổi Backend khi tích hợp.
+
+- `src/main/java/common/{auth,meeting,room,filetransfer}` định nghĩa dữ liệu chung. `server/api/ApiRouter.java` định tuyến HTTPS. `server/api/websocket/WebSignalServer.java` nhận WSS.
+- `src/main/java/server/signalingapi/{MeetingHandler,RoomChatStore,FileCatalog}.java` định nghĩa tên lệnh, phản hồi chat và danh sách tệp. `src/main/java/server/meeting/RoomCatalog.java` quản lý sự kiện sảnh.
+- `web_client/lib/core/api_client.dart` và `web_client/lib/signaling/signaling_client.dart` là ví dụ giao tiếp hiện có. Tách phần phụ thuộc trình duyệt khi triển khai Mobile.
+
+## 7. Kiểm tra trước khi bàn giao một chức năng
+
+- [ ] Có người phụ trách, mô tả rõ điều kiện thành công và tình huống lỗi.
+- [ ] Có kiểm thử cho dữ liệu hợp lệ, thiếu trường, mất kết nối hoặc bị từ chối quyền nếu liên quan.
+- [ ] Gỡ listener, timer, track và kết nối theo đúng vòng đời. Đổi trang hoặc đóng sheet không tạo kết nối thừa.
+- [ ] Không ghi token, PIN, OTP, SDP hay dữ liệu riêng tư vào log hoặc fixture. Dùng dữ liệu giả.
+- [ ] Chạy `dart format lib test`, `flutter analyze` và `flutter test`. Với tính năng phần cứng, ghi rõ hệ điều hành và thiết bị đã thử.
+- [ ] Kiểm tra Git ở gốc repo Mobile và cập nhật trạng thái trong README khi chức năng hoàn tất.

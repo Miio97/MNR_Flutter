@@ -1,0 +1,240 @@
+{
+  "auth": {
+    "success": true,
+    "code": "OK",
+    "message": "OK",
+    "user": {
+      "id": 9,
+      "username": "demo",
+      "displayName": "Ngọc",
+      "email": "demo@example.invalid",
+      "emailVerified": true
+    },
+    "token": "fake-token-test-only",
+    "expiresAt": "2026-05-05T09:00:00.123Z",
+    "rooms": []
+  },
+  "list": {
+    "success": true,
+    "code": "OK",
+    "message": "Đã tải danh sách phòng.",
+    "rooms": [
+      {
+        "id": 71,
+        "name": "Họp thử",
+        "code": "MMR-TEST",
+        "hostId": 9,
+        "createdAt": "2026-05-05T08:00:00.123Z",
+        "status": "DANG_HOAT_DONG",
+        "locked": false,
+        "capacity": 20,
+        "people": 1,
+        "participants": [
+          {
+            "userId": 9,
+            "displayName": "Ngọc",
+            "role": "CHU_PHONG"
+          }
+        ],
+        "roomType": "MEETING"
+      }
+    ],
+    "hasMoreRooms": false
+  },
+  "preview": {
+    "roomId": "r_demo",
+    "joinCode": "MMR-TEST",
+    "name": "Họp thử",
+    "status": "ACTIVE",
+    "locked": false,
+    "capacity": 20,
+    "participantCount": 1,
+    "roomType": "MEETING"
+  },
+  "join": {
+    "selfParticipantId": "p_demo",
+    "room": {
+      "roomId": "r_demo",
+      "joinCode": "MMR-TEST",
+      "name": "Họp thử",
+      "status": "ACTIVE",
+      "locked": false,
+      "capacity": 20,
+      "hostParticipantId": "p_demo",
+      "revision": 12,
+      "participants": [
+        {
+          "participantId": "p_demo",
+          "displayName": "Ngọc",
+          "role": "HOST",
+          "mediaState": {
+            "micRequested": false,
+            "cameraRequested": true,
+            "shareRequested": false,
+            "audioPublishing": false,
+            "videoPublishing": false,
+            "sharePublishing": false
+          },
+          "stickersAllowed": false
+        }
+      ],
+      "collaborationRoom": {
+        "id": 71,
+        "name": "Họp thử",
+        "code": "MMR-TEST",
+        "hostId": 9,
+        "createdAt": "2026-05-05T08:00:00.123Z",
+        "status": "DANG_HOAT_DONG",
+        "locked": false,
+        "capacity": 20,
+        "people": 1,
+        "participants": [
+          {
+            "userId": 9,
+            "displayName": "Ngọc",
+            "role": "CHU_PHONG"
+          }
+        ],
+        "roomType": "MEETING"
+      },
+      "roomType": "MEETING"
+    }
+  },
+  "delta": {
+    "revision": 13,
+    "locked": true
+  },
+  "admission": {
+    "roomId": "r_demo",
+    "version": 5,
+    "state": {
+      "success": true,
+      "code": "OK",
+      "message": "",
+      "room": {
+        "id": 71,
+        "name": "Họp thử",
+        "code": "MMR-TEST",
+        "capacity": 20,
+        "locked": false,
+        "approval": true,
+        "closed": false
+      },
+      "ticket": "p_demo",
+      "members": [],
+      "waiting": [
+        {
+          "userId": 10,
+          "name": "Minh",
+          "host": false,
+          "microphone": false,
+          "camera": false
+        }
+      ],
+      "pending": false
+    }
+  },
+  "push": {
+    "id": 1,
+    "userId": 9,
+    "displayName": "Ngọc",
+    "content": "Xin chào!",
+    "sentAt": "2026-05-05T08:00:00.123Z",
+    "clientMessageId": "client_1"
+  },
+  "ack": {
+    "ok": true,
+    "id": 1,
+    "clientMessageId": "client_1",
+    "sentAt": "2026-05-05T08:00:00.123Z"
+  },
+  "history": {
+    "messages": [
+      {
+        "id": 1,
+        "userId": 9,
+        "displayName": "Ngọc",
+        "content": "Xin chào!",
+        "sentAt": "2026-05-05T08:00:00.123Z"
+      }
+    ]
+  },
+  "status": {
+    "messages": [
+      {
+        "ok": true,
+        "id": 1,
+        "clientMessageId": "client_1",
+        "sentAt": "2026-05-05T08:00:00.123Z"
+      }
+    ]
+  },
+  "file": {
+    "id": 44,
+    "roomId": 71,
+    "userId": 9,
+    "senderName": "Ngọc",
+    "originalName": "ảnh.png",
+    "mimeType": "image/png",
+    "sizeBytes": 70000,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "createdAt": "2026-05-05T08:00:00.123Z"
+  },
+  "filePage": {
+    "files": [
+      {
+        "id": 44,
+        "roomId": 71,
+        "userId": 9,
+        "senderName": "Ngọc",
+        "originalName": "ảnh.png",
+        "mimeType": "image/png",
+        "sizeBytes": 70000,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "createdAt": "2026-05-05T08:00:00.123Z",
+        "transport": "server"
+      },
+      {
+        "id": 44,
+        "roomId": 71,
+        "userId": 9,
+        "senderName": "Ngọc",
+        "originalName": "ảnh.png",
+        "mimeType": "image/png",
+        "sizeBytes": 70000,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "createdAt": "2026-05-05T08:00:00.123Z",
+        "transport": "rtc"
+      }
+    ],
+    "version": 1,
+    "next": 2,
+    "more": false
+  },
+  "fileDelta": {
+    "baseVersion": 1,
+    "version": 2,
+    "added": [],
+    "removed": [
+      "rtc:44"
+    ]
+  },
+  "board": {
+    "slots": [
+      "2026-05-05T17:15:00Z"
+    ],
+    "meetings": [
+      {
+        "joinCode": "MMR-TEST",
+        "title": "Họp thử",
+        "startsAt": "2026-05-05T17:15:00Z",
+        "reserved": true,
+        "hasPin": true,
+        "roomType": "CLASSROOM"
+      }
+    ],
+    "date": "2026-05-06",
+    "earliestDate": "2026-05-05",
+    "openWindowMinutes": 15
+  }
+}
