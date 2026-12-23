@@ -4,8 +4,10 @@ import 'app_colors.dart';
 import 'app_dimensions.dart';
 import 'app_text_styles.dart';
 
-/// Chủ đề Sáng và Tối thống nhất theo thiết kế Mini Meeting Room.
+/// Chủ đề Sáng và Tối thống nhất theo thiết kế Mini Meeting Room (font Plus Jakarta Sans).
 abstract final class AppTheme {
+  static const String fontFamily = 'Plus Jakarta Sans';
+
   static ThemeData get light =>
       _build(brightness: Brightness.light, tokens: AppColorTokens.light);
 
@@ -22,11 +24,13 @@ abstract final class AppTheme {
       brightness: brightness,
       primary: tokens.primary,
       surface: tokens.surface,
+      error: AppColors.error,
     );
 
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: fontFamily,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: tokens.background,
       extensions: <ThemeExtension<dynamic>>[tokens],

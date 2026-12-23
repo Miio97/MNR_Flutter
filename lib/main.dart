@@ -11,6 +11,7 @@ import 'controller/settings_controller.dart';
 import 'services/avatar_cache_service.dart';
 import 'services/session_service.dart';
 import 'ui/screens/home_screen.dart';
+import 'ui/screens/login_screen.dart';
 import 'ui/theme/app_theme.dart';
 
 void main() {
@@ -139,7 +140,14 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
               theme: AppTheme.light,
               darkTheme: AppTheme.dark,
               themeMode: settingsController.themeMode,
-              home: const HomeScreen(),
+              home: Builder(
+                builder: (context) {
+                  final activeSession = SessionScope.of(context);
+                  return activeSession.signedIn
+                      ? const HomeScreen()
+                      : LoginScreen(session: activeSession);
+                },
+              ),
             );
           },
         ),

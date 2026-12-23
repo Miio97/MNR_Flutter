@@ -1,24 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Bảng màu chuẩn của Mini Meeting Room (tông xanh ngọc / xanh rừng).
+/// Bảng màu thống nhất của Mini Meeting Room (hợp nhất nhánh Auth và Trang chủ Sáng/Tối).
 abstract final class AppColors {
-  // Light palette
-  static const Color primary = Color(0xFF0B7A54);
+  // Hằng số màu gốc dùng chung (Auth & Light palette)
+  static const Color primary = Color(0xFF087557);
+  static const Color ink = Color(0xFF101827);
+  static const Color muted = Color(0xFF596575);
+  static const Color mint = Color(0xFFD4FAE8);
+  static const Color border = Color(0xFFE0E7E8);
+  static const Color background = Color(0xFFF5F9F8);
+  static const Color error = Color(0xFFB4232D);
+
+  // Light palette mở rộng cho Trang chủ & 5 tab
   static const Color primaryDark = Color(0xFF194B3A);
   static const Color primaryDeep = Color(0xFF0E3B2C);
   static const Color primaryMid = Color(0xFF1B5D46);
 
-  static const Color lightBackground = Color(0xFFF5FAF7);
+  static const Color lightBackground = background;
   static const Color lightSurface = Color(0xFFFFFFFF);
   static const Color lightSurfaceMuted = Color(0xFFEDF5F1);
-  static const Color lightBorder = Color(0xFFE1ECE6);
-  static const Color lightMintSoft = Color(0xFFD3F4E2);
+  static const Color lightBorder = border;
+  static const Color lightMintSoft = mint;
   static const Color lightMintBorder = Color(0xFFB5E7CE);
   static const Color lightBlueSoft = Color(0xFFDCEEFF);
   static const Color lightBlueIcon = Color(0xFF2B6CA3);
   static const Color lightLavenderSoft = Color(0xFFECE6F8);
-  static const Color lightTextPrimary = Color(0xFF0D231B);
-  static const Color lightTextSecondary = Color(0xFF60776F);
+  static const Color lightTextPrimary = ink;
+  static const Color lightTextSecondary = muted;
 
   // Dark palette
   static const Color darkPrimary = Color(0xFF28B981);

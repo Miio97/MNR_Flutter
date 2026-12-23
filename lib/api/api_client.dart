@@ -26,8 +26,8 @@ final class _Request extends http.BaseRequest with http.Abortable {
 }
 
 final class ApiClient {
-  ApiClient(this.config, {required this._clientInfo})
-    : _client = IOClient(config.newHttpClient());
+  ApiClient(this.config, {required this._clientInfo, http.Client? client})
+    : _client = client ?? IOClient(config.newHttpClient());
 
   final AppConfig config;
   final Future<String> Function() _clientInfo;
