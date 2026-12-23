@@ -7,10 +7,19 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mnr_flutter/config.dart';
+import 'package:mnr_flutter/controller/account_controller.dart';
 import 'package:mnr_flutter/controller/auth_controller.dart';
+import 'package:mnr_flutter/controller/home_controller.dart';
+import 'package:mnr_flutter/controller/notification_controller.dart';
+import 'package:mnr_flutter/controller/schedule_controller.dart';
+import 'package:mnr_flutter/controller/settings_controller.dart';
 import 'package:mnr_flutter/main.dart';
+import 'package:mnr_flutter/services/avatar_cache_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
+import 'package:mnr_flutter/ui/screens/home_screen.dart';
 import 'package:mnr_flutter/ui/screens/login_screen.dart';
+import 'package:mnr_flutter/ui/screens/schedule_screen.dart';
+import 'package:mnr_flutter/ui/theme/app_theme.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -50,6 +59,7 @@ Future<SessionService> start(
     SessionScope(
       session: session,
       child: MaterialApp(
+        theme: AppTheme.light,
         home: Builder(
           builder: (context) => LoginScreen(session: SessionScope.of(context)),
         ),
@@ -374,6 +384,113 @@ void main() {
       });
       expect(find.text('Chào mừng trở lại'), findsOneWidget);
       expect(tester.widget<TextField>(field(0)).controller!.text, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Giao diện Trang chủ 5 tab Convex Bottom Bar và đổi giao diện Sáng/Tối',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+
+      final config = AppConfig();
+      final session = SessionService(config);
+      final home = HomeController(session: session);
+      final schedule = ScheduleController(session: session);
+      final notification = NotificationController(session: session);
+      final account = AccountController(
+        session: session,
+        avatarCache: AvatarCacheService(config),
+      );
+      final settings = SettingsController(session: session);
+      addTearDown(() {
+        settings.dispose();
+        account.dispose();
+        notification.dispose();
+        schedule.dispose();
+        home.dispose();
+        session.dispose();
+      });
+
+      await tester.pumpWidget(
+        SessionScope(
+          session: session,
+          child: HomeScope(
+            home: home,
+            schedule: schedule,
+            notification: notification,
+            account: account,
+            settings: settings,
+            child: ListenableBuilder(
+              listenable: settings,
+              builder: (context, _) => MaterialApp(
+                theme: AppTheme.light,
+                darkTheme: AppTheme.dark,
+                themeMode: settings.themeMode,
+                home: const HomeScreen(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Tab Trang chủ không mock data, ẩn thẻ Cuộc họp sắp tới
+      expect(find.text('Khách'), findsOneWidget);
+      expect(find.text('CUỘC HỌP SẮP TỚI'), findsNothing);
+      expect(find.text('Phòng đang hoạt động'), findsOneWidget);
+      expect(find.text('Chưa có phòng đang hoạt động'), findsOneWidget);
+      expect(find.text('Trang chủ'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      expect(find.text('Cuộc họp hôm nay'), findsOneWidget);
+      expect(find.text('Phòng gần đây'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 320));
+      await tester.pumpAndSettle();
+
+      // 2. Bấm nút Đặt lịch -> tab Lịch
+      await tester.tap(find.text('Đặt lịch'));
+      await tester.pumpAndSettle();
+      expect(find.text('LỊCH HỌP'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Đặt lịch họp'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ScheduleScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(find.text('Đặt lịch họp'), findsOneWidget);
+
+      // 3. Chuyển sang tab Bản ghi
+      await tester.tap(find.byIcon(Icons.smart_display_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Danh sách bản ghi'), findsOneWidget);
+      expect(find.text('Chưa có bản ghi nào'), findsOneWidget);
+
+      // 4. Chuyển sang tab Khám phá
+      await tester.tap(find.byIcon(Icons.auto_awesome_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Bộ lọc'), findsOneWidget);
+      expect(find.text('Hình nền'), findsOneWidget);
+      expect(find.text('Nhãn dán'), findsOneWidget);
+
+      // 5. Chuyển sang tab Cài đặt và đổi sang chế độ Tối
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Giao diện'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tối'));
+      await tester.pumpAndSettle();
+
+      final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(app.themeMode, ThemeMode.dark);
+      expect(tester.takeException(), isNull);
     },
   );
 }
