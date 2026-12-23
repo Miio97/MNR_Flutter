@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "ROOM_CATALOG_WATCH",
+  "requestId": "demo_request_0002",
+  "body": {
+    "watchId": "lobby_1",
+    "limit": 20,
+    "recent": true
+  }
+}

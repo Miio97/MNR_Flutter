@@ -1,0 +1,15 @@
+{
+  "success": true,
+  "code": "OK",
+  "message": "OK",
+  "user": {
+    "id": 9,
+    "username": "demo",
+    "displayName": "Ngọc",
+    "email": "demo@example.invalid",
+    "emailVerified": true
+  },
+  "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "expiresAt": "2026-05-05T09:00:00.123Z",
+  "rooms": []
+}

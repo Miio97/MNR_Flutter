@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "JOIN_ROOM",
+  "requestId": "demo_request_0003",
+  "roomId": "r_demo",
+  "body": {
+    "joinCode": "MMR-ABCDEFGHJKLMNPQR",
+    "pin": "",
+    "mic": false,
+    "camera": true
+  }
+}

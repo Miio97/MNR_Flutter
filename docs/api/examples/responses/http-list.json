@@ -1,0 +1,27 @@
+{
+  "success": true,
+  "code": "OK",
+  "message": "Đã tải danh sách phòng.",
+  "rooms": [
+    {
+      "id": 71,
+      "name": "Họp thử",
+      "code": "MMR-ABCDEFGHJKLMNPQR",
+      "hostId": 9,
+      "createdAt": "2026-05-05T08:00:00.123Z",
+      "status": "DANG_HOAT_DONG",
+      "locked": false,
+      "capacity": 20,
+      "people": 1,
+      "participants": [
+        {
+          "userId": 9,
+          "displayName": "Ngọc",
+          "role": "CHU_PHONG"
+        }
+      ],
+      "roomType": "MEETING"
+    }
+  ],
+  "hasMoreRooms": false
+}

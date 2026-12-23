@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "ADMISSION_VIEW",
+  "requestId": "demo_request_0004",
+  "roomId": "r_demo",
+  "body": {
+    "admission": {
+      "roomId": "r_demo",
+      "version": 5,
+      "state": {
+        "success": true,
+        "code": "OK",
+        "message": "",
+        "room": {
+          "id": 71,
+          "name": "Họp thử",
+          "code": "MMR-ABCDEFGHJKLMNPQR",
+          "capacity": 20,
+          "locked": false,
+          "approval": true,
+          "closed": false
+        },
+        "ticket": "p_demo",
+        "members": [],
+        "waiting": [
+          {
+            "userId": 10,
+            "name": "Minh",
+            "host": false,
+            "microphone": false,
+            "camera": false
+          }
+        ],
+        "pending": false
+      }
+    }
+  }
+}

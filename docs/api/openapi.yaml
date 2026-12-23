@@ -1,0 +1,1521 @@
+openapi: 3.0.3
+info:
+  title: Mini Meeting Room · HTTPS cho Mobile và Web
+  version: 1.0.0
+  description: Đối chiếu backend 5d0396f, giao thức v1. Chọn máy thử nghiệm trước khi gọi. Không gửi query string.
+    JSON tối đa 16 KiB, độ sâu 32. Với HTTP 200, kiểm tra success nếu có, riêng transfers phải đọc khung MMRF. Các
+    lệnh WSS /signaling được mô tả trong signaling.md. Tất cả ví dụ dùng dữ liệu giả.
+servers:
+- url: https://{host}:{port}
+  description: Địa chỉ minh họa, thay bằng HTTPS của server thử nghiệm có chứng chỉ hợp lệ.
+  variables:
+    host:
+      default: meet.example.invalid
+      description: Host của máy thử nghiệm, không kèm giao thức hay đường dẫn.
+    port:
+      default: '9443'
+      description: Cổng HTTPS của WebGateway.
+security:
+- Bearer: []
+tags:
+- name: Khởi động
+- name: Tài khoản
+- name: Phòng họp
+- name: Tệp
+- name: WebRTC
+paths:
+  /api/v1/health:
+    get:
+      tags:
+      - Khởi động
+      operationId: health
+      summary: Kiểm tra dịch vụ HTTPS
+      description: Trạng thái tiến trình HTTP. Không kiểm tra database hay SFU.
+      security: []
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              examples:
+                health:
+                  value:
+                    status: ok
+                    protocolVersion: 1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/config:
+    get:
+      tags:
+      - Khởi động
+      operationId: config
+      summary: Lấy cấu hình kết nối
+      description: Dùng signalingUrl do server trả về. Kiểm tra serverFiles và protocolVersion trước khi sử dụng.
+      security: []
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Config'
+              examples:
+                config:
+                  value:
+                    protocolVersion: 1
+                    signalingUrl: wss://meet.example.invalid:9444/signaling
+                    serverFiles: true
+                    maxWebFileBytes: 67108864
+        '400':
+          $ref: '#/components/responses/Error400'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/auth:
+    post:
+      tags:
+      - Tài khoản
+      operationId: authenticate
+      summary: Đăng nhập, OTP và quản lý tài khoản
+      description: Trường action chọn một trong 14 lệnh. LOGIN, REGISTER, VERIFY_REGISTRATION, RESEND_REGISTRATION_OTP,
+        REQUEST_PASSWORD_RESET và RESET_PASSWORD dùng khi chưa đăng nhập. Với các lệnh còn lại, gửi Authorization.
+        Server loại token trong JSON. Đọc success và code ngay cả khi HTTP 200.
+      security:
+      - {}
+      - Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRequest'
+            examples:
+              login:
+                value:
+                  action: LOGIN
+                  username: demo
+                  password: Demo!1234
+                  clientInfo: MNR Flutter · Android
+              register:
+                value:
+                  action: REGISTER
+                  username: demo
+                  displayName: Ngọc
+                  email: demo@example.invalid
+                  password: Demo!1234
+              verify:
+                value:
+                  action: VERIFY_REGISTRATION
+                  email: demo@example.invalid
+                  otp: '012345'
+                  registrationChallenge: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+              resume:
+                value:
+                  action: RESUME_SESSION
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              examples:
+                login:
+                  value:
+                    success: true
+                    code: OK
+                    message: OK
+                    user:
+                      id: 9
+                      username: demo
+                      displayName: Ngọc
+                      email: demo@example.invalid
+                      emailVerified: true
+                    token: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+                    expiresAt: '2026-05-05T09:00:00.123Z'
+                    rooms: []
+                wrongPassword:
+                  value:
+                    success: false
+                    code: INVALID_CREDENTIALS
+                    message: Tên đăng nhập hoặc mật khẩu không đúng.
+                    rooms: []
+                register:
+                  value:
+                    success: true
+                    code: OTP_REQUIRED
+                    message: Đã gửi mã OTP đến email. Mã có hiệu lực 5 phút.
+                    rooms: []
+                    registrationChallenge: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+                verify:
+                  value:
+                    success: true
+                    code: OK
+                    message: Xác thực email và đăng ký thành công. Hãy đăng nhập bằng tài khoản mới.
+                    rooms: []
+                    registrationChallenge: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/avatar/get:
+    post:
+      tags:
+      - Tài khoản
+      operationId: getAvatar
+      summary: Đọc ảnh đại diện
+      description: Để trống body. Nếu version trùng, phản hồi có thể chỉ chứa success và version.
+      parameters:
+      - name: X-Avatar-Target
+        in: header
+        required: false
+        schema:
+          type: integer
+          format: int64
+        description: userId. Mặc định là bản thân.
+      - name: X-Avatar-Version
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Giá trị version đã lưu cho đúng người dùng.
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Avatar'
+              examples:
+                avatar:
+                  value:
+                    success: true
+                    version: ''
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/avatar/upload:
+    post:
+      tags:
+      - Tài khoản
+      operationId: uploadAvatar
+      summary: Thay ảnh đại diện
+      description: Body là byte ảnh PNG hoặc JPEG, tối đa 5 MiB và 32 triệu pixel. Dùng Bearer phiên hoặc vé một
+        lần từ VERIFY_REGISTRATION.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Avatar'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/avatar/delete:
+    post:
+      tags:
+      - Tài khoản
+      operationId: deleteAvatar
+      summary: Xóa ảnh đại diện của mình
+      description: Lệnh thay đổi dữ liệu. Body rỗng.
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Avatar'
+              examples:
+                avatar:
+                  value:
+                    success: true
+                    version: ''
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/rooms:
+    get:
+      tags:
+      - Phòng họp
+      operationId: listRooms
+      summary: Tải sảnh
+      description: Trả về AuthResponse với rooms và hasMoreRooms. Không nhận query. Dùng ROOM_CATALOG_WATCH để cập
+        nhật.
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              examples:
+                list:
+                  value:
+                    success: true
+                    code: OK
+                    message: Đã tải danh sách phòng.
+                    rooms:
+                    - id: 71
+                      name: Họp thử
+                      code: MMR-ABCDEFGHJKLMNPQR
+                      hostId: 9
+                      createdAt: '2026-05-05T08:00:00.123Z'
+                      status: DANG_HOAT_DONG
+                      locked: false
+                      capacity: 20
+                      people: 1
+                      participants:
+                      - userId: 9
+                        displayName: Ngọc
+                        role: CHU_PHONG
+                      roomType: MEETING
+                    hasMoreRooms: false
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+    post:
+      tags:
+      - Phòng họp
+      operationId: createOrLookupRoom
+      summary: Tạo hoặc tra cứu phòng
+      description: Gửi action tường minh. Nếu thiếu, server mặc định CREATE_ROOM. Với LOOKUP_ROOM phải gửi pin dạng
+        chuỗi kể cả khi trống. Bước tiếp theo là JOIN_ROOM trên WSS.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{16,64}$
+        description: CREATE_ROOM. Tạo một giá trị duy nhất cho mỗi ý định tạo. Khi thử lại cùng nội dung, giữ nguyên
+          khóa. Server tự tạo nếu thiếu.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/components/schemas/CreateRoom'
+              - $ref: '#/components/schemas/LookupRoom'
+            examples:
+              create:
+                value:
+                  action: CREATE_ROOM
+                  name: Họp thử
+                  pin: ''
+                  locked: false
+                  roomType: MEETING
+              lookup:
+                value:
+                  action: LOOKUP_ROOM
+                  joinCode: MMR-ABCDEFGHJKLMNPQR
+                  pin: ''
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/Created'
+                - $ref: '#/components/schemas/Previewed'
+              examples:
+                create:
+                  value:
+                    room:
+                      roomId: r_demo
+                      joinCode: MMR-ABCDEFGHJKLMNPQR
+                      name: Họp thử
+                      status: READY
+                      locked: false
+                      capacity: 0
+                      revision: 0
+                      participants: []
+                      collaborationRoom:
+                        id: 71
+                        name: Họp thử
+                        code: MMR-ABCDEFGHJKLMNPQR
+                        hostId: 9
+                        createdAt: '2026-05-05T08:00:00.123Z'
+                        status: CHO
+                        locked: false
+                        capacity: 0
+                        people: 0
+                        participants: []
+                      roomType: MEETING
+                lookup:
+                  value:
+                    preview:
+                      roomId: r_demo
+                      joinCode: MMR-ABCDEFGHJKLMNPQR
+                      name: Họp thử
+                      status: READY
+                      locked: false
+                      capacity: 0
+                      participantCount: 0
+                      roomType: MEETING
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/room-control:
+    post:
+      tags:
+      - Phòng họp
+      operationId: controlRoom
+      summary: Điều khiển và duyệt thành viên
+      description: Dùng collaborationRoom.id dạng số và ticket = selfParticipantId. Lệnh có target dùng userId.
+        Trừ ROOM_POLL và ROOM_MEDIA, các lệnh cần quyền host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/components/schemas/RoomSetting'
+              - $ref: '#/components/schemas/RoomTarget'
+              - $ref: '#/components/schemas/RoomMedia'
+              - $ref: '#/components/schemas/RoomSimple'
+            examples:
+              approval:
+                value:
+                  action: ROOM_SETTINGS
+                  roomId: 71
+                  ticket: p_demo
+                  approval: true
+                  omitMembers: true
+              approve:
+                value:
+                  action: ROOM_PENDING_APPROVE
+                  roomId: 71
+                  ticket: p_demo
+                  target: 10
+                  omitMembers: true
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlResponse'
+              examples:
+                control:
+                  value:
+                    success: true
+                    code: OK
+                    message: ''
+                    room:
+                      id: 71
+                      name: Họp thử
+                      code: MMR-ABCDEFGHJKLMNPQR
+                      capacity: 20
+                      locked: false
+                      approval: true
+                      closed: false
+                    ticket: p_demo
+                    members: []
+                    waiting:
+                    - userId: 10
+                      name: Minh
+                      host: false
+                      microphone: false
+                      camera: false
+                    pending: false
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/ice:
+    get:
+      tags:
+      - WebRTC
+      operationId: getIce
+      summary: Cấu hình ICE
+      description: Có thể nhận iceServers rỗng. Không ghi credential vào log.
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ice'
+              examples:
+                ice:
+                  value:
+                    iceServers: []
+                    ttlSeconds: 3600
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/transfers:
+    post:
+      tags:
+      - Tệp
+      operationId: transfer
+      summary: Truyền tệp qua MMRF
+      description: Body và phản hồi là luồng khung MMRF v1. Gửi đúng Content-Type không kèm charset. Mở đầu bằng
+        UPLOAD_INIT, DOWNLOAD_REQUEST, FILE_LIST, TRANSFER_STATUS hoặc TRANSFER_CANCEL. Cần giải mã khung ERROR
+        ngay cả khi HTTP 200. Xem file_transfer.md.
+      requestBody:
+        required: true
+        content:
+          application/vnd.minimeeting.transfer:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Phản hồi của server. Kiểm tra cả kết quả nghiệp vụ.
+          content:
+            application/vnd.minimeeting.transfer:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+components:
+  securitySchemes:
+    Bearer:
+      type: http
+      scheme: bearer
+      description: Token phiên do LOGIN trả về. Riêng upload avatar có thể dùng vé đăng ký một lần.
+  schemas:
+    ApiError:
+      type: object
+      required:
+      - success
+      - code
+      - message
+      properties:
+        success:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+    Health:
+      type: object
+      required:
+      - status
+      - protocolVersion
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+        protocolVersion:
+          type: integer
+          enum:
+          - 1
+    Config:
+      type: object
+      required:
+      - signalingUrl
+      - protocolVersion
+      - serverFiles
+      - maxWebFileBytes
+      properties:
+        signalingUrl:
+          type: string
+          format: uri
+        protocolVersion:
+          type: integer
+          enum:
+          - 1
+        serverFiles:
+          type: boolean
+        maxWebFileBytes:
+          type: integer
+          format: int64
+    Ice:
+      type: object
+      required:
+      - ttlSeconds
+      - iceServers
+      properties:
+        ttlSeconds:
+          type: integer
+        iceServers:
+          type: array
+          items:
+            type: object
+            required:
+            - urls
+            properties:
+              urls:
+                oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: string
+              username:
+                type: string
+              credential:
+                type: string
+    User:
+      type: object
+      required:
+      - id
+      - username
+      - displayName
+      - emailVerified
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        displayName:
+          type: string
+        email:
+          type: string
+        emailVerified:
+          type: boolean
+    AuthResponse:
+      type: object
+      required:
+      - success
+      - code
+      - message
+      - rooms
+      properties:
+        success:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+        token:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        expiresAt:
+          type: string
+          format: date-time
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomInfo'
+        room:
+          $ref: '#/components/schemas/RoomInfo'
+        hasMoreRooms:
+          type: boolean
+        registrationChallenge:
+          type: string
+          description: Mã xác nhận bắt đầu đăng ký. Sau VERIFY_REGISTRATION thành công, trường này có thể chứa vé
+            upload ảnh dùng một lần.
+    LoginRequest:
+      description: Gọi khi chưa đăng nhập.
+      type: object
+      required:
+      - action
+      - username
+      - password
+      properties:
+        action:
+          type: string
+          enum:
+          - LOGIN
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+        clientInfo:
+          type: string
+          minLength: 1
+          maxLength: 255
+    RegisterRequest:
+      description: Gọi khi chưa đăng nhập.
+      type: object
+      required:
+      - action
+      - username
+      - password
+      - displayName
+      - email
+      properties:
+        action:
+          type: string
+          enum:
+          - REGISTER
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+    VerifyRegistrationRequest:
+      description: Gọi khi chưa đăng nhập.
+      type: object
+      required:
+      - action
+      - email
+      - otp
+      - registrationChallenge
+      properties:
+        action:
+          type: string
+          enum:
+          - VERIFY_REGISTRATION
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+        otp:
+          type: string
+          pattern: ^[0-9]{6}$
+        registrationChallenge:
+          type: string
+    ResendRegistrationOtpRequest:
+      description: Gọi khi chưa đăng nhập.
+      type: object
+      required:
+      - action
+      - email
+      - registrationChallenge
+      properties:
+        action:
+          type: string
+          enum:
+          - RESEND_REGISTRATION_OTP
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+        registrationChallenge:
+          type: string
+    RequestPasswordResetRequest:
+      description: Gọi khi chưa đăng nhập.
+      type: object
+      required:
+      - action
+      - email
+      properties:
+        action:
+          type: string
+          enum:
+          - REQUEST_PASSWORD_RESET
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+    ResetPasswordRequest:
+      description: Gọi khi chưa đăng nhập.
+      type: object
+      required:
+      - action
+      - email
+      - otp
+      - password
+      properties:
+        action:
+          type: string
+          enum:
+          - RESET_PASSWORD
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+        otp:
+          type: string
+          pattern: ^[0-9]{6}$
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+    ResumeSessionRequest:
+      description: Gửi Bearer của phiên hiện tại.
+      type: object
+      required:
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - RESUME_SESSION
+        clientInfo:
+          type: string
+          minLength: 1
+          maxLength: 255
+    LogoutRequest:
+      description: Gửi Bearer của phiên hiện tại.
+      type: object
+      required:
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - LOGOUT
+    UpdateProfileRequest:
+      description: Gửi Bearer của phiên hiện tại.
+      type: object
+      required:
+      - action
+      - username
+      - displayName
+      properties:
+        action:
+          type: string
+          enum:
+          - UPDATE_PROFILE
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+    ChangePasswordRequest:
+      description: Gửi Bearer của phiên hiện tại.
+      type: object
+      required:
+      - action
+      - password
+      - newPassword
+      properties:
+        action:
+          type: string
+          enum:
+          - CHANGE_PASSWORD
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+    RequestEmailVerificationRequest:
+      description: Gửi Bearer của phiên hiện tại.
+      type: object
+      required:
+      - action
+      - email
+      properties:
+        action:
+          type: string
+          enum:
+          - REQUEST_EMAIL_VERIFICATION
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+    VerifyEmailRequest:
+      description: Gửi Bearer của phiên hiện tại.
+      type: object
+      required:
+      - action
+      - email
+      - otp
+      properties:
+        action:
+          type: string
+          enum:
+          - VERIFY_EMAIL
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+        otp:
+          type: string
+          pattern: ^[0-9]{6}$
+    RequestAccountPasswordResetRequest:
+      description: Gửi Bearer của phiên hiện tại.
+      type: object
+      required:
+      - action
+      - email
+      properties:
+        action:
+          type: string
+          enum:
+          - REQUEST_ACCOUNT_PASSWORD_RESET
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+    ResetAccountPasswordRequest:
+      description: Gửi Bearer của phiên hiện tại.
+      type: object
+      required:
+      - action
+      - email
+      - otp
+      - password
+      properties:
+        action:
+          type: string
+          enum:
+          - RESET_ACCOUNT_PASSWORD
+        email:
+          type: string
+          minLength: 1
+          maxLength: 255
+          format: email
+        otp:
+          type: string
+          pattern: ^[0-9]{6}$
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+    AuthRequest:
+      oneOf:
+      - $ref: '#/components/schemas/LoginRequest'
+      - $ref: '#/components/schemas/RegisterRequest'
+      - $ref: '#/components/schemas/VerifyRegistrationRequest'
+      - $ref: '#/components/schemas/ResendRegistrationOtpRequest'
+      - $ref: '#/components/schemas/RequestPasswordResetRequest'
+      - $ref: '#/components/schemas/ResetPasswordRequest'
+      - $ref: '#/components/schemas/ResumeSessionRequest'
+      - $ref: '#/components/schemas/LogoutRequest'
+      - $ref: '#/components/schemas/UpdateProfileRequest'
+      - $ref: '#/components/schemas/ChangePasswordRequest'
+      - $ref: '#/components/schemas/RequestEmailVerificationRequest'
+      - $ref: '#/components/schemas/VerifyEmailRequest'
+      - $ref: '#/components/schemas/RequestAccountPasswordResetRequest'
+      - $ref: '#/components/schemas/ResetAccountPasswordRequest'
+    Avatar:
+      type: object
+      required:
+      - success
+      properties:
+        success:
+          type: boolean
+        code:
+          type: string
+        version:
+          type: string
+        image:
+          type: string
+          format: byte
+          description: JPEG Base64, có thể được lược bỏ nếu ảnh không đổi.
+    RoomInfo:
+      type: object
+      required:
+      - id
+      - name
+      - code
+      - hostId
+      - status
+      - locked
+      - capacity
+      - people
+      - participants
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        code:
+          type: string
+        hostId:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+        status:
+          type: string
+        locked:
+          type: boolean
+        capacity:
+          type: integer
+        people:
+          type: integer
+        participants:
+          type: array
+          items:
+            type: object
+            required:
+            - userId
+            - displayName
+            - role
+            properties:
+              userId:
+                type: integer
+                format: int64
+              displayName:
+                type: string
+              role:
+                type: string
+        roomType:
+          type: string
+    MediaState:
+      type: object
+      required:
+      - micRequested
+      - cameraRequested
+      - shareRequested
+      - audioPublishing
+      - videoPublishing
+      - sharePublishing
+      properties:
+        micRequested:
+          type: boolean
+        cameraRequested:
+          type: boolean
+        shareRequested:
+          type: boolean
+        audioPublishing:
+          type: boolean
+        videoPublishing:
+          type: boolean
+        sharePublishing:
+          type: boolean
+    Participant:
+      type: object
+      required:
+      - participantId
+      - displayName
+      - role
+      - mediaState
+      - stickersAllowed
+      properties:
+        participantId:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+          enum:
+          - HOST
+          - MEMBER
+        mediaState:
+          $ref: '#/components/schemas/MediaState'
+        stickersAllowed:
+          type: boolean
+    RoomPreview:
+      type: object
+      required:
+      - roomId
+      - joinCode
+      - name
+      - status
+      - locked
+      - capacity
+      - roomType
+      - participantCount
+      properties:
+        roomId:
+          type: string
+        joinCode:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+          - READY
+          - ACTIVE
+          - CLOSED
+        locked:
+          type: boolean
+        capacity:
+          type: integer
+        roomType:
+          type: string
+          enum:
+          - PERSONAL
+          - MEETING
+          - SOCIAL
+          - CLASSROOM
+          - WEBINAR
+        participantCount:
+          type: integer
+    RoomSnapshot:
+      type: object
+      required:
+      - roomId
+      - joinCode
+      - name
+      - status
+      - locked
+      - capacity
+      - roomType
+      - revision
+      - participants
+      properties:
+        roomId:
+          type: string
+        joinCode:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+          - READY
+          - ACTIVE
+          - CLOSED
+        locked:
+          type: boolean
+        capacity:
+          type: integer
+        roomType:
+          type: string
+          enum:
+          - PERSONAL
+          - MEETING
+          - SOCIAL
+          - CLASSROOM
+          - WEBINAR
+        hostParticipantId:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        participants:
+          type: array
+          items:
+            $ref: '#/components/schemas/Participant'
+        collaborationRoom:
+          $ref: '#/components/schemas/RoomInfo'
+    CreateRoom:
+      type: object
+      required:
+      - name
+      properties:
+        action:
+          type: string
+          enum:
+          - CREATE_ROOM
+          default: CREATE_ROOM
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        pin:
+          type: string
+          pattern: ^([0-9]{4,6})?$
+        capacity:
+          type: integer
+          description: PERSONAL nhận 0 hoặc 2. Loại khác để server quyết định, không dùng trường này làm hạn mức.
+        roomType:
+          type: string
+          enum:
+          - PERSONAL
+          - MEETING
+          - SOCIAL
+          - CLASSROOM
+          - WEBINAR
+        locked:
+          type: boolean
+    LookupRoom:
+      type: object
+      required:
+      - action
+      - joinCode
+      - pin
+      properties:
+        action:
+          type: string
+          enum:
+          - LOOKUP_ROOM
+        joinCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        pin:
+          type: string
+          pattern: ^([0-9]{4,6})?$
+        invitationId:
+          type: string
+          minLength: 1
+          maxLength: 64
+    Created:
+      type: object
+      required:
+      - room
+      properties:
+        room:
+          $ref: '#/components/schemas/RoomSnapshot'
+    Previewed:
+      type: object
+      required:
+      - preview
+      properties:
+        preview:
+          $ref: '#/components/schemas/RoomPreview'
+    ControlMember:
+      type: object
+      required:
+      - userId
+      - name
+      - host
+      - microphone
+      - camera
+      properties:
+        userId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        host:
+          type: boolean
+        microphone:
+          type: boolean
+        camera:
+          type: boolean
+    ControlResponse:
+      type: object
+      required:
+      - success
+      - code
+      - message
+      - members
+      - waiting
+      - pending
+      properties:
+        success:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        room:
+          type: object
+          required:
+          - id
+          - name
+          - code
+          - capacity
+          - locked
+          - approval
+          - closed
+          properties:
+            id:
+              type: integer
+              format: int64
+            name:
+              type: string
+            code:
+              type: string
+            capacity:
+              type: integer
+            locked:
+              type: boolean
+            approval:
+              type: boolean
+            closed:
+              type: boolean
+        ticket:
+          type: string
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlMember'
+        waiting:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlMember'
+        pending:
+          type: boolean
+    RoomSetting:
+      type: object
+      required:
+      - action
+      - roomId
+      - ticket
+      properties:
+        roomId:
+          type: integer
+          format: int64
+          description: collaborationRoom.id dạng số
+        ticket:
+          type: string
+          description: selfParticipantId của lần vào phòng hiện tại
+        omitMembers:
+          type: boolean
+        action:
+          type: string
+          enum:
+          - ROOM_SETTINGS
+        approval:
+          type: boolean
+        locked:
+          type: boolean
+    RoomTarget:
+      type: object
+      required:
+      - action
+      - roomId
+      - ticket
+      - target
+      properties:
+        roomId:
+          type: integer
+          format: int64
+          description: collaborationRoom.id dạng số
+        ticket:
+          type: string
+          description: selfParticipantId của lần vào phòng hiện tại
+        omitMembers:
+          type: boolean
+        action:
+          type: string
+          enum:
+          - ROOM_PENDING_APPROVE
+          - ROOM_PENDING_REJECT
+          - ROOM_KICK
+          - ROOM_MIC_OFF
+          - ROOM_CAMERA_OFF
+          - ROOM_TRANSFER
+        target:
+          type: integer
+          format: int64
+          description: userId của thành viên hoặc người chờ
+    RoomMedia:
+      type: object
+      required:
+      - action
+      - roomId
+      - ticket
+      properties:
+        roomId:
+          type: integer
+          format: int64
+          description: collaborationRoom.id dạng số
+        ticket:
+          type: string
+          description: selfParticipantId của lần vào phòng hiện tại
+        omitMembers:
+          type: boolean
+        action:
+          type: string
+          enum:
+          - ROOM_MEDIA
+        microphone:
+          type: boolean
+        camera:
+          type: boolean
+    RoomSimple:
+      type: object
+      required:
+      - action
+      - roomId
+      - ticket
+      properties:
+        roomId:
+          type: integer
+          format: int64
+          description: collaborationRoom.id dạng số
+        ticket:
+          type: string
+          description: selfParticipantId của lần vào phòng hiện tại
+        omitMembers:
+          type: boolean
+        action:
+          type: string
+          enum:
+          - ROOM_POLL
+          - ROOM_CLOSE
+  responses:
+    Error400:
+      description: Yêu cầu sai hoặc bị từ chối theo nghiệp vụ. Đọc code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error401:
+      description: Thiếu hoặc sai Bearer, phiên không hợp lệ.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            code: SESSION_INVALID
+            message: Không thể xử lý yêu cầu (SESSION_INVALID).
+    Error403:
+      description: Origin bị từ chối.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error413:
+      description: JSON vượt quá 16 KiB.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error415:
+      description: Sai Content-Type.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error429:
+      description: Vượt số yêu cầu, bao gồm PIN_RATE_LIMIT.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error500:
+      description: Lỗi server.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error503:
+      description: Máy chủ bận, database tạm lỗi hoặc chức năng bị tắt.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'

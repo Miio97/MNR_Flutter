@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "FILES_SNAPSHOT",
+  "requestId": "demo_request_0008",
+  "roomId": "r_demo",
+  "body": {
+    "files": [
+      {
+        "id": 44,
+        "roomId": 71,
+        "userId": 9,
+        "senderName": "Ngọc",
+        "originalName": "ảnh.png",
+        "mimeType": "image/png",
+        "sizeBytes": 70000,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "createdAt": "2026-05-05T08:00:00.123Z",
+        "transport": "server"
+      },
+      {
+        "id": 44,
+        "roomId": 71,
+        "userId": 9,
+        "senderName": "Ngọc",
+        "originalName": "ảnh.png",
+        "mimeType": "image/png",
+        "sizeBytes": 70000,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "createdAt": "2026-05-05T08:00:00.123Z",
+        "transport": "rtc"
+      }
+    ],
+    "version": 1,
+    "next": 2,
+    "more": false
+  }
+}

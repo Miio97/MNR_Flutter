@@ -1,0 +1,7 @@
+{
+  "action": "ROOM_SETTINGS",
+  "roomId": 71,
+  "ticket": "p_demo",
+  "approval": true,
+  "omitMembers": true
+}

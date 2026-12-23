@@ -1,5 +1,7 @@
 # Mini Meeting Room · Bàn giao Flutter Mobile
 
+**Tích hợp backend** · [Hướng dẫn API và lộ trình thử](docs/api/README.md) · [OpenAPI cho HTTPS](docs/api/openapi.yaml) · [Bản tin WSS](docs/api/signaling.md) · [Dữ liệu mẫu](docs/api/examples/README.md)
+
 Ứng dụng **MNR_Flutter** dùng Dart và Flutter cho Android và iOS. Mục tiêu là thực hiện các nghiệp vụ của Desktop trên điện thoại, dùng chung Backend Java với Flutter Web. Repo Mobile có thể mở, phân tích và kiểm thử độc lập.
 
 **Bản bàn giao đầu tiên** đã có khung Android/iOS, màn hình khởi động, cấu hình và 7 file model. Khi chạy, ứng dụng chỉ hiển thị biểu tượng camera và tên Mini Meeting Room. Chưa gọi mạng, đăng nhập hoặc xin quyền thiết bị. Các file trong `api/`, `controller/` và `services/` mới có chú thích giao việc. Các thư mục trong `ui/` và `assets/` đang để trống.
@@ -199,7 +201,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 
 **Máy chủ thử nghiệm.** Cổng mặc định của dự án là HTTPS 9443 và WSS 9444. Trên điện thoại, `127.0.0.1` là chính điện thoại. Khi tích hợp, nhóm A cần địa chỉ Backend và ICE mà điện thoại truy cập được, chứng chỉ được tin cậy, Origin được phép và cấu hình quyền mạng của ứng dụng. Sau khi API được viết, có thể truyền địa chỉ bằng `flutter run --dart-define=API_BASE_URL=https://meet.example.com:9443`. Tên miền này chỉ để minh họa. Bản khởi tạo chưa sử dụng địa chỉ để gửi request.
 
-**Nguồn đối chiếu trong repo MiniMeetingRoom.** Đọc các file trong working tree tương ứng với bản bàn giao. Thư mục `server/api` được tách cục bộ sau commit `4286735`, nên cần lấy cả thay đổi Backend khi tích hợp.
+**Nguồn đối chiếu trong repo MiniMeetingRoom.** [Bộ tài liệu API](docs/api/README.md) mô tả backend tại commit `5d0396f`. Khi tích hợp với bản khác, đối chiếu các thay đổi của server trước khi sửa model.
 
 - `src/main/java/common/{auth,meeting,room,filetransfer}` định nghĩa dữ liệu chung. `server/api/ApiRouter.java` định tuyến HTTPS. `server/api/websocket/WebSignalServer.java` nhận WSS.
 - `src/main/java/server/signalingapi/{MeetingHandler,RoomChatStore,FileCatalog}.java` định nghĩa tên lệnh, phản hồi chat và danh sách tệp. `src/main/java/server/meeting/RoomCatalog.java` quản lý sự kiện sảnh.

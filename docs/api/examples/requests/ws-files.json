@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "FILES_WATCH",
+  "requestId": "demo_request_0008",
+  "roomId": "r_demo",
+  "body": {
+    "offset": 0
+  }
+}

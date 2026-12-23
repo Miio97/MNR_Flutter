@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "CHAT_HISTORY",
+  "requestId": "demo_request_0006",
+  "roomId": "r_demo",
+  "body": {
+    "limit": 50
+  }
+}

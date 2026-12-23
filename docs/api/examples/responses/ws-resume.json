@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "ROOM_RESUMED",
+  "requestId": "demo_request_0010",
+  "roomId": "r_demo",
+  "body": {
+    "join": {
+      "selfParticipantId": "p_demo",
+      "room": {
+        "roomId": "r_demo",
+        "joinCode": "MMR-ABCDEFGHJKLMNPQR",
+        "name": "Họp thử",
+        "status": "ACTIVE",
+        "locked": false,
+        "capacity": 0,
+        "hostParticipantId": "p_demo",
+        "revision": 12,
+        "participants": [
+          {
+            "participantId": "p_demo",
+            "displayName": "Ngọc",
+            "role": "HOST",
+            "mediaState": {
+              "micRequested": false,
+              "cameraRequested": true,
+              "shareRequested": false,
+              "audioPublishing": false,
+              "videoPublishing": false,
+              "sharePublishing": false
+            },
+            "stickersAllowed": false
+          }
+        ],
+        "collaborationRoom": {
+          "id": 71,
+          "name": "Họp thử",
+          "code": "MMR-ABCDEFGHJKLMNPQR",
+          "hostId": 9,
+          "createdAt": "2026-05-05T08:00:00.123Z",
+          "status": "DANG_HOAT_DONG",
+          "locked": false,
+          "capacity": 0,
+          "people": 1,
+          "participants": [
+            {
+              "userId": 9,
+              "displayName": "Ngọc",
+              "role": "CHU_PHONG"
+            }
+          ],
+          "roomType": "MEETING"
+        },
+        "roomType": "MEETING"
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "success": true,
+  "code": "OK",
+  "message": "",
+  "room": {
+    "id": 71,
+    "name": "Họp thử",
+    "code": "MMR-ABCDEFGHJKLMNPQR",
+    "capacity": 20,
+    "locked": false,
+    "approval": true,
+    "closed": false
+  },
+  "ticket": "p_demo",
+  "members": [],
+  "waiting": [
+    {
+      "userId": 10,
+      "name": "Minh",
+      "host": false,
+      "microphone": false,
+      "camera": false
+    }
+  ],
+  "pending": false
+}

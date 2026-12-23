@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "SCHEDULE_VIEW",
+  "requestId": "demo_request_0009",
+  "roomId": "r_demo",
+  "body": {
+    "date": "2026-05-06"
+  }
+}

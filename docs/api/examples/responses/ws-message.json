@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "CHAT_MESSAGE",
+  "roomId": "r_demo",
+  "body": {
+    "id": 1,
+    "userId": 9,
+    "displayName": "Ngọc",
+    "content": "Xin chào!",
+    "sentAt": "2026-05-05T08:00:00.123Z",
+    "clientMessageId": "client_1"
+  }
+}

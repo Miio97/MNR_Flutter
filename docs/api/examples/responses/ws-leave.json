@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "ROOM_LEFT",
+  "requestId": "demo_request_0011",
+  "roomId": "r_demo",
+  "body": {
+    "ok": true
+  }
+}

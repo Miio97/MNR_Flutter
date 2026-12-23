@@ -1,0 +1,6 @@
+{
+  "protocolVersion": 1,
+  "signalingUrl": "wss://meet.example.invalid:9444/signaling",
+  "serverFiles": true,
+  "maxWebFileBytes": 67108864
+}

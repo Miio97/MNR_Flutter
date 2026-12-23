@@ -1,0 +1,6 @@
+{
+  "action": "VERIFY_REGISTRATION",
+  "email": "demo@example.invalid",
+  "otp": "012345",
+  "registrationChallenge": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+}

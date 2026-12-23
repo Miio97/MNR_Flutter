@@ -1,0 +1,7 @@
+{
+  "success": true,
+  "code": "OTP_REQUIRED",
+  "message": "Đã gửi mã OTP đến email. Mã có hiệu lực 5 phút.",
+  "rooms": [],
+  "registrationChallenge": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+}

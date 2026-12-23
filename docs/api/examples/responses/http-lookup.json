@@ -1,0 +1,12 @@
+{
+  "preview": {
+    "roomId": "r_demo",
+    "joinCode": "MMR-ABCDEFGHJKLMNPQR",
+    "name": "Họp thử",
+    "status": "READY",
+    "locked": false,
+    "capacity": 0,
+    "participantCount": 0,
+    "roomType": "MEETING"
+  }
+}

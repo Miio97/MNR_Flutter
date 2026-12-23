@@ -1,0 +1,7 @@
+{
+  "action": "CREATE_ROOM",
+  "name": "Họp thử",
+  "pin": "",
+  "locked": false,
+  "roomType": "MEETING"
+}

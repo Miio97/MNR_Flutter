@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "ROOM_CATALOG_SNAPSHOT",
+  "requestId": "demo_request_0002",
+  "body": {
+    "watchId": "lobby_1",
+    "snapshot": true,
+    "revision": 1,
+    "rooms": [],
+    "removed": [],
+    "cleaning": [],
+    "evicted": []
+  }
+}

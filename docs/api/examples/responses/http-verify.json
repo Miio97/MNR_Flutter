@@ -1,0 +1,7 @@
+{
+  "success": true,
+  "code": "OK",
+  "message": "Xác thực email và đăng ký thành công. Hãy đăng nhập bằng tài khoản mới.",
+  "rooms": [],
+  "registrationChallenge": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+}
