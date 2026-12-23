@@ -3,7 +3,15 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
+import 'controller/account_controller.dart';
+import 'controller/home_controller.dart';
+import 'controller/notification_controller.dart';
+import 'controller/schedule_controller.dart';
+import 'controller/settings_controller.dart';
+import 'services/avatar_cache_service.dart';
 import 'services/session_service.dart';
+import 'ui/screens/home_screen.dart';
+import 'ui/theme/app_theme.dart';
 
 void main() {
   runApp(const MainApp());
@@ -27,13 +35,67 @@ class SessionScope extends InheritedNotifier<SessionService> {
       context.dependOnInheritedWidgetOfExactType<SessionScope>()!.notifier!;
 }
 
+/// Cung cấp các controller của Trang chủ và Cài đặt cho cây widget mà không cần gói ngoài.
+class HomeScope extends InheritedWidget {
+  const HomeScope({
+    super.key,
+    required this.home,
+    required this.schedule,
+    required this.notification,
+    required this.account,
+    required this.settings,
+    required super.child,
+  });
+
+  final HomeController home;
+  final ScheduleController schedule;
+  final NotificationController notification;
+  final AccountController account;
+  final SettingsController settings;
+
+  static HomeScope of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<HomeScope>()!;
+
+  @override
+  bool updateShouldNotify(HomeScope oldWidget) =>
+      home != oldWidget.home ||
+      schedule != oldWidget.schedule ||
+      notification != oldWidget.notification ||
+      account != oldWidget.account ||
+      settings != oldWidget.settings;
+}
+
 class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
+  late final AppConfig config;
   late final SessionService session;
+  late final AvatarCacheService avatarCache;
+  late final HomeController homeController;
+  late final ScheduleController scheduleController;
+  late final AccountController accountController;
+  late final NotificationController notificationController;
+  late final SettingsController settingsController;
 
   @override
   void initState() {
     super.initState();
-    session = SessionService(AppConfig());
+    config = AppConfig();
+    session = SessionService(config);
+    avatarCache = AvatarCacheService(config);
+    homeController = HomeController(session: session);
+    scheduleController = ScheduleController(session: session);
+    accountController = AccountController(
+      session: session,
+      avatarCache: avatarCache,
+    );
+    notificationController = NotificationController(
+      session: session,
+      onAvatarVersionChanged: (version) {
+        if (version != null && version != accountController.avatarVersion) {
+          unawaited(accountController.refreshAvatar());
+        }
+      },
+    );
+    settingsController = SettingsController(session: session);
     WidgetsBinding.instance.addObserver(this);
     unawaited(session.restore());
   }
@@ -49,6 +111,11 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    settingsController.dispose();
+    notificationController.dispose();
+    accountController.dispose();
+    scheduleController.dispose();
+    homeController.dispose();
     session.dispose();
     super.dispose();
   }
@@ -57,37 +124,26 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return SessionScope(
       session: session,
-      child: MaterialApp(
-        title: AppConfig.name,
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorSchemeSeed: const Color(0xFF6655DB)),
-        darkTheme: ThemeData(
-          brightness: Brightness.dark,
-          colorSchemeSeed: const Color(0xFF6655DB),
+      child: HomeScope(
+        home: homeController,
+        schedule: scheduleController,
+        notification: notificationController,
+        account: accountController,
+        settings: settingsController,
+        child: ListenableBuilder(
+          listenable: settingsController,
+          builder: (context, _) {
+            return MaterialApp(
+              title: AppConfig.name,
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: settingsController.themeMode,
+              home: const HomeScreen(),
+            );
+          },
         ),
-        home: const Scaffold(body: Center(child: _AppTitle())),
       ),
-    );
-  }
-}
-
-class _AppTitle extends StatelessWidget {
-  const _AppTitle();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          Icons.videocam_rounded,
-          size: 64,
-          color: theme.colorScheme.primary,
-        ),
-        const SizedBox(height: 12),
-        Text(AppConfig.name, style: theme.textTheme.headlineSmall),
-      ],
     );
   }
 }
