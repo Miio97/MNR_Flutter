@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 import '../api/api_client.dart';
 import '../api/api_exception.dart';
@@ -12,11 +13,14 @@ import 'storage_service.dart';
 
 /// Một phiên chung cho ứng dụng. API nghiệp vụ quản lý việc vào lại từng phòng.
 final class SessionService extends ChangeNotifier {
-  SessionService(AppConfig config)
+  SessionService(AppConfig config, {http.Client? client})
     : signal = SignalingClient(config),
       storage = StorageService(config) {
-    api = ApiClient(config, clientInfo: storage.clientInfo);
-    api.onSessionInvalid = _invalidated;
+    api = ApiClient(config, clientInfo: storage.clientInfo, client: client);
+    // Khi RESUME_SESSION thất bại, _resume biết chính xác mục cần gỡ.
+    api.onSessionInvalid = () {
+      if (signedIn) _invalidated();
+    };
     signal.onSessionInvalid = _invalidated;
     _stateChanges = signal.states.listen((state) {
       if (!signedIn || state != signal.state) return;
@@ -34,11 +38,15 @@ final class SessionService extends ChangeNotifier {
   late final StreamSubscription<ServerConnectionState> _stateChanges;
   final StorageService storage;
   User? _user;
+  String? _token;
+  bool _remembered = false;
   DateTime? _expiresAt;
   User? get user => _user;
   DateTime? get expiresAt => _expiresAt;
   bool get signedIn => _user != null;
+  bool get remembered => _remembered;
   bool get restoring => _restoring;
+  bool _retryStartup = false;
   bool _restoring = false, _disposed = false;
   ApiException? lastError;
   Timer? _expiry;
@@ -47,10 +55,14 @@ final class SessionService extends ChangeNotifier {
   Future<void>? _opening;
 
   // Ghi/xóa tuần tự để logout chậm không xóa nhầm token phiên mới.
-  Future<void> _persist(String? token) {
-    final pending = _writes.then(
-      (_) => token == null ? storage.clearToken() : storage.saveToken(token),
-    );
+  Future<void> _persist(Future<void> Function() write) {
+    final pending = _writes.then((_) async {
+      try {
+        await write();
+      } catch (_) {
+        throw const ApiException('STORAGE_ERROR');
+      }
+    });
     _writes = pending.catchError((Object _) {});
     return pending;
   }
@@ -63,20 +75,26 @@ final class SessionService extends ChangeNotifier {
     _version++;
     _opening = null;
     _restoring = false;
+    _retryStartup = false;
     _expiry?.cancel();
     signal.disconnect();
     api.clearToken();
     _user = null;
+    _token = null;
+    _remembered = false;
     _expiresAt = null;
   }
 
-  void _invalidated() {
+  void _invalidated([int? selectedId]) {
     if (_disposed) return;
+    final id = selectedId ?? _user?.id;
     _reset();
     lastError = const ApiException('SESSION_INVALID');
     final version = _version;
     unawaited(
-      _persist(null).catchError((Object _) {
+      _persist(
+        () => id == null ? storage.clearToken() : storage.forgetSaved(id),
+      ).catchError((Object _) {
         if (_version == version) {
           lastError = const ApiException('STORAGE_ERROR');
           _publish();
@@ -89,32 +107,95 @@ final class SessionService extends ChangeNotifier {
   /// Gọi khi khởi động. Chỉ dùng danh tính đã được server xác minh lại.
   Future<void> restore() async {
     if (_disposed || _restoring || signedIn) return;
+    try {
+      await _resume(null);
+    } on ApiException {
+      // Khi tự khôi phục, UI nhận lỗi qua lastError.
+    }
+  }
+
+  /// Dừng tự thử lại phiên cũ khi người dùng bắt đầu luồng xác thực mới.
+  void cancelRestoreRetry() => _retryStartup = false;
+
+  Future<List<SavedAccount>> savedAccounts() async {
+    await _writes;
+    try {
+      return await storage.savedAccounts();
+    } catch (_) {
+      throw const ApiException('STORAGE_ERROR');
+    }
+  }
+
+  Future<void> forgetSaved(int id) async {
+    if (_disposed) throw const ApiException('CONNECTION_CLOSED');
+    if (_restoring) throw const ApiException('SERVER_BUSY');
+    await _persist(() => storage.forgetSaved(id));
+    if (_user?.id == id) _remembered = false;
+  }
+
+  /// Giữ các phiên đã lưu để người dùng có thể chọn lại trên thiết bị.
+  Future<void> switchAccount() async {
+    if (_disposed || !signedIn) return;
+    if (!_remembered) return logout();
+    final saved = _persist(() => storage.clearToken(keepAccount: true));
+    _reset();
+    lastError = null;
+    _publish();
+    await saved;
+  }
+
+  Future<void> resumeSaved(int id) async {
+    if (_disposed) throw const ApiException('CONNECTION_CLOSED');
+    if (_restoring || signedIn) throw const ApiException('SERVER_BUSY');
+    await _resume(id);
+  }
+
+  Future<void> _resume(int? id) async {
     _restoring = true;
+    _retryStartup = false;
     lastError = null;
     final version = _version;
     _publish();
     try {
       await _writes;
-      final token = await storage.readToken();
-      if (version != _version || token == null) return;
-      api.setToken(token);
+      final saved = await storage.readSession(id);
+      if (version != _version) throw const ApiException('CONNECTION_CLOSED');
+      if (saved == null) return;
+      api.setToken(saved.token);
       final data = await api.post('auth', data: {'action': 'RESUME_SESSION'});
-      if (version != _version) return;
-      final response = AuthResponse.fromJson(data);
-      await _activate(response, version, save: response.token != token);
+      if (version != _version) throw const ApiException('CONNECTION_CLOSED');
+      final AuthResponse response;
+      try {
+        response = AuthResponse.fromJson(data);
+      } on TypeError {
+        throw const ApiException('INVALID_SESSION_RESPONSE');
+      } on FormatException {
+        throw const ApiException('INVALID_SESSION_RESPONSE');
+      }
+      _validate(response);
+      if (saved.id != null && saved.id != response.user!.id) {
+        throw const ApiException('SESSION_INVALID');
+      }
+      await _activate(response, version, remember: true);
     } on ApiException catch (e) {
-      if (version != _version) return;
+      if (version != _version) rethrow;
       if (e.sessionInvalid || e.code == 'INVALID_TOKEN') {
-        _invalidated();
+        _invalidated(id);
+        if (e.code == 'INVALID_TOKEN') {
+          throw const ApiException('SESSION_INVALID');
+        }
       } else {
         if (!signedIn) api.clearToken();
+        _retryStartup = id == null && e.retryable;
         lastError = e;
       }
+      rethrow;
     } catch (_) {
       if (version == _version) {
         if (!signedIn) api.clearToken();
         lastError = const ApiException('STORAGE_OR_RESPONSE_ERROR');
       }
+      throw const ApiException('STORAGE_OR_RESPONSE_ERROR');
     } finally {
       if (version == _version) {
         _restoring = false;
@@ -124,18 +205,25 @@ final class SessionService extends ChangeNotifier {
   }
 
   /// Nhận kết quả LOGIN từ auth_api.dart, không nhận mật khẩu.
-  Future<void> start(AuthResponse result) async {
+  Future<void> start(AuthResponse result, {bool remember = true}) async {
     if (_disposed) throw const ApiException('CONNECTION_CLOSED');
     _validate(result);
     _reset();
     lastError = null;
     _publish();
-    await _activate(result, _version, save: true);
+    await _activate(result, _version, remember: remember);
   }
 
   void _validate(AuthResponse result) {
+    final user = result.user;
     if (!result.success ||
-        result.user == null ||
+        result.code != 'OK' ||
+        user == null ||
+        user.id <= 0 ||
+        user.username.trim().isEmpty ||
+        user.username.length > 50 ||
+        user.displayName.trim().isEmpty ||
+        user.displayName.length > 100 ||
         result.token == null ||
         result.expiresAt == null ||
         !result.expiresAt!.isAfter(DateTime.now()) ||
@@ -147,23 +235,19 @@ final class SessionService extends ChangeNotifier {
   Future<void> _activate(
     AuthResponse result,
     int version, {
-    required bool save,
+    required bool remember,
   }) async {
-    _validate(result);
-    if (save) {
-      try {
-        await _persist(result.token);
-      } catch (_) {
-        throw const ApiException('STORAGE_ERROR');
-      }
-    }
-    if (version != _version) return;
+    await _persist(() => storage.saveSession(result, remember: remember));
+    if (version != _version) throw const ApiException('CONNECTION_CLOSED');
     api.setToken(result.token!);
+    _token = result.token;
+    _remembered = remember;
     _user = result.user;
     _expiresAt = result.expiresAt;
     _expiry = Timer(_expiresAt!.difference(DateTime.now()), _invalidated);
     _publish();
     await connectSignal();
+    if (version != _version) throw const ApiException('CONNECTION_CLOSED');
   }
 
   /// Lỗi WSS không hủy phiên HTTPS hợp lệ. Có thể gọi lại khi mạng phục hồi.
@@ -184,10 +268,7 @@ final class SessionService extends ChangeNotifier {
     try {
       final config = await api.getServerConfig();
       if (version != _version) return;
-      final token = await storage.readToken();
-      if (version != _version) return;
-      if (token == null) throw const ApiException('STORAGE_ERROR');
-      await signal.connect(config, token);
+      await signal.connect(config, _token!);
       if (version == _version) lastError = null;
     } catch (e) {
       if (version == _version) {
@@ -205,7 +286,7 @@ final class SessionService extends ChangeNotifier {
     }
     signal.setForeground(active);
     if (!active) return;
-    if (!signedIn && lastError?.retryable == true) {
+    if (!signedIn && _retryStartup) {
       unawaited(restore());
     } else if (signedIn && !signal.connected && lastError != null) {
       unawaited(connectSignal());
@@ -220,10 +301,13 @@ final class SessionService extends ChangeNotifier {
     _expiry?.cancel();
     signal.disconnect();
     final revoked = api.logout();
-    final saved = _persist(null);
+    final saved = _persist(() => storage.clearToken());
     _user = null;
+    _token = null;
+    _remembered = false;
     _expiresAt = null;
     _restoring = false;
+    _retryStartup = false;
     lastError = null;
     _publish();
     try {

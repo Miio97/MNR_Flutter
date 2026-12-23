@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
 import 'services/session_service.dart';
+import 'ui/screens/login_screen.dart';
+import 'ui/theme/app_colors.dart';
 
 void main() {
   runApp(const MainApp());
@@ -60,34 +62,19 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
       child: MaterialApp(
         title: AppConfig.name,
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorSchemeSeed: const Color(0xFF6655DB)),
-        darkTheme: ThemeData(
-          brightness: Brightness.dark,
-          colorSchemeSeed: const Color(0xFF6655DB),
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: AppColors.primary,
+            primary: AppColors.primary,
+            error: AppColors.error,
+          ),
+          scaffoldBackgroundColor: AppColors.background,
+          fontFamily: 'Plus Jakarta Sans',
         ),
-        home: const Scaffold(body: Center(child: _AppTitle())),
+        home: Builder(
+          builder: (context) => LoginScreen(session: SessionScope.of(context)),
+        ),
       ),
-    );
-  }
-}
-
-class _AppTitle extends StatelessWidget {
-  const _AppTitle();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          Icons.videocam_rounded,
-          size: 64,
-          color: theme.colorScheme.primary,
-        ),
-        const SizedBox(height: 12),
-        Text(AppConfig.name, style: theme.textTheme.headlineSmall),
-      ],
     );
   }
 }
