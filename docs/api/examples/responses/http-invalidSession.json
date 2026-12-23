@@ -1,0 +1,5 @@
+{
+  "success": false,
+  "code": "SESSION_INVALID",
+  "message": "Không thể xử lý yêu cầu (SESSION_INVALID)."
+}

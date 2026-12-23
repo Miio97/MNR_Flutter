@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "AUTHENTICATE",
+  "requestId": "demo_request_0001",
+  "body": {
+    "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "maxFrameBytes": 131072
+  }
+}

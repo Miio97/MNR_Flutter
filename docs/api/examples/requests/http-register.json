@@ -1,0 +1,7 @@
+{
+  "action": "REGISTER",
+  "username": "demo",
+  "displayName": "Ngọc",
+  "email": "demo@example.invalid",
+  "password": "Demo!1234"
+}

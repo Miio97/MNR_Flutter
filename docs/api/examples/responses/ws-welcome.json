@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "SERVER_WELCOME",
+  "body": {
+    "protocolVersion": 1,
+    "maxFrameBytes": 131072,
+    "rtcFiles": true,
+    "serverFiles": true,
+    "effectCatalog": {}
+  }
+}

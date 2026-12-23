@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "FILES_DELTA",
+  "roomId": "r_demo",
+  "body": {
+    "baseVersion": 1,
+    "version": 2,
+    "added": [],
+    "removed": [
+      "rtc:44"
+    ]
+  }
+}

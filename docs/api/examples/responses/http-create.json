@@ -1,0 +1,25 @@
+{
+  "room": {
+    "roomId": "r_demo",
+    "joinCode": "MMR-ABCDEFGHJKLMNPQR",
+    "name": "Họp thử",
+    "status": "READY",
+    "locked": false,
+    "capacity": 0,
+    "revision": 0,
+    "participants": [],
+    "collaborationRoom": {
+      "id": 71,
+      "name": "Họp thử",
+      "code": "MMR-ABCDEFGHJKLMNPQR",
+      "hostId": 9,
+      "createdAt": "2026-05-05T08:00:00.123Z",
+      "status": "CHO",
+      "locked": false,
+      "capacity": 0,
+      "people": 0,
+      "participants": []
+    },
+    "roomType": "MEETING"
+  }
+}

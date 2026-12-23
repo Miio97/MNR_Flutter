@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "GET_ADMISSION_VIEW",
+  "requestId": "demo_request_0004",
+  "roomId": "r_demo",
+  "body": {}
+}

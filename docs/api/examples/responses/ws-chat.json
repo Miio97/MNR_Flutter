@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "CHAT_SENT",
+  "requestId": "demo_request_0005",
+  "roomId": "r_demo",
+  "body": {
+    "ok": true,
+    "id": 1,
+    "clientMessageId": "client_1",
+    "sentAt": "2026-05-05T08:00:00.123Z"
+  }
+}

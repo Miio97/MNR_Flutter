@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "serverEpoch": "epoch_demo",
+  "connectionId": "conn_demo",
+  "generation": 1,
+  "type": "CHAT_STATUS",
+  "requestId": "demo_request_0007",
+  "roomId": "r_demo",
+  "body": {
+    "clientMessageIds": [
+      "client_1"
+    ]
+  }
+}
