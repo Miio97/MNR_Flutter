@@ -4,7 +4,9 @@
 
 Ứng dụng **MNR_Flutter** dùng Dart và Flutter cho Android và iOS. Mục tiêu là thực hiện các nghiệp vụ của Desktop trên điện thoại, dùng chung Backend Java với Flutter Web. Repo Mobile có thể mở, phân tích và kiểm thử độc lập.
 
-**Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, 7 file model và khung Android/iOS. Khi khởi động, ứng dụng tìm phiên đã lưu để xác minh với server. Màn hình vẫn chỉ hiển thị biểu tượng camera và tên ứng dụng. Nhóm tính năng tiếp tục viết 12 API nghiệp vụ, controller, giao diện và dịch vụ thiết bị. Mỗi nhóm dùng chung `SessionScope.of(context)`.
+**Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, 7 file model và khung Android/iOS. Ứng dụng hỗ trợ [đăng ký, đăng nhập, quên mật khẩu và dùng tài khoản đã lưu](docs/api/authentication.md). Mỗi nhóm dùng chung `SessionScope.of(context)`.
+
+Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Bản hiện tại dừng ở thông báo đăng nhập thành công.
 
 - [Khởi chạy và kiểm tra](#khoi-chay)
 - [Phân công và tiêu chí nghiệm thu](#phan-cong)
@@ -71,7 +73,7 @@ Mỗi nhóm phụ trách cả màn hình và các thành phần giao diện thu�
 | [`.gitignore`](.gitignore), [`.metadata`](.metadata) | Loại dữ liệu sinh ra khi build và lưu thông tin dự án để Flutter quản lý nâng cấp. |
 | [`test/model_contract_test.dart`](test/model_contract_test.dart) | Đọc dữ liệu mẫu, kiểm tra kiểu ID, trạng thái, tin nhắn, tệp, lịch và đơn vị đo. |
 | [`test/fixtures/server.json`](test/fixtures/server.json) | Dữ liệu giả tạo bằng Gson, các record Java, RoomChatStore và FileCatalog. Token, mã phòng và thông tin người dùng đều là mẫu. |
-| [`test/widget_test.dart`](test/widget_test.dart) | Kiểm tra ứng dụng khởi động độc lập. Thay kỳ vọng khi chuyển sang màn hình đầu tiên có nghiệp vụ. |
+| [`test/widget_test.dart`](test/widget_test.dart) | Kiểm tra các màn hình xác thực với phản hồi giả lập. [Kiểm thử API](test/auth_api_test.dart) và [kiểm thử phiên](test/saved_sessions_test.dart) chạy ngoại tuyến. |
 
 ### Giao diện trong `lib/ui/`
 
@@ -136,7 +138,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`signaling_client.dart`](lib/api/signaling_client.dart) | A | Đã có WSS /signaling, xác thực, heartbeat, requestId, sự kiện và kết nối lại. |
 | [`api_exception.dart`](lib/api/api_exception.dart) | A | Lỗi chung cho HTTPS, WSS và phiên. |
 | [`connection_state.dart`](lib/api/connection_state.dart) | A | Trạng thái kết nối signaling. |
-| [`auth_api.dart`](lib/api/auth_api.dart) | B | Đóng gói yêu cầu đăng ký, OTP, đăng nhập, khôi phục phiên và đăng xuất. |
+| [`auth_api.dart`](lib/api/auth_api.dart) | B | Gửi yêu cầu đăng ký, gửi lại và xác minh OTP, đăng nhập và khôi phục mật khẩu. SessionService quản lý việc khôi phục và kết thúc phiên. |
 | [`account_api.dart`](lib/api/account_api.dart) | B | Trao đổi thông tin tài khoản và ảnh đại diện với Backend. |
 | [`room_api.dart`](lib/api/room_api.dart) | C | Tra cứu mã phòng, tạo, mở lại phòng và đăng ký nhận danh sách phòng. |
 | [`meeting_api.dart`](lib/api/meeting_api.dart) | C | Tham gia, khôi phục, rời phòng và gửi lệnh quản lý thành viên, chờ duyệt. |

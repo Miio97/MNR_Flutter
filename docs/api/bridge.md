@@ -45,7 +45,7 @@ flutter run -d $device "--dart-define=TLS_CERT_BASE64=$cert"
 & $adb -s $device reverse --remove tcp:9444
 ```
 
-Mở ứng dụng lần đầu sẽ thấy màn hình tên ứng dụng. Nếu chưa có token, `restore()` kết thúc cục bộ. Để xác minh kết nối ngay, dùng bài thử tích hợp bên dưới.
+Mở ứng dụng lần đầu sẽ thấy màn hình đăng nhập. Nếu chưa có token, `restore()` kết thúc cục bộ. Để thử kết nối với Java, dùng tên đăng nhập và mật khẩu của tài khoản thử. Chọn **Lưu tài khoản** để thử mở lại ứng dụng hoặc dùng **Đổi tài khoản** rồi chọn một phiên đã lưu. Ứng dụng chỉ nhận phiên sau khi Java xác nhận `RESUME_SESSION`. Mật khẩu và OTP không được ghi vào kho phiên.
 
 ## Điện thoại thật, LAN, Radmin và VPS
 
