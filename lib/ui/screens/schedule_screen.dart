@@ -1,12 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/schedule_controller.dart';
+import '../../main.dart';
+import '../../model/schedule.dart';
 import '../components/app_button.dart';
+import '../components/room_type_selector.dart';
+import '../components/schedule_card.dart';
+import '../dialogs/schedule_detail_dialog.dart';
+import '../dialogs/schedule_form_dialog.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
 
-/// Tab Lịch: khung lịch tháng tương tác ở trạng thái trống, sẵn sàng nối nhóm Lịch hẹn.
+/// Tab Lịch: lịch tháng có chấm xanh lá đánh dấu ngày có lịch, xem toàn bộ lịch theo ngày,
+/// nút Đặt lịch góc trên bên phải + nút Đặt lịch họp phía dưới mở Frosted Glass Action Card.
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key});
 
@@ -26,14 +33,16 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   ];
 
   late DateTime _displayedMonth;
-  late DateTime _selectedDate;
+  bool _monthInitialized = false;
 
   @override
-  void initState() {
-    super.initState();
-    final todayVn = ScheduleController.toVietnamTime(DateTime.now().toUtc());
-    _selectedDate = DateTime(todayVn.year, todayVn.month, todayVn.day);
-    _displayedMonth = DateTime(todayVn.year, todayVn.month, 1);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_monthInitialized) {
+      final selected = HomeScope.of(context).schedule.selectedDate;
+      _displayedMonth = DateTime(selected.year, selected.month, 1);
+      _monthInitialized = true;
+    }
   }
 
   void _changeMonth(int delta) {
@@ -51,215 +60,396 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   List<DateTime> _buildCalendarDays(DateTime month) {
     final firstDay = DateTime(month.year, month.month, 1);
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     final leadingDays = firstDay.weekday - DateTime.monday;
+    final totalCells = ((leadingDays + daysInMonth) / 7).ceil() * 7;
     final gridStart = firstDay.subtract(Duration(days: leadingDays));
     return List<DateTime>.generate(
-      42,
+      totalCells,
       (index) =>
           DateTime(gridStart.year, gridStart.month, gridStart.day + index),
     );
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  Future<void> _openBookSchedule(ScheduleController controller) async {
+    final created = await showScheduleFormCard(
+      context: context,
+      controller: controller,
+      initialDate: controller.selectedDate,
+    );
+    if (created == null || !mounted) return;
+    final vnDay = ScheduleController.toVietnamTime(created.startsAt);
+    setState(() {
+      _displayedMonth = DateTime(vnDay.year, vnDay.month, 1);
+    });
+    await showScheduleDetailCard(
+      context: context,
+      controller: controller,
+      schedule: created,
+    );
+  }
+
+  Future<void> _openDetail(
+    ScheduleController controller,
+    Schedule schedule,
+  ) async {
+    await showScheduleDetailCard(
+      context: context,
+      controller: controller,
+      schedule: schedule,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppColors.of(context);
-    final days = _buildCalendarDays(_displayedMonth);
+    final controller = HomeScope.of(context).schedule;
 
     return SafeArea(
       bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppDimensions.screenPadding,
-          AppDimensions.space16,
-          AppDimensions.screenPadding,
-          AppDimensions.scrollBottomInset,
-        ),
-        children: [
-          Text(
-            'LỊCH HỌP',
-            style: AppTextStyles.overline.copyWith(color: tokens.primary),
-          ),
-          const SizedBox(height: AppDimensions.space8),
-          Text(
-            'Lịch tháng',
-            style: AppTextStyles.pageTitle.copyWith(color: tokens.textPrimary),
-          ),
-          const SizedBox(height: AppDimensions.space8),
-          Text(
-            'Theo dõi lịch và chuẩn bị cho các cuộc họp sắp tới.',
-            style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
-          ),
-          const SizedBox(height: AppDimensions.space16),
-          Container(
-            padding: const EdgeInsets.all(AppDimensions.space16),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(AppDimensions.radiusLarge),
-              border: Border.all(color: tokens.border),
-            ),
-            child: Column(
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final selectedDate = controller.selectedDate;
+          final days = _buildCalendarDays(_displayedMonth);
+          final daySchedules = controller.meetingsOnDate(selectedDate);
+
+          return RefreshIndicator(
+            color: tokens.primary,
+            onRefresh: () => controller.refresh(),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(
+                AppDimensions.screenPadding,
+                AppDimensions.space16,
+                AppDimensions.screenPadding,
+                AppDimensions.scrollBottomInset,
+              ),
               children: [
+                // Tiêu đề + nút đặt lịch góc trên bên phải
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _MonthNavButton(
-                      icon: Icons.chevron_left_rounded,
-                      onTap: () => _changeMonth(-1),
-                    ),
                     Expanded(
-                      child: Text(
-                        'Tháng ${_displayedMonth.month}, ${_displayedMonth.year}',
-                        textAlign: TextAlign.center,
-                        style: AppTextStyles.sectionTitle.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                    ),
-                    _MonthNavButton(
-                      icon: Icons.chevron_right_rounded,
-                      onTap: () => _changeMonth(1),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppDimensions.space16),
-                Row(
-                  children: [
-                    for (final dayName in _weekdays)
-                      Expanded(
-                        child: Center(
-                          child: Text(
-                            dayName,
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                              fontWeight: FontWeight.w600,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'LỊCH HỌP',
+                            style: AppTextStyles.overline.copyWith(
+                              color: tokens.primary,
                             ),
                           ),
-                        ),
+                          const SizedBox(height: AppDimensions.space8),
+                          Text(
+                            'Lịch tháng',
+                            style: AppTextStyles.pageTitle.copyWith(
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    const SizedBox(width: AppDimensions.space10),
+                    _TopBookButton(onTap: () => _openBookSchedule(controller)),
                   ],
                 ),
-                const SizedBox(height: AppDimensions.space10),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: days.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 7,
-                    mainAxisSpacing: 6,
-                    crossAxisSpacing: 4,
-                    mainAxisExtent: 42,
+                const SizedBox(height: AppDimensions.space8),
+                Text(
+                  'Theo dõi lịch và chuẩn bị cho các cuộc họp sắp tới.',
+                  style: AppTextStyles.body.copyWith(
+                    color: tokens.textSecondary,
                   ),
-                  itemBuilder: (context, index) {
-                    final date = days[index];
-                    final inMonth = date.month == _displayedMonth.month;
-                    final isSelected = _isSameDay(date, _selectedDate);
-
-                    return InkWell(
-                      onTap: () {
-                        setState(() {
-                          _selectedDate = date;
-                          if (!inMonth) {
-                            _displayedMonth = DateTime(
-                              date.year,
-                              date.month,
-                              1,
-                            );
-                          }
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(14),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? tokens.primary
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '${date.day}',
-                          style: AppTextStyles.body.copyWith(
-                            fontSize: 13.5,
-                            fontWeight: isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: isSelected
-                                ? Colors.white
-                                : inMonth
-                                ? tokens.textPrimary
-                                : tokens.textSecondary.withValues(alpha: 0.45),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppDimensions.space16),
-          Container(
-            padding: const EdgeInsets.all(AppDimensions.space16),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(AppDimensions.radiusCard),
-              border: Border.all(color: tokens.border),
-            ),
-            child: Row(
-              children: [
+                const SizedBox(height: AppDimensions.space16),
+                // Thẻ lịch tháng có chấm xanh lá dưới từng ngày có lịch
                 Container(
-                  width: AppDimensions.iconTileSize,
-                  height: AppDimensions.iconTileSize,
+                  padding: const EdgeInsets.all(AppDimensions.space16),
                   decoration: BoxDecoration(
-                    color: tokens.mintSoft,
+                    color: tokens.surface,
                     borderRadius: BorderRadius.circular(
-                      AppDimensions.radiusMedium,
+                      AppDimensions.radiusLarge,
                     ),
+                    border: Border.all(color: tokens.border),
                   ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.event_available_outlined,
-                    color: tokens.primary,
-                  ),
-                ),
-                const SizedBox(width: AppDimensions.space14),
-                Expanded(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Chưa có lịch họp',
-                        style: AppTextStyles.cardTitle.copyWith(
-                          color: tokens.textPrimary,
-                        ),
+                      Row(
+                        children: [
+                          _MonthNavButton(
+                            icon: Icons.chevron_left_rounded,
+                            onTap: () => _changeMonth(-1),
+                          ),
+                          Expanded(
+                            child: Text(
+                              'Tháng ${_displayedMonth.month}, ${_displayedMonth.year}',
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.sectionTitle.copyWith(
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ),
+                          _MonthNavButton(
+                            icon: Icons.chevron_right_rounded,
+                            onTap: () => _changeMonth(1),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: AppDimensions.space4),
-                      Text(
-                        'Ngày ${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year} hiện đang trống.',
-                        style: AppTextStyles.cardSubtitle.copyWith(
-                          color: tokens.textSecondary,
-                        ),
+                      const SizedBox(height: AppDimensions.space16),
+                      Row(
+                        children: [
+                          for (final dayName in _weekdays)
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  dayName,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppDimensions.space10),
+                      GridView.builder(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: days.length,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 7,
+                              mainAxisSpacing: 6,
+                              crossAxisSpacing: 4,
+                              mainAxisExtent: 44,
+                            ),
+                        itemBuilder: (context, index) {
+                          final date = days[index];
+                          final inMonth = date.month == _displayedMonth.month;
+                          final isSelected = _isSameDay(date, selectedDate);
+                          final hasMeetings = controller.hasMeetingsOnDate(
+                            date,
+                          );
+
+                          return InkWell(
+                            onTap: () {
+                              controller.selectDate(date);
+                              if (!inMonth) {
+                                setState(() {
+                                  _displayedMonth = DateTime(
+                                    date.year,
+                                    date.month,
+                                    1,
+                                  );
+                                });
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(14),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? tokens.primary
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    '${date.day}',
+                                    style: AppTextStyles.body.copyWith(
+                                      fontSize: 13.5,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: isSelected
+                                          ? Colors.white
+                                          : inMonth
+                                          ? tokens.textPrimary
+                                          : tokens.textSecondary.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  if (hasMeetings)
+                                    Container(
+                                      key: ValueKey(
+                                        'schedule-dot-${ScheduleController.formatCalendarDate(date)}',
+                                      ),
+                                      width: 5,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: isSelected
+                                            ? Colors.white
+                                            : tokens.primary,
+                                      ),
+                                    )
+                                  else
+                                    const SizedBox(height: 5),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(height: AppDimensions.space16),
+                // Danh sách tất cả lịch họp của ngày đang chọn
+                if (controller.loading && daySchedules.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppDimensions.space16,
+                      vertical: AppDimensions.space20,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(
+                        AppDimensions.radiusCard,
+                      ),
+                      border: Border.all(color: tokens.border),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: tokens.primary,
+                          ),
+                        ),
+                        const SizedBox(width: AppDimensions.space12),
+                        Text(
+                          'Đang tải lịch họp...',
+                          style: AppTextStyles.cardSubtitle.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (daySchedules.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(AppDimensions.space16),
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(
+                        AppDimensions.radiusCard,
+                      ),
+                      border: Border.all(color: tokens.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: AppDimensions.iconTileSize,
+                          height: AppDimensions.iconTileSize,
+                          decoration: BoxDecoration(
+                            color: tokens.mintSoft,
+                            borderRadius: BorderRadius.circular(
+                              AppDimensions.radiusMedium,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.event_available_outlined,
+                            color: tokens.primary,
+                          ),
+                        ),
+                        const SizedBox(width: AppDimensions.space14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Chưa có lịch họp',
+                                style: AppTextStyles.cardTitle.copyWith(
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: AppDimensions.space4),
+                              Text(
+                                'Ngày ${ScheduleController.formatDisplayCalendarDate(selectedDate)} hiện đang trống.',
+                                style: AppTextStyles.cardSubtitle.copyWith(
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  for (var i = 0; i < daySchedules.length; i++) ...[
+                    ScheduleCard(
+                      schedule: daySchedules[i],
+                      icon: RoomTypeMeta.fromCode(daySchedules[i].roomType)
+                          .icon,
+                      onTap: () => _openDetail(controller, daySchedules[i]),
+                    ),
+                    if (i < daySchedules.length - 1)
+                      const SizedBox(height: AppDimensions.cardGap),
+                  ],
+                const SizedBox(height: AppDimensions.space16),
+                AppButton(
+                  label: 'Đặt lịch họp',
+                  onPressed: () => _openBookSchedule(controller),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TopBookButton extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _TopBookButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppColors.of(context);
+    return Tooltip(
+      message: 'Đặt lịch họp',
+      child: Material(
+        color: tokens.mintSoft,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
+          side: BorderSide(color: tokens.mintBorder),
+        ),
+        child: InkWell(
+          key: const Key('schedule-top-book-button'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.add_rounded, size: 19, color: tokens.primary),
+                const SizedBox(width: 4),
+                Text(
+                  'Đặt lịch',
+                  style: AppTextStyles.chip.copyWith(
+                    fontSize: 13,
+                    color: tokens.primary,
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: AppDimensions.space16),
-          AppButton(
-            label: 'Đặt lịch họp',
-            onPressed: () => _showMessage(
-              'Đặt lịch họp cho ngày ${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year} (tính năng đang kết nối)',
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

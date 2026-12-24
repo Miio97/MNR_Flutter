@@ -451,10 +451,21 @@ void main() {
       await tester.drag(find.byType(ListView).first, const Offset(0, 320));
       await tester.pumpAndSettle();
 
-      // 2. Bấm nút Đặt lịch -> tab Lịch
+      // 2. Bấm nút Đặt lịch ở Trang chủ -> mở Frosted Glass Card Đặt lịch họp
       await tester.tap(find.text('Đặt lịch'));
       await tester.pumpAndSettle();
+      expect(find.text('Đặt lịch họp'), findsOneWidget);
+      expect(find.text('Tên cuộc họp'), findsOneWidget);
+      expect(find.text('Yêu cầu mã PIN'), findsOneWidget);
+      expect(find.text('Kết thúc'), findsNothing);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+
+      // Chuyển sang tab Lịch qua Convex Bottom Bar
+      await tester.tap(find.byIcon(Icons.calendar_today_outlined).last);
+      await tester.pumpAndSettle();
       expect(find.text('LỊCH HỌP'), findsOneWidget);
+      expect(find.byKey(const Key('schedule-top-book-button')), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Đặt lịch họp'),
         200,

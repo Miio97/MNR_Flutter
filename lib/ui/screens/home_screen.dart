@@ -9,8 +9,11 @@ import '../components/app_button.dart';
 import '../components/convex_floating_nav_bar.dart';
 import '../components/home_hero_illustration.dart';
 import '../components/room_card.dart';
+import '../components/room_type_selector.dart';
 import '../components/schedule_card.dart';
 import '../components/user_avatar.dart';
+import '../dialogs/schedule_detail_dialog.dart';
+import '../dialogs/schedule_form_dialog.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
@@ -99,10 +102,7 @@ class _HomeScreenState extends State<HomeScreen>
       body: IndexedStack(
         index: _currentIndex,
         children: [
-          _HomeDashboardTab(
-            localRooms: _localRooms,
-            onOpenScheduleTab: () => _selectTab(3),
-          ),
+          _HomeDashboardTab(localRooms: _localRooms),
           const RecordingScreen(),
           const ExploreScreen(),
           const ScheduleScreen(),
@@ -120,13 +120,9 @@ class _HomeScreenState extends State<HomeScreen>
 }
 
 class _HomeDashboardTab extends StatelessWidget {
-  final VoidCallback onOpenScheduleTab;
-
   final Map<String, JoinRoom> localRooms;
-  const _HomeDashboardTab({
-    required this.localRooms,
-    required this.onOpenScheduleTab,
-  });
+
+  const _HomeDashboardTab({required this.localRooms});
 
   static String _greetingNow() {
     final vnHour = ScheduleController.toVietnamTime(DateTime.now().toUtc())
@@ -140,6 +136,37 @@ class _HomeDashboardTab extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _openBookSchedule(
+    BuildContext context,
+    ScheduleController scheduleController,
+  ) async {
+    final todayVn = ScheduleController.toVietnamTime(DateTime.now().toUtc());
+    final created = await showScheduleFormCard(
+      context: context,
+      controller: scheduleController,
+      initialDate: DateTime(todayVn.year, todayVn.month, todayVn.day),
+    );
+    if (created != null && context.mounted) {
+      await showScheduleDetailCard(
+        context: context,
+        controller: scheduleController,
+        schedule: created,
+      );
+    }
+  }
+
+  Future<void> _openScheduleDetail(
+    BuildContext context,
+    ScheduleController scheduleController,
+    Schedule item,
+  ) async {
+    await showScheduleDetailCard(
+      context: context,
+      controller: scheduleController,
+      schedule: item,
+    );
   }
 
   void _openCreateRoomSheet(BuildContext context) {
@@ -271,7 +298,7 @@ class _HomeDashboardTab extends StatelessWidget {
                   onCreateRoom: () => _openCreateRoomSheet(context),
                   onJoinRoom: () =>
                       openMeetingLobby(context, localRooms: localRooms),
-                  onSchedule: onOpenScheduleTab,
+                  onSchedule: () => _openBookSchedule(context, schedule),
                 ),
                 // Thẻ nổi bật Cuộc họp sắp tới: ẩn hoàn toàn khi không có lịch sắp tới
                 if (upcoming != null) ...[
@@ -279,6 +306,8 @@ class _HomeDashboardTab extends StatelessWidget {
                   _FeaturedUpcomingCard(
                     schedule: upcoming,
                     statusLabel: schedule.statusLabelFor(upcoming),
+                    onTapCard: () =>
+                        _openScheduleDetail(context, schedule, upcoming),
                     onEnterRoom: () =>
                         openMeetingLobby(context, schedule: upcoming),
                   ),
@@ -326,8 +355,14 @@ class _HomeDashboardTab extends StatelessWidget {
                     ScheduleCard(
                       schedule: todayMeetings[i],
                       dayLabel: 'Hôm nay',
-                      onTap: () =>
-                          openMeetingLobby(context, schedule: todayMeetings[i]),
+                      icon: RoomTypeMeta.fromCode(
+                        todayMeetings[i].roomType,
+                      ).icon,
+                      onTap: () => _openScheduleDetail(
+                        context,
+                        schedule,
+                        todayMeetings[i],
+                      ),
                     ),
                     if (i < todayMeetings.length - 1)
                       const SizedBox(height: AppDimensions.cardGap),
@@ -645,11 +680,13 @@ class _QuickActionItem extends StatelessWidget {
 class _FeaturedUpcomingCard extends StatelessWidget {
   final Schedule schedule;
   final String statusLabel;
+  final VoidCallback onTapCard;
   final VoidCallback onEnterRoom;
 
   const _FeaturedUpcomingCard({
     required this.schedule,
     required this.statusLabel,
+    required this.onTapCard,
     required this.onEnterRoom,
   });
 
@@ -660,135 +697,144 @@ class _FeaturedUpcomingCard extends StatelessWidget {
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppDimensions.radiusLarge),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [tokens.featuredGradientStart, tokens.featuredGradientEnd],
-          ),
-        ),
-        child: Stack(
-          children: [
-            const Positioned.fill(
-              child: CustomPaint(painter: _FeaturedCardWavesPainter()),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTapCard,
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  tokens.featuredGradientStart,
+                  tokens.featuredGradientEnd,
+                ],
+              ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(AppDimensions.space20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'CUỘC HỌP SẮP TỚI',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.overline.copyWith(
-                            color: const Color(0xFFBDE6D3),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppDimensions.space8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.badgeGlass,
-                          borderRadius: BorderRadius.circular(
-                            AppDimensions.radiusFull,
-                          ),
-                        ),
-                        child: Text(
-                          statusLabel,
-                          style: AppTextStyles.caption.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppDimensions.space14),
-                  Text(
-                    schedule.title,
-                    style: AppTextStyles.featuredTitle.copyWith(
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: AppDimensions.space10),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: CustomPaint(painter: _FeaturedCardWavesPainter()),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(AppDimensions.space20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.schedule_rounded,
-                            size: 16,
-                            color: Color(0xFFCDE7DA),
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
+                          Expanded(
                             child: Text(
-                              'Bắt đầu $clock · Hôm nay',
+                              'CUỘC HỌP SẮP TỚI',
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.body.copyWith(
-                                color: const Color(0xFFE1F2EA),
+                              style: AppTextStyles.overline.copyWith(
+                                color: const Color(0xFFBDE6D3),
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              schedule.joinCode,
+                          const SizedBox(width: AppDimensions.space8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.badgeGlass,
+                              borderRadius: BorderRadius.circular(
+                                AppDimensions.radiusFull,
+                              ),
+                            ),
+                            child: Text(
+                              statusLabel,
                               style: AppTextStyles.caption.copyWith(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            if (schedule.hasPin) ...[
-                              const SizedBox(width: 4),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppDimensions.space14),
+                      Text(
+                        schedule.title,
+                        style: AppTextStyles.featuredTitle.copyWith(
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: AppDimensions.space10),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                               const Icon(
-                                Icons.lock_outline_rounded,
-                                size: 12,
-                                color: Colors.white,
+                                Icons.schedule_rounded,
+                                size: 16,
+                                color: Color(0xFFCDE7DA),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Bắt đầu $clock · Hôm nay',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.body.copyWith(
+                                    color: const Color(0xFFE1F2EA),
+                                  ),
+                                ),
                               ),
                             ],
-                          ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  schedule.joinCode,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (schedule.hasPin) ...[
+                                  const SizedBox(width: 4),
+                                  const Icon(
+                                    Icons.lock_outline_rounded,
+                                    size: 12,
+                                    color: Colors.white,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppDimensions.space20),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: AppLightPillButton(
+                          label: 'Vào phòng',
+                          onPressed: onEnterRoom,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: AppDimensions.space20),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: AppLightPillButton(
-                      label: 'Vào phòng',
-                      onPressed: onEnterRoom,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
