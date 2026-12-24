@@ -212,3 +212,17 @@ final class AppColorTokens extends ThemeExtension<AppColorTokens> {
     );
   }
 }
+
+const canvas = Color(0xfff2f7f6),
+    surface = Colors.white,
+    line = Color(0xffd7e4e1),
+    ink = Color(0xff142c31),
+    muted = Color(0xff52676c),
+    mint = Color(0xff006a50),
+    primary = Color(0xff007858),
+    tint = Color(0xffdaf6ea),
+    pink = Color(0xffb3233b),
+    gold = Color(0xff805008),
+    warningTint = Color(0xfffff2d9),
+    dangerTint = Color(0xffffe8eb),
+    videoMint = Color(0xff52e8b3);

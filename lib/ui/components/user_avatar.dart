@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 
 /// Ảnh đại diện người dùng: hiển thị ảnh thật (`Uint8List`) từ server hoặc fallback chữ cái đầu.
 class UserAvatar extends StatelessWidget {
@@ -70,3 +70,15 @@ class UserAvatar extends StatelessWidget {
     );
   }
 }
+
+Widget avatar(int? image, String name, {double size = 38}) => CircleAvatar(
+  radius: size / 2,
+  backgroundColor: tint,
+  foregroundImage: image == null
+      ? null
+      : ResizeImage(
+          AssetImage('assets/images/meeting/person$image.png'),
+          width: 140,
+        ),
+  child: label(name.characters.first, size: size * .4, color: mint, bold: true),
+);

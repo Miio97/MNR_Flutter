@@ -1,0 +1,328 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../controller/mock_meeting_controller.dart';
+import '../components/file_item.dart';
+import '../components/participant_item.dart';
+import '../../model/participant.dart';
+import '../components/chat_input.dart';
+import '../components/message_bubble.dart';
+import '../components/video_tile.dart';
+import '../components/meeting_widgets.dart';
+
+part '../dialogs/leave_room_dialog.dart';
+part '../dialogs/transfer_host_dialog.dart';
+part '../overlays/whiteboard_overlay.dart';
+part 'admission_sheet.dart';
+part 'chat_sheet.dart';
+part 'effect_sheet.dart';
+part 'file_sheet.dart';
+part 'invite_sheet.dart';
+part 'meeting_settings_sheet.dart';
+part 'meeting_tools.dart';
+part 'participant_sheet.dart';
+part 'reaction_sheet.dart';
+
+class MeetingSheet extends StatefulWidget {
+  const MeetingSheet({super.key, required this.session, required this.initial});
+  final MockMeetingController session;
+  final Panel initial;
+  @override
+  State<MeetingSheet> createState() => _SheetState();
+}
+
+class _SheetState extends State<MeetingSheet> {
+  MockMeetingController get s => widget.session;
+  late Panel page = widget.initial;
+  final scroll = ScrollController();
+  final input = TextEditingController();
+  final search = TextEditingController();
+  late final rights = {...s.permissions};
+  late final selectedFiles = {
+    for (final f in s.files)
+      if (s.fileStates[f.catalogKey] != FileStatus.simulated) f.catalogKey,
+  };
+  late int effect = s.effect, background = s.background;
+  late double intensity = s.intensity;
+  late bool unmute = s.allowUnmute;
+  Participant? target;
+  bool block = false;
+  late bool audio = s.shareAudio, appOnly = s.shareAppOnly;
+  int category = 0;
+  final invited = <int>{};
+  String? notice;
+  final marks = <Offset>[];
+  void change(VoidCallback edit) => setState(edit);
+  void close() => Navigator.pop(context);
+  void show(String message) => change(() => notice = message);
+  void go(Panel p) {
+    if (!s.can(p)) return;
+    FocusScope.of(context).unfocus();
+    if (scroll.hasClients) scroll.jumpTo(0);
+    change(() {
+      page = p;
+      notice = null;
+      search.clear();
+    });
+  }
+
+  @override
+  void dispose() {
+    input.dispose();
+    search.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: SafeArea(
+        top: false,
+        child: ListenableBuilder(
+          listenable: s,
+          builder: (_, _) => LayoutBuilder(
+            builder: (_, c) {
+              final compact = c.maxHeight < 520 || bottom > 0;
+              final subtitle = page == Panel.members
+                  ? '${s.members.length} người trong cuộc họp${s.isHost ? " · ${s.waiting.length} người đang chờ" : ""}'
+                  : page.subtitle;
+              final (content, footer) = switch (page) {
+                Panel.chat => chat(),
+                Panel.members => members(),
+                Panel.leave ||
+                Panel.settings ||
+                Panel.waiting ||
+                Panel.approve ||
+                Panel.rights ||
+                Panel.mute ||
+                Panel.lock ||
+                Panel.transfer ||
+                Panel.remove ||
+                Panel.end => management(),
+                _ => tools(),
+              };
+              final title = page == Panel.lock && s.locked
+                  ? 'Mở khóa phòng'
+                  : page.title;
+              final host = page.host && page != Panel.waiting;
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Container(
+                    constraints: BoxConstraints(
+                      maxHeight: c.maxHeight,
+                      maxWidth: 520,
+                    ),
+                    padding: EdgeInsets.fromLTRB(
+                      c.maxWidth < 350 ? 12 : 20,
+                      8,
+                      c.maxWidth < 350 ? 12 : 20,
+                      compact ? 4 : 16,
+                    ),
+                    decoration: box(const Color(0xfaf5f9f8), 28, surface),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: compact ? 4 : 12,
+                      children: [
+                        if (!compact)
+                          Center(
+                            child: Container(
+                              width: 32,
+                              height: 4,
+                              decoration: box(const Color(0xffa4b9b5), 3),
+                            ),
+                          ),
+                        if (c.maxHeight >= 155)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: compact
+                                      ? label(
+                                          title,
+                                          size: 18,
+                                          bold: true,
+                                          lines: 1,
+                                        )
+                                      : badge(
+                                          host
+                                              ? 'CHỦ PHÒNG'
+                                              : 'CÔNG CỤ CUỘC HỌP',
+                                          color: host ? gold : mint,
+                                          fill: host ? warningTint : tint,
+                                        ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Đóng',
+                                onPressed: close,
+                                icon: Container(
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  decoration: box(surface, 14),
+                                  child: glyph('c4b77180'),
+                                ),
+                                padding: EdgeInsets.zero,
+                              ),
+                            ],
+                          ),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            controller: scroll,
+                            key: ValueKey(page),
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 12,
+                              children: [
+                                if (!compact) ...[
+                                  label(title, size: 24, bold: true),
+                                  label(subtitle, color: muted),
+                                ],
+                                if (notice != null)
+                                  label(notice!, color: mint, size: 13),
+                                ...content,
+                                if (footer != null &&
+                                    compact &&
+                                    page != Panel.chat)
+                                  footer,
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (footer != null && (!compact || page == Panel.chat))
+                          footer,
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget hint(String title, String desc, String icon, {bool warn = false}) =>
+      row(
+        title,
+        desc,
+        icon: icon,
+        fill: warn ? warningTint : tint,
+        color: warn ? gold : mint,
+      );
+  Widget toggle(
+    String title,
+    String desc,
+    String icon,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) => row(
+    title,
+    desc,
+    icon: icon,
+    end: Switch(
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: primary,
+      activeThumbColor: surface,
+    ),
+    tap: () => onChanged(!value),
+  );
+  Widget primaryButton(
+    String text,
+    VoidCallback? tap, {
+    String? icon,
+    bool danger = false,
+  }) => action(
+    text,
+    tap,
+    icon: icon,
+    color: surface,
+    fill: danger ? pink : primary,
+  );
+  Widget pair(Widget first, String cancel, [VoidCallback? onCancel]) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [first, action(cancel, onCancel ?? close)],
+  );
+  Widget tabs(List<String> titles, int selected, ValueChanged<int> select) =>
+      Row(
+        spacing: 8,
+        children: [
+          for (int i = 0; i < titles.length; i++)
+            Expanded(
+              child: action(
+                titles[i],
+                () => select(i),
+                fill: i == selected ? tint : surface,
+                color: i == selected ? mint : ink,
+                size: 13,
+              ),
+            ),
+        ],
+      );
+  Widget grid(
+    List<(String, String, int, VoidCallback)> items, {
+    String? selected,
+  }) => LayoutBuilder(
+    builder: (_, c) {
+      final cols = c.maxWidth < 290 ? 2 : 3;
+      return Wrap(
+        spacing: 8,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final (text, icon, color, tap) in items)
+            SizedBox(
+              width: (c.maxWidth - 8 * (cols - 1)) / cols,
+              child: InkWell(
+                onTap: tap,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 6,
+                  ),
+                  decoration: box(surface, 16, text == selected ? mint : line),
+                  child: Column(
+                    spacing: 8,
+                    children: [
+                      iconBox(icon, color),
+                      label(text, size: 12, align: TextAlign.center),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+  Widget waitingRow() => row(
+    'Quản lý phòng chờ',
+    'Có ${s.waiting.length} người đang chờ',
+    icon: '4de1aa2d',
+    end: badge('${s.waiting.length}'),
+    tap: () => go(Panel.waiting),
+  );
+  Widget? inviteButton({bool secondary = false}) => !s.can(Panel.invite)
+      ? null
+      : secondary
+      ? action('Mời thành viên', () => go(Panel.invite), icon: '2dccef9f')
+      : primaryButton(
+          'Mời thành viên',
+          () => go(Panel.invite),
+          icon: '689fbbf2',
+        );
+}
+
+typedef _Body = (List<Widget>, Widget?);
