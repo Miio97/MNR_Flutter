@@ -19,7 +19,10 @@ void main() {
 }
 
 class MainApp extends StatefulWidget {
-  const MainApp({super.key});
+  const MainApp({super.key, this.createSession});
+
+  // Tests supply a session with an in-memory HTTP client.
+  final SessionService Function(AppConfig)? createSession;
 
   @override
   State<MainApp> createState() => _MainAppState();
@@ -57,6 +60,9 @@ class HomeScope extends InheritedWidget {
   static HomeScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<HomeScope>()!;
 
+  static HomeScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<HomeScope>();
+
   @override
   bool updateShouldNotify(HomeScope oldWidget) =>
       home != oldWidget.home ||
@@ -80,7 +86,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     config = AppConfig();
-    session = SessionService(config);
+    session = widget.createSession?.call(config) ?? SessionService(config);
     avatarCache = AvatarCacheService(config);
     homeController = HomeController(session: session);
     scheduleController = ScheduleController(session: session);
