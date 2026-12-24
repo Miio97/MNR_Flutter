@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_colors.dart';
-import '../theme/app_dimensions.dart';
-import '../theme/app_text_styles.dart';
+import '../theme/app_theme.dart';
+import 'meeting_icons.dart';
 
 /// Nút chính / nút phụ toàn chiều rộng dùng chung cho cả Auth và các màn hình chính.
 class AppButton extends StatelessWidget {
@@ -100,4 +99,50 @@ class AppLightPillButton extends StatelessWidget {
       child: Text(label),
     );
   }
+}
+
+Widget glyph(String key, [double size = 18, Color color = ink]) =>
+    SizedBox.square(
+      dimension: size,
+      child: MeetingIcon(key, color: color),
+    );
+
+Widget action(
+  String text,
+  VoidCallback? tap, {
+  String? icon,
+  Color fill = surface,
+  Color color = ink,
+  double size = 14,
+}) {
+  return TextButton(
+    onPressed: tap,
+    style: TextButton.styleFrom(
+      backgroundColor: fill,
+      disabledBackgroundColor: line,
+      foregroundColor: color,
+      disabledForegroundColor: muted,
+      minimumSize: const Size.square(minTouchTarget),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(controlRadius),
+        side: BorderSide(color: fill == surface ? line : Colors.transparent),
+      ),
+    ),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        if (icon != null) glyph(icon, 16, tap == null ? muted : color),
+        Flexible(
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: size, fontWeight: FontWeight.w500),
+          ),
+        ),
+      ],
+    ),
+  );
 }

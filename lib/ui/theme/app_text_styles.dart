@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_colors.dart';
+
 /// Quy chuẩn chữ dùng chung cho các màn hình.
 abstract final class AppTextStyles {
   static const TextStyle overline = TextStyle(
@@ -80,3 +82,30 @@ abstract final class AppTextStyles {
     height: 1.15,
   );
 }
+
+TextStyle type(
+  double size, [
+  Color color = ink,
+  FontWeight weight = FontWeight.w500,
+]) => TextStyle(
+  fontFamily: 'Be Vietnam Pro',
+  fontSize: size,
+  height: 1.4,
+  color: color,
+  fontWeight: weight,
+);
+
+Widget label(
+  String text, {
+  double size = 14,
+  Color color = ink,
+  bool bold = false,
+  int? lines,
+  TextAlign? align,
+}) => Text(
+  text,
+  textAlign: align,
+  style: type(size, color, bold ? FontWeight.w600 : FontWeight.w400),
+  maxLines: lines,
+  overflow: lines == null ? null : TextOverflow.ellipsis,
+);

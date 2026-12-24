@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'app_colors.dart';
 import 'app_dimensions.dart';
 import 'app_text_styles.dart';
+export 'app_colors.dart';
+export 'app_dimensions.dart';
+export 'app_text_styles.dart';
 
 /// Chủ đề Sáng và Tối thống nhất theo thiết kế Mini Meeting Room (font Plus Jakarta Sans).
 abstract final class AppTheme {
@@ -101,3 +104,37 @@ abstract final class AppTheme {
     );
   }
 }
+
+ThemeData meetingTheme() => ThemeData(
+  brightness: Brightness.light,
+  fontFamily: 'Be Vietnam Pro',
+  scaffoldBackgroundColor: canvas,
+  colorScheme:
+      ColorScheme.fromSeed(
+        seedColor: primary,
+        brightness: Brightness.light,
+      ).copyWith(
+        primary: primary,
+        surface: surface,
+        onSurface: ink,
+        onSurfaceVariant: muted,
+        onPrimary: surface,
+        secondaryContainer: tint,
+        onSecondaryContainer: mint,
+      ),
+  inputDecorationTheme: InputDecorationTheme(
+    filled: true,
+    fillColor: surface,
+    isDense: true,
+    contentPadding: const EdgeInsets.all(14),
+    hintStyle: type(14, muted),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(controlRadius),
+      borderSide: const BorderSide(color: line),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(controlRadius),
+      borderSide: const BorderSide(color: mint),
+    ),
+  ),
+);

@@ -39,3 +39,6 @@ abstract final class AppDimensions {
   static const double navBarBottomMargin = 14;
   static const double scrollBottomInset = 114;
 }
+
+const double minTouchTarget = 48;
+const double controlRadius = 14;
