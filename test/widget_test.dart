@@ -15,6 +15,7 @@ import 'package:mnr_flutter/controller/schedule_controller.dart';
 import 'package:mnr_flutter/controller/settings_controller.dart';
 import 'package:mnr_flutter/main.dart';
 import 'package:mnr_flutter/services/avatar_cache_service.dart';
+import 'package:mnr_flutter/services/room_session_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/ui/screens/home_screen.dart';
 import 'package:mnr_flutter/ui/screens/login_screen.dart';
@@ -404,7 +405,9 @@ void main() {
         avatarCache: AvatarCacheService(config),
       );
       final settings = SettingsController(session: session);
+      final roomSession = RoomSessionService(session: session);
       addTearDown(() {
+        roomSession.dispose();
         settings.dispose();
         account.dispose();
         notification.dispose();
@@ -422,6 +425,7 @@ void main() {
             notification: notification,
             account: account,
             settings: settings,
+            roomSession: roomSession,
             child: ListenableBuilder(
               listenable: settings,
               builder: (context, _) => MaterialApp(

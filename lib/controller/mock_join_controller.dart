@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import '../model/room.dart';
 import 'mock_meeting_controller.dart';
 
@@ -32,23 +30,6 @@ class JoinRoom {
     RoomType.webinar => RoomDemo.talk,
     _ => RoomDemo.team,
   };
-
-  // Local stand-in for the joinCode returned by CREATE_ROOM.
-  factory JoinRoom.created(RoomDemo demo, String? title) {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final random = Random();
-    final suffix = List.generate(
-      16,
-      (_) => alphabet[random.nextInt(alphabet.length)],
-    ).join();
-    return JoinRoom(
-      'MMR-$suffix',
-      title?.trim().isNotEmpty == true ? title!.trim() : demo.title,
-      demo: demo,
-      host: true,
-      admission: Admission.approve,
-    );
-  }
 }
 
 typedef JoinSelection = ({JoinRoom room, bool mic, bool camera});

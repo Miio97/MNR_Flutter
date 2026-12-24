@@ -4,6 +4,10 @@
 <dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Kết nối với máy chủ phòng họp trong mạng nội bộ của bạn.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Sử dụng camera để xem trước hình ảnh và tham gia cuộc họp video.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sử dụng micro để thu âm giọng nói của bạn trong cuộc họp.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

@@ -3,6 +3,23 @@ import 'dart:async';
 import 'api_exception.dart';
 import 'signaling_client.dart';
 
+/// Kết quả gửi lời mời thành viên trong phòng (`INVITATIONS_SENT`).
+final class InviteResult {
+  final int sent;
+  final int skipped;
+
+  const InviteResult({required this.sent, required this.skipped});
+
+  factory InviteResult.fromJson(Map<String, dynamic> json) {
+    final sent = json['sent'];
+    final skipped = json['skipped'];
+    if (sent is! int || skipped is! int) {
+      throw const FormatException('Invalid INVITATIONS_SENT payload');
+    }
+    return InviteResult(sent: sent, skipped: skipped);
+  }
+}
+
 /// Một mục trong hộp thư thông báo từ `INBOX_PAGE`.
 final class InboxItem {
   final int id;
@@ -65,11 +82,12 @@ final class InboxPage {
   }
 }
 
-/// Đồng bộ hộp thư và số thông báo chưa đọc qua WSS (`INBOX_SYNC`, `INBOX_CHANGED`).
+/// Đồng bộ hộp thư và gửi lời mời thành viên qua WSS
+/// (`INBOX_SYNC`, `INBOX_CHANGED`, `INVITE_MEMBERS`).
 final class NotificationApi {
   NotificationApi({required this._signal});
 
-  final SignalingClient _signal;
+  final SignalGateway _signal;
 
   /// Đồng bộ trang hộp thư đầu tiên hoặc trang trước ID `before`.
   Future<InboxPage> syncInbox({int? before}) async {
@@ -78,6 +96,31 @@ final class NotificationApi {
     }, expected: 'INBOX_PAGE');
     try {
       return InboxPage.fromJson(body);
+    } on FormatException {
+      throw const ApiException('INVALID_RESPONSE');
+    } on TypeError {
+      throw const ApiException('INVALID_RESPONSE');
+    }
+  }
+
+  /// Host trong đúng [roomId] gửi chuỗi email để server phát thông báo trong ứng dụng.
+  /// `emails` dài tối đa 8192 ký tự, phân cách bằng dấu phẩy, chấm phẩy hoặc khoảng trắng.
+  Future<InviteResult> inviteMembers({
+    required String roomId,
+    required String emails,
+  }) async {
+    final trimmed = emails.trim();
+    if (trimmed.isEmpty || trimmed.length > 8192) {
+      throw const ApiException('VALIDATION_ERROR');
+    }
+    final body = await _signal.request(
+      'INVITE_MEMBERS',
+      {'emails': trimmed},
+      roomId: roomId,
+      expected: 'INVITATIONS_SENT',
+    );
+    try {
+      return InviteResult.fromJson(body);
     } on FormatException {
       throw const ApiException('INVALID_RESPONSE');
     } on TypeError {
