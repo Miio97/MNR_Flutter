@@ -12,6 +12,7 @@ import 'package:mnr_flutter/main.dart';
 import 'package:mnr_flutter/model/room.dart';
 import 'package:mnr_flutter/model/schedule.dart';
 import 'package:mnr_flutter/services/avatar_cache_service.dart';
+import 'package:mnr_flutter/services/room_session_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/ui/components/room_type_selector.dart';
 import 'package:mnr_flutter/ui/screens/meeting_screen.dart';
@@ -255,7 +256,9 @@ void main() {
           avatarCache: AvatarCacheService(config),
         );
         final settings = SettingsController(session: session);
+        final roomSession = RoomSessionService(session: session);
         addTearDown(() {
+          roomSession.dispose();
           settings.dispose();
           account.dispose();
           notification.dispose();
@@ -275,6 +278,7 @@ void main() {
               notification: notification,
               account: account,
               settings: settings,
+              roomSession: roomSession,
               child: MaterialApp(
                 theme: AppTheme.light,
                 home: const Scaffold(body: ScheduleScreen()),

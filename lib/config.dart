@@ -17,7 +17,7 @@ final class AppConfig {
   static const name = 'Mini Meeting Room';
   static const apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://127.0.0.1:9443',
+    defaultValue: 'https://192.168.1.37:9443',
   );
   final Uri base;
   final String origin;
@@ -93,4 +93,9 @@ final class AppConfig {
 
   HttpClient newHttpClient() =>
       HttpClient(context: _context)..connectionTimeout = connectTimeout;
+
+  /// Tạo đường link tham gia phòng từ địa chỉ máy chủ và mã phòng.
+  String roomInviteLink(String joinCode) => base
+      .replace(path: '/', queryParameters: {'room': joinCode})
+      .toString();
 }

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mnr_flutter/api/connection_state.dart';
+import 'package:mnr_flutter/api/signaling_client.dart';
 import 'package:mnr_flutter/config.dart';
 import 'package:mnr_flutter/controller/account_controller.dart';
 import 'package:mnr_flutter/controller/auth_controller.dart';
@@ -15,6 +17,7 @@ import 'package:mnr_flutter/controller/schedule_controller.dart';
 import 'package:mnr_flutter/controller/settings_controller.dart';
 import 'package:mnr_flutter/main.dart';
 import 'package:mnr_flutter/services/avatar_cache_service.dart';
+import 'package:mnr_flutter/services/room_session_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/ui/components/video_grid.dart';
 import 'package:mnr_flutter/ui/screens/home_screen.dart';
@@ -27,6 +30,74 @@ import 'package:mnr_flutter/ui/theme/app_theme.dart';
 typedef Json = Map<String, dynamic>;
 
 const ok = {'success': true, 'code': 'OK'};
+
+final class _FakeRoomSignal implements SignalGateway {
+  final _states = StreamController<ServerConnectionState>.broadcast();
+
+  @override
+  ServerConnectionState get state => ServerConnectionState.connected;
+
+  @override
+  bool get connected => true;
+
+  @override
+  Stream<ServerConnectionState> get states => _states.stream;
+
+  @override
+  StreamSubscription<SignalEvent> onEvent(
+    String type,
+    void Function(SignalEvent) handler, {
+    String? roomId,
+  }) => const Stream<SignalEvent>.empty().listen(handler);
+
+  @override
+  Future<Json> request(
+    String type,
+    Json body, {
+    String? roomId,
+    String? id,
+    String? expected,
+    Duration? timeout,
+  }) async {
+    if (type == 'JOIN_ROOM') {
+      return {
+        'join': {
+          'selfParticipantId': 'p_host',
+          'room': {
+            'roomId': roomId ?? 'r_created_1',
+            'joinCode': (body['joinCode'] as String?) ?? 'MMR-CREATEDROOM1234',
+            'name': 'Họp tổng hợp giao diện',
+            'status': 'ACTIVE',
+            'locked': false,
+            'capacity': 0,
+            'hostParticipantId': 'p_host',
+            'revision': 1,
+            'participants': [
+              {
+                'participantId': 'p_host',
+                'displayName': 'Mai',
+                'role': 'HOST',
+                'mediaState': {
+                  'micRequested': false,
+                  'cameraRequested': false,
+                  'shareRequested': false,
+                  'audioPublishing': false,
+                  'videoPublishing': false,
+                  'sharePublishing': false,
+                },
+                'stickersAllowed': true,
+              },
+            ],
+            'roomType': 'MEETING',
+          },
+        },
+      };
+    }
+    return const {'ok': true};
+  }
+
+  Future<void> dispose() => _states.close();
+}
 
 Json signedIn() => {
   ...ok,
@@ -407,7 +478,9 @@ void main() {
         avatarCache: AvatarCacheService(config),
       );
       final settings = SettingsController(session: session);
+      final roomSession = RoomSessionService(session: session);
       addTearDown(() {
+        roomSession.dispose();
         settings.dispose();
         account.dispose();
         notification.dispose();
@@ -425,6 +498,7 @@ void main() {
             notification: notification,
             account: account,
             settings: settings,
+            roomSession: roomSession,
             child: ListenableBuilder(
               listenable: settings,
               builder: (context, _) => MaterialApp(
@@ -523,6 +597,28 @@ void main() {
             return http.Response('{}', 200);
           }
           if (request.url.path == '/api/v1/rooms') {
+            if (request.method == 'POST') {
+              final reqBody =
+                  jsonDecode(utf8.decode(request.bodyBytes)) as Json;
+              return http.Response.bytes(
+                utf8.encode(
+                  jsonEncode({
+                    'room': {
+                      'roomId': 'r_created_1',
+                      'joinCode': 'MMR-CREATEDROOM1234',
+                      'name': reqBody['name'] ?? 'Họp tổng hợp giao diện',
+                      'status': 'READY',
+                      'locked': false,
+                      'capacity': 0,
+                      'revision': 0,
+                      'participants': const [],
+                      'roomType': reqBody['roomType'] ?? 'MEETING',
+                    },
+                  }),
+                ),
+                200,
+              );
+            }
             return http.Response(
               '{"success":true,"code":"OK","rooms":[],"hasMoreRooms":false}',
               200,
@@ -542,7 +638,14 @@ void main() {
         avatarCache: AvatarCacheService(config),
       );
       final settings = SettingsController(session: session);
-      addTearDown(() {
+      final fakeSignal = _FakeRoomSignal();
+      final roomSession = RoomSessionService(
+        session: session,
+        signal: fakeSignal,
+      );
+      addTearDown(() async {
+        roomSession.dispose();
+        await fakeSignal.dispose();
         settings.dispose();
         account.dispose();
         notification.dispose();
@@ -560,6 +663,7 @@ void main() {
             notification: notification,
             account: account,
             settings: settings,
+            roomSession: roomSession,
             child: ListenableBuilder(
               listenable: settings,
               builder: (context, _) => MaterialApp(
@@ -604,13 +708,13 @@ void main() {
       await tester.tap(find.text('Tạo phòng'));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.byType(TextField).last,
+        find.byType(TextFormField).first,
         'Họp tổng hợp giao diện',
       );
-      await press(tester, 'Bắt đầu phòng họp');
-      expect(find.text('Xem trước camera'),findsOneWidget);
-      expect(find.byType(MeetingScreen),findsNothing);
-      await press(tester,'Vào phòng');
+      await press(tester, 'Tạo phòng');
+      expect(find.text('Xem trước camera'), findsOneWidget);
+      expect(find.byType(MeetingScreen), findsNothing);
+      await press(tester, 'Vào phòng');
       expect(find.byType(MeetingScreen), findsOneWidget);
       expect(find.text('Họp tổng hợp giao diện'), findsOneWidget);
       expect(
@@ -618,9 +722,11 @@ void main() {
         Brightness.light,
       );
 
-      // 4. Rời phòng họp -> trở về Sảnh
+      // 4. Rời phòng họp -> xác nhận đóng phòng (host duy nhất) -> trở về Sảnh
       await press(tester, 'Rời phòng');
       await tester.tap(find.widgetWithText(TextButton, 'Rời phòng'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Đóng phòng'));
       await tester.pumpAndSettle();
       expect(find.byType(MeetingScreen), findsNothing);
       expect(find.byType(HomeScreen), findsOneWidget);

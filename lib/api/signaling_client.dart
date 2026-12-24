@@ -16,10 +16,40 @@ final class SignalEvent {
   final int? revision;
   final JsonMap body;
   final int _socket;
+  SignalEvent.create(
+    this.type,
+    this.roomId,
+    this.revision,
+    this.body, [
+    this._socket = 0,
+  ]);
+
   SignalEvent._(this.type, this.roomId, this.revision, this.body, this._socket);
 }
 
-final class SignalingClient {
+/// Giao diện tối thiểu cho lớp signaling để dễ kiểm thử đơn vị.
+abstract interface class SignalGateway {
+  ServerConnectionState get state;
+  bool get connected;
+  Stream<ServerConnectionState> get states;
+
+  StreamSubscription<SignalEvent> onEvent(
+    String type,
+    void Function(SignalEvent) handler, {
+    String? roomId,
+  });
+
+  Future<JsonMap> request(
+    String type,
+    JsonMap body, {
+    String? roomId,
+    String? id,
+    String? expected,
+    Duration? timeout,
+  });
+}
+
+final class SignalingClient implements SignalGateway {
   SignalingClient(this.config);
   final AppConfig config;
   final _events = StreamController<SignalEvent>.broadcast();
@@ -39,8 +69,11 @@ final class SignalingClient {
   ApiException? lastError;
   void Function()? onSessionInvalid;
 
+  @override
   ServerConnectionState get state => _state;
+  @override
   bool get connected => state == ServerConnectionState.connected;
+  @override
   Stream<ServerConnectionState> get states => _states.stream;
   Stream<SignalEvent> get events =>
       _events.stream.where((e) => e._socket == _socket);
@@ -48,6 +81,7 @@ final class SignalingClient {
   JsonMap? get capabilities => _hello?['body'] as JsonMap?;
   int get pendingCount => _pending.length;
 
+  @override
   StreamSubscription<SignalEvent> onEvent(
     String type,
     void Function(SignalEvent) handler, {
@@ -194,6 +228,7 @@ final class SignalingClient {
     }
   }
 
+  @override
   Future<JsonMap> request(
     String type,
     JsonMap body, {

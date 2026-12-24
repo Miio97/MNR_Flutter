@@ -1,8 +1,59 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 
-abstract final class PermissionService {
+/// Kết quả kiểm tra hoặc xin quyền phần cứng (Camera / Micro).
+enum DevicePermissionResult {
+  granted,
+  denied,
+  permanentlyDenied,
+}
+
+/// Giao diện trừu tượng hóa xin quyền hệ điều hành để dễ kiểm thử đơn vị.
+abstract interface class PermissionGateway {
+  Future<DevicePermissionResult> ensureCamera();
+  Future<DevicePermissionResult> ensureMicrophone();
+  Future<bool> openSettings();
+}
+
+final class _SystemPermissionGateway implements PermissionGateway {
+  const _SystemPermissionGateway();
+
+  Future<DevicePermissionResult> _ensure(ph.Permission permission) async {
+    final current = await permission.status;
+    if (current.isGranted || current.isLimited) {
+      return DevicePermissionResult.granted;
+    }
+    final requested = await permission.request();
+    if (requested.isGranted || requested.isLimited) {
+      return DevicePermissionResult.granted;
+    }
+    if (requested.isPermanentlyDenied || requested.isRestricted) {
+      return DevicePermissionResult.permanentlyDenied;
+    }
+    return DevicePermissionResult.denied;
+  }
+
+  @override
+  Future<DevicePermissionResult> ensureCamera() => _ensure(ph.Permission.camera);
+
+  @override
+  Future<DevicePermissionResult> ensureMicrophone() =>
+      _ensure(ph.Permission.microphone);
+
+  @override
+  Future<bool> openSettings() => ph.openAppSettings();
+}
+
+/// Kiểm tra và xin quyền hệ điều hành khi người dùng bấm bật Camera hoặc Micro.
+/// Nếu đã được cấp từ lần trước thì trả về `granted` ngay không hỏi lại.
+final class PermissionService {
+  PermissionService({PermissionGateway? gateway})
+    : _gateway = gateway ?? const _SystemPermissionGateway();
+
+  final PermissionGateway _gateway;
+
   // WKWebView asks iOS for camera permission on getUserMedia.
   static Future<bool> camera() async =>
       Platform.isIOS ||
@@ -10,4 +61,11 @@ abstract final class PermissionService {
           await const MethodChannel('mmr/camera')
                   .invokeMethod<bool>('request') ==
               true);
+
+  Future<DevicePermissionResult> requestCamera() => _gateway.ensureCamera();
+
+  Future<DevicePermissionResult> requestMicrophone() =>
+      _gateway.ensureMicrophone();
+
+  Future<bool> openAppSettings() => _gateway.openSettings();
 }

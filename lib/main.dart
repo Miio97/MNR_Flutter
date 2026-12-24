@@ -10,6 +10,7 @@ import 'controller/notification_controller.dart';
 import 'controller/schedule_controller.dart';
 import 'controller/settings_controller.dart';
 import 'services/avatar_cache_service.dart';
+import 'services/room_session_service.dart';
 import 'services/session_service.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/login_screen.dart';
@@ -50,6 +51,7 @@ class HomeScope extends InheritedWidget {
     required this.notification,
     required this.account,
     required this.settings,
+    required this.roomSession,
     required super.child,
   });
 
@@ -59,6 +61,7 @@ class HomeScope extends InheritedWidget {
   final NotificationController notification;
   final AccountController account;
   final SettingsController settings;
+  final RoomSessionService roomSession;
 
   static HomeScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<HomeScope>()!;
@@ -73,7 +76,8 @@ class HomeScope extends InheritedWidget {
       schedule != oldWidget.schedule ||
       notification != oldWidget.notification ||
       account != oldWidget.account ||
-      settings != oldWidget.settings;
+      settings != oldWidget.settings ||
+      roomSession != oldWidget.roomSession;
 }
 
 class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
@@ -86,6 +90,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   late final AccountController accountController;
   late final NotificationController notificationController;
   late final SettingsController settingsController;
+  late final RoomSessionService roomSessionService;
 
   @override
   void initState() {
@@ -109,6 +114,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
       },
     );
     settingsController = SettingsController(session: session);
+    roomSessionService = RoomSessionService(session: session);
     WidgetsBinding.instance.addObserver(this);
     unawaited(session.restore());
   }
@@ -124,6 +130,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    roomSessionService.dispose();
     settingsController.dispose();
     notificationController.dispose();
     accountController.dispose();
@@ -145,6 +152,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
         notification: notificationController,
         account: accountController,
         settings: settingsController,
+        roomSession: roomSessionService,
         child: ListenableBuilder(
           listenable: settingsController,
           builder: (context, _) {

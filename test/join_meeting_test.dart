@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mnr_flutter/main.dart';
 import 'package:mnr_flutter/model/schedule.dart';
+import 'package:mnr_flutter/ui/dialogs/create_room_dialog.dart';
+import 'package:mnr_flutter/ui/dialogs/join_room_dialog.dart';
 import 'package:mnr_flutter/ui/screens/meeting_entry.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/controller/mock_join_controller.dart';
@@ -14,6 +17,7 @@ import 'package:mnr_flutter/ui/components/video_grid.dart';
 import 'package:mnr_flutter/ui/screens/join_room_screen.dart';
 import 'package:mnr_flutter/ui/screens/home_screen.dart';
 import 'package:mnr_flutter/ui/screens/meeting_screen.dart';
+import 'package:mnr_flutter/ui/screens/waiting_room_screen.dart';
 
 Future<void> tap(WidgetTester t, String label) async {
   final f = find.text(label).last;
@@ -28,12 +32,57 @@ Future<void> type(WidgetTester t, String value, String button) async {
   await tap(t, button);
 }
 
+void openMockLobby(WidgetTester t) {
+  unawaited(openMeetingLobby(t.element(find.byType(HomeScreen))));
+}
+
 Future<void> home(WidgetTester t) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = const Size(390, 844);
   addTearDown(t.view.reset);
   FlutterSecureStorage.setMockInitialValues({});
   final client = MockClient((request) async {
+    if (request.url.path == '/api/v1/rooms' && request.method == 'POST') {
+      final reqBody = jsonDecode(request.body) as Map<String, dynamic>;
+      if (reqBody['action'] == 'LOOKUP_ROOM') {
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'preview': {
+                'roomId': 'r_lookup_1',
+                'joinCode': reqBody['joinCode'],
+                'name': 'Phòng từ sảnh',
+                'status': 'ACTIVE',
+                'locked': false,
+                'capacity': 8,
+                'participantCount': 1,
+                'roomType': 'MEETING',
+              },
+            }),
+          ),
+          200,
+        );
+      }
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'room': {
+              'roomId': 'r_created_1',
+              'joinCode': 'MMR-CREATEDROOM1234',
+              'name': 'Họp nhóm sản phẩm',
+              'status': 'READY',
+              'locked': false,
+              'capacity': 0,
+              'revision': 0,
+              'participants': const [],
+              'roomType': 'MEETING',
+            },
+          }),
+        ),
+        200,
+      );
+    }
+
     final body = switch (request.url.path) {
       '/api/v1/config' => <String, dynamic>{},
       '/api/v1/rooms' => {
@@ -112,25 +161,31 @@ void main() {
     await opened;
   });
 
-  testWidgets('Chọn thẻ phòng và nhập mã từ sảnh đều mở xem trước', (t) async {
+  testWidgets('Chọn thẻ phòng mở xem trước tạm thời, nút Tham gia mở action card thật', (t) async {
     await home(t);
     await tap(t, 'Phòng từ sảnh');
     expect(find.byType(CameraPreviewScreen), findsOneWidget);
     expect(find.text('Mai (Bạn)'), findsOneWidget);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
+
     await tap(t, 'Tham gia');
-    await type(t, 'MMR-ROOMFROMLOBBY', 'Tiếp tục');
+    expect(find.byType(JoinRoomDialog), findsOneWidget);
+    expect(find.text('Tham gia phòng họp'), findsOneWidget);
+    await t.enterText(
+      find.byType(TextFormField).first,
+      'https://192.168.1.37:9443/?room=MMR-ROOMFROMLOBBY',
+    );
     await tap(t, 'Tham gia');
-    final meeting = t.widget<MeetingScreen>(find.byType(MeetingScreen));
-    expect(meeting.host, isFalse);
-    expect(meeting.roomTitle, 'Phòng từ sảnh');
-    expect(meeting.joinCode, 'MMR-ROOMFROMLOBBY');
+    expect(find.byType(RoomWaitingScreen), findsOneWidget);
+    expect(find.text('Xem trước camera'), findsOneWidget);
+    expect(find.textContaining('MMR-ROOMFROMLOBBY'), findsOneWidget);
   });
 
-  testWidgets('PIN sáu số giữ số 0 đầu, xem trước trước khi vào', (t) async {
+  testWidgets('PIN sáu số giữ số 0 đầu trong luồng thẻ mẫu', (t) async {
     await home(t);
-    await tap(t, 'Tham gia');
+    openMockLobby(t);
+    await t.pumpAndSettle();
     await type(t, 'MMR-HJKLMNPQRSTUVWXY', 'Tiếp tục');
     await type(t, '012345', 'Xác nhận');
     expect(find.byType(CameraPreviewScreen), findsOneWidget);
@@ -140,9 +195,10 @@ void main() {
     expect(find.byType(MeetingScreen), findsOneWidget);
   });
 
-  testWidgets('Mã trực tiếp vào phòng khi xoay ngang', (t) async {
+  testWidgets('Mã trực tiếp vào phòng khi xoay ngang trong luồng mẫu', (t) async {
     await home(t);
-    await tap(t, 'Tham gia');
+    openMockLobby(t);
+    await t.pumpAndSettle();
     t.view.physicalSize = const Size(844, 390);
     await t.pumpAndSettle();
     expect(find.byType(TextField).hitTestable(), findsOneWidget);
@@ -169,9 +225,11 @@ void main() {
       isNotNull,
     );
   });
-  testWidgets('Trang chủ → mã → PIN → camera → duyệt → thành viên', (t) async {
+
+  testWidgets('Luồng mẫu: mã → PIN → camera → duyệt → thành viên', (t) async {
     await home(t);
-    await tap(t, 'Tham gia');
+    openMockLobby(t);
+    await t.pumpAndSettle();
     await tap(t, 'Tiếp tục');
     expect(find.text('Vui lòng nhập mã phòng.'), findsOneWidget);
     await type(t, 'MMR-BCDEFGHJKLMNPQRS', 'Tiếp tục');
@@ -192,9 +250,11 @@ void main() {
     expect(s.self.mediaState.cameraRequested, isFalse);
     expect(s.self.mediaState.micRequested, isTrue);
   });
-  testWidgets('Quay lại và rời phòng chờ hủy việc tự động vào', (t) async {
+
+  testWidgets('Quay lại và rời phòng chờ mẫu hủy việc tự động vào', (t) async {
     await home(t);
-    await tap(t, 'Tham gia');
+    openMockLobby(t);
+    await t.pumpAndSettle();
     await type(t, 'MMR-CDEFGHJKLMNPQRST', 'Tiếp tục');
     await tap(t, 'Yêu cầu tham gia');
     await t.binding.handlePopRoute();
@@ -206,6 +266,7 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.byType(MeetingScreen), findsNothing);
   });
+
   testWidgets('Không cần PIN, xoay ngang, tên dài và bàn phím', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(568, 320);
@@ -220,30 +281,27 @@ void main() {
     expect(find.text('Tham gia'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
-  testWidgets('Tạo → mời → xác nhận → bắt đầu với mã vừa tạo', (t) async {
+
+  testWidgets('Tạo phòng mở action card frosted glass và sang thẳng Xem trước camera', (t) async {
     await home(t);
     await tap(t, 'Tạo phòng');
-    await tap(t, 'Tạo phòng và mời thành viên');
-    await tap(t, 'Mời thành viên');
-    await type(t, 'sai', 'Gửi lời mời');
-    expect(find.textContaining('email hợp lệ'), findsOneWidget);
-    await type(t, 'mock@example.invalid', 'Gửi lời mời');
-    expect(find.text('Tạo phòng thành công'), findsOneWidget);
-    await tap(t, 'Bắt đầu phòng họp');
-    expect(find.byType(CameraPreviewScreen), findsOneWidget);
-    expect(find.byType(MeetingScreen), findsNothing);
-    await tap(t, 'Vào phòng');
-    final s = t.widget<VideoGrid>(find.byType(VideoGrid)).s;
-    expect(s.isHost, isTrue);
-    expect(s.code, matches(RegExp(r'^MMR-[A-Z2-9]{16}$')));
+    expect(find.byType(CreateRoomDialog), findsOneWidget);
+    expect(find.text('Tạo phòng mới'), findsOneWidget);
+    await t.enterText(find.byType(TextFormField).first, 'Họp nhóm sản phẩm');
+    await tap(t, 'Tạo phòng');
+    expect(find.byType(RoomWaitingScreen), findsOneWidget);
+    expect(find.text('Xem trước camera'), findsOneWidget);
+    expect(find.textContaining('MMR-CREATEDROOM1234'), findsOneWidget);
   });
+
   for (final pair in {
     'MMR-DEFGHJKLMNPQRSTU': 'từ chối',
     'MMR-EFGHJKLMNPQRSTUV': 'hết hạn',
   }.entries) {
-    testWidgets('Chờ duyệt · ${pair.value}', (t) async {
+    testWidgets('Chờ duyệt mẫu · ${pair.value}', (t) async {
       await home(t);
-      await tap(t, 'Tham gia');
+      openMockLobby(t);
+      await t.pumpAndSettle();
       await type(t, pair.key, 'Tiếp tục');
       await tap(t, 'Yêu cầu tham gia');
       await t.pump(const Duration(seconds: 6));
