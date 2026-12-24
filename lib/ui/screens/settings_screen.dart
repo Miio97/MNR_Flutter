@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../controller/account_controller.dart';
 import '../../controller/settings_controller.dart';
 import '../../main.dart';
+import '../../services/session_service.dart';
+import '../components/app_button.dart';
 import '../components/user_avatar.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
@@ -93,6 +96,126 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _handleSwitchAccount(
+    BuildContext context,
+    SettingsController settings,
+  ) async {
+    final ok = await settings.switchAccount();
+    if (!context.mounted || ok) return;
+    final code = settings.lastError?.code ?? 'STORAGE_ERROR';
+    _showMessage(context, 'Chưa thể đổi tài khoản (mã: $code)');
+  }
+
+  void _openAccountSessionSheet(
+    BuildContext context,
+    AccountController account,
+    SettingsController settings,
+    SessionService session,
+  ) {
+    final tokens = AppColors.of(context);
+    final user = account.user;
+    if (user == null) {
+      _showMessage(context, 'Chưa có phiên đăng nhập');
+      return;
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppDimensions.screenPadding,
+              AppDimensions.space12,
+              AppDimensions.screenPadding,
+              AppDimensions.space20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: tokens.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppDimensions.space16),
+                Text(
+                  'Phiên tài khoản hiện tại',
+                  style: AppTextStyles.sectionTitle.copyWith(
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AppDimensions.space12),
+                Container(
+                  padding: const EdgeInsets.all(AppDimensions.space14),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceMuted,
+                    borderRadius: BorderRadius.circular(
+                      AppDimensions.radiusMedium,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        account.displayName,
+                        style: AppTextStyles.cardTitle.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: AppDimensions.space4),
+                      Text(
+                        '@${user.username}${account.email.isNotEmpty ? " · ${account.email}" : ""}',
+                        style: AppTextStyles.cardSubtitle.copyWith(
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: AppDimensions.space6),
+                      Text(
+                        session.remembered
+                            ? 'Phiên đã lưu trên thiết bị · Có thể đổi tài khoản để giữ phiên này.'
+                            : 'Phiên tạm thời · Đăng xuất sẽ kết thúc phiên trên máy chủ.',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (session.remembered) ...[
+                  const SizedBox(height: AppDimensions.space16),
+                  AppButton(
+                    label: 'Đổi tài khoản',
+                    icon: Icons.switch_account_outlined,
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      _handleSwitchAccount(context, settings);
+                    },
+                  ),
+                ],
+                const SizedBox(height: AppDimensions.space10),
+                AppButton(
+                  label: 'Đăng xuất',
+                  secondary: session.remembered,
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    _handleLogout(context, settings);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _handleLogout(
     BuildContext context,
     SettingsController settings,
@@ -110,8 +233,9 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppColors.of(context);
+    final session = SessionScope.of(context);
     final scope = HomeScope.of(context);
-    final merged = Listenable.merge([scope.account, scope.settings]);
+    final merged = Listenable.merge([session, scope.account, scope.settings]);
 
     return SafeArea(
       bottom: false,
@@ -156,11 +280,11 @@ class SettingsScreen extends StatelessWidget {
                 color: tokens.mintSoft,
                 borderRadius: BorderRadius.circular(AppDimensions.radiusCard),
                 child: InkWell(
-                  onTap: () => _showMessage(
+                  onTap: () => _openAccountSessionSheet(
                     context,
-                    account.signedIn
-                        ? 'Hồ sơ ${account.displayName} (tính năng đang kết nối)'
-                        : 'Chưa có phiên đăng nhập',
+                    account,
+                    settings,
+                    session,
                   ),
                   borderRadius: BorderRadius.circular(AppDimensions.radiusCard),
                   child: Padding(
@@ -216,10 +340,14 @@ class SettingsScreen extends StatelessWidget {
                   _SettingsRow(
                     icon: Icons.lock_outline_rounded,
                     title: 'Quản lý tài khoản',
-                    subtitle: 'Bảo mật và phiên đăng nhập',
-                    onTap: () => _showMessage(
+                    subtitle: session.remembered
+                        ? 'Phiên đã lưu · Đổi tài khoản hoặc bảo mật'
+                        : 'Bảo mật và phiên đăng nhập',
+                    onTap: () => _openAccountSessionSheet(
                       context,
-                      'Quản lý tài khoản (tính năng đang kết nối)',
+                      account,
+                      settings,
+                      session,
                     ),
                   ),
                   _SettingsRow(
@@ -284,6 +412,24 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppDimensions.space16),
+              if (session.remembered && account.signedIn)
+                Center(
+                  child: TextButton.icon(
+                    onPressed: settings.loggingOut
+                        ? null
+                        : () => _handleSwitchAccount(context, settings),
+                    icon: const Icon(Icons.switch_account_outlined, size: 19),
+                    label: const Text('Đổi tài khoản'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: tokens.primary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 10,
+                      ),
+                      textStyle: AppTextStyles.button,
+                    ),
+                  ),
+                ),
               Center(
                 child: TextButton(
                   onPressed: settings.loggingOut || !account.signedIn

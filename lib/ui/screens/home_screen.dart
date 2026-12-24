@@ -104,7 +104,7 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           _HomeDashboardTab(localRooms: _localRooms),
           const RecordingScreen(),
-          const ExploreScreen(),
+          ExploreScreen(active: _currentIndex == 2),
           const ScheduleScreen(),
           const SettingsScreen(),
         ],

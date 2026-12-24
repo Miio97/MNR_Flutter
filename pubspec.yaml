@@ -15,6 +15,10 @@ dependencies:
   material_ui: ^1.1.0
   shared_preferences: ^2.5.6
   web_socket_channel: ^3.0.3
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  webview_flutter_wkwebview: ^3.27.2
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
@@ -28,6 +32,9 @@ flutter:
     - assets/icons/
     - assets/fonts/
     - assets/images/meeting/
+    - assets/effects/
+    - assets/effects/models/
+    - assets/effects/models/wasm/
   fonts:
     - family: Plus Jakarta Sans
       fonts:

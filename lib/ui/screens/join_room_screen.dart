@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../../controller/mock_join_controller.dart';
 import '../components/join_layout.dart';
+import '../../main.dart';
+import 'video_room_screen.dart';
 
 class JoinRoomScreen extends StatefulWidget {
   const JoinRoomScreen({
@@ -78,6 +80,20 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
             ? 'Nhập đủ ${flow.room!.pin!.length} chữ số.'
             : 'Vui lòng nhập mã phòng.',
       );
+      return;
+    }
+    final effects = HomeScope.maybeOf(context)?.effects;
+    final normalized = MockJoinController.normalize(code.text);
+    if (!isPin &&
+        effects != null &&
+        effects.connected() &&
+        (!widget.catalog.containsKey(normalized) ||
+            [
+              ...HomeScope.of(context).home.activeRooms,
+              ...HomeScope.of(context).home.recentRooms,
+            ].any((r) => r.code == normalized)) &&
+        !MockJoinController.rooms.any((r) => r.code == normalized)) {
+      openVideoRoom(context, effects, initialCode: normalized);
       return;
     }
     setState(() {
@@ -228,6 +244,13 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
               style: jt(12, FontWeight.w400, mutedJoin),
             )
           else ...[
+            if (HomeScope.maybeOf(context)?.effects case final effects?)
+              OutlinedButton.icon(
+                onPressed: () =>
+                    openVideoRoom(context, effects, initialCode: code.text),
+                icon: const Icon(Icons.video_call_outlined),
+                label: const Text('Tham gia phòng video'),
+              ),
             Text(
               'Thử với phòng mẫu',
               style: jt(13, FontWeight.w500, mutedJoin),

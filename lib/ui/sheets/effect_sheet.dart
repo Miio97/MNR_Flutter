@@ -1,5 +1,40 @@
 part of 'meeting_sheet.dart';
 
+Future<void> showCameraEffects(
+  BuildContext context,
+  MediaController media,
+) async {
+  media.effects.discard();
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: FractionallySizedBox(
+        heightFactor: .68,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            MediaQuery.viewInsetsOf(context).bottom + 16,
+          ),
+          child: ListenableBuilder(
+            listenable: media,
+            builder: (_, _) => EffectPicker(
+              media.effects,
+              allowed: media.allowed,
+              onApplied: () => Navigator.pop(context),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  if (!media.closed) media.effects.discard();
+}
+
 extension _Effects on _SheetState {
   _Body effects() {
     if (page == Panel.effects) {

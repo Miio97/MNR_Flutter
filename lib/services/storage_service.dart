@@ -8,7 +8,7 @@ import '../config.dart';
 import '../model/user.dart';
 
 /// Chỉ cho phép lưu các tùy chọn không nhạy cảm ở SharedPreferences.
-enum UserSetting { theme, camera, language }
+enum UserSetting { theme, camera, language, effects }
 
 /// Dữ liệu dành cho màn hình chọn tài khoản. Không chứa thông tin xác thực.
 final class SavedAccount {

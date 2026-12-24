@@ -1,206 +1,141 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../components/app_button.dart';
+import '../../controller/effect_controller.dart';
+import '../../controller/media_controller.dart';
+import '../../main.dart';
+import '../components/live_camera.dart';
+import '../components/effect_picker.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
+import 'video_room_screen.dart';
 
-enum _ExploreCategory {
-  filter('Bộ lọc', 'Bộ lọc camera', 'Thử màu sắc trước khi bật camera.'),
-  background(
-    'Hình nền',
-    'Hình nền ảo',
-    'Chọn không gian phía sau trước khi vào phòng.',
-  ),
-  sticker(
-    'Nhãn dán',
-    'Nhãn dán tương tác',
-    'Xem trước nhãn dán hiển thị trên khung hình.',
-  );
-
-  final String chipLabel;
-  final String headline;
-  final String subtitle;
-
-  const _ExploreCategory(this.chipLabel, this.headline, this.subtitle);
-}
-
-/// Tab Khám phá: giữ khung 3 danh mục khớp `docs/api/effect.md` ở trạng thái trống,
-/// sẵn sàng nối `EffectController` và `EffectService`.
 class ExploreScreen extends StatefulWidget {
-  const ExploreScreen({super.key});
-
+  const ExploreScreen({super.key, this.active = true});
+  final bool active;
   @override
   State<ExploreScreen> createState() => _ExploreScreenState();
 }
 
 class _ExploreScreenState extends State<ExploreScreen> {
-  _ExploreCategory _selectedCategory = _ExploreCategory.filter;
+  EffectController? _owned;
+  late EffectController effects;
+  MediaController? preview;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    effects =
+        HomeScope.maybeOf(context)?.effects ??
+        (_owned ??= EffectController(SessionScope.of(context)));
+    if (widget.active) effects.activate();
+  }
+
+  @override
+  void didUpdateWidget(ExploreScreen old) {
+    super.didUpdateWidget(old);
+    if (old.active == widget.active) return;
+    if (widget.active) {
+      effects.activate();
+    } else {
+      preview?.dispose();
+      preview = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    preview?.dispose();
+    _owned?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = AppColors.of(context);
-
+    final colors = AppColors.of(context);
     return SafeArea(
       bottom: false,
-      child: ListView(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
           AppDimensions.screenPadding,
-          AppDimensions.space16,
+          16,
           AppDimensions.screenPadding,
           AppDimensions.scrollBottomInset,
         ),
-        children: [
-          Text(
-            'KHÁM PHÁ',
-            style: AppTextStyles.overline.copyWith(color: tokens.primary),
-          ),
-          const SizedBox(height: AppDimensions.space8),
-          Text(
-            _selectedCategory.headline,
-            style: AppTextStyles.pageTitle.copyWith(color: tokens.textPrimary),
-          ),
-          const SizedBox(height: AppDimensions.space8),
-          Text(
-            _selectedCategory.subtitle,
-            style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
-          ),
-          const SizedBox(height: AppDimensions.space16),
-          Row(
-            children: [
-              for (var i = 0; i < _ExploreCategory.values.length; i++) ...[
-                Expanded(
-                  child: _CategoryChip(
-                    label: _ExploreCategory.values[i].chipLabel,
-                    selected: _selectedCategory == _ExploreCategory.values[i],
-                    onTap: () => setState(
-                      () => _selectedCategory = _ExploreCategory.values[i],
-                    ),
-                  ),
-                ),
-                if (i < _ExploreCategory.values.length - 1)
-                  const SizedBox(width: AppDimensions.space8),
-              ],
-            ],
-          ),
-          const SizedBox(height: AppDimensions.space16),
-          Container(
-            padding: const EdgeInsets.all(AppDimensions.space14),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(AppDimensions.radiusLarge),
-              border: Border.all(color: tokens.border),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'KHÁM PHÁ',
+              style: AppTextStyles.overline.copyWith(color: colors.primary),
             ),
-            child: Column(
-              children: [
-                Container(
-                  height: 210,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceMuted,
-                    borderRadius: BorderRadius.circular(
-                      AppDimensions.radiusMedium,
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_outlined,
-                        size: 36,
-                        color: tokens.primary,
-                      ),
-                      const SizedBox(height: AppDimensions.space10),
-                      Text(
-                        'Chưa có dữ liệu hiệu ứng',
-                        style: AppTextStyles.cardTitle.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: AppDimensions.space4),
-                      Text(
-                        'Danh mục ${_selectedCategory.chipLabel.toLowerCase()} sẽ đồng bộ từ máy chủ.',
-                        textAlign: TextAlign.center,
-                        style: AppTextStyles.cardSubtitle.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppDimensions.space12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Xem trước',
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.cardTitle.copyWith(
-                          color: tokens.primary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppDimensions.space8),
-                    Flexible(
-                      child: Text(
-                        'Chỉ bạn nhìn thấy',
-                        textAlign: TextAlign.end,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.cardSubtitle.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppDimensions.space20),
-          AppButton(label: 'Áp dụng', onPressed: null),
-        ],
-      ),
-    );
-  }
-}
-
-class _CategoryChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _CategoryChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppColors.of(context);
-
-    return Material(
-      color: selected ? tokens.mintSoft : tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
-        side: BorderSide(color: selected ? tokens.mintBorder : tokens.border),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
-          child: Center(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.chip.copyWith(
-                color: selected ? tokens.primary : tokens.textSecondary,
+            const SizedBox(height: 6),
+            Text(
+              'Hiệu ứng camera',
+              style: AppTextStyles.pageTitle.copyWith(
+                color: colors.textPrimary,
               ),
             ),
-          ),
+            const SizedBox(height: 14),
+            if (preview != null)
+              LiveCamera(preview!)
+            else
+              Material(
+                color: colors.mintSoft,
+                borderRadius: BorderRadius.circular(22),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    final camera = MediaController(effects);
+                    setState(() => preview = camera);
+                    void start() {
+                      if (camera.closed || !camera.canStart) return;
+                      camera.removeListener(start);
+                      camera.start();
+                    }
+
+                    camera.addListener(start);
+                  },
+                  child: SizedBox(
+                    height: 162,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.video_camera_front_outlined,
+                          size: 40,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Xem trước bằng camera',
+                          style: AppTextStyles.cardTitle.copyWith(
+                            color: colors.primary,
+                          ),
+                        ),
+                        Text(
+                          'Chỉ bạn nhìn thấy',
+                          style: AppTextStyles.cardSubtitle.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 16),
+            EffectPicker(effects),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () {
+                preview?.dispose();
+                setState(() => preview = null);
+                openVideoRoom(context, effects);
+              },
+              icon: const Icon(Icons.video_call_outlined),
+              label: const Text('Tham gia phòng video'),
+            ),
+          ],
         ),
       ),
     );
