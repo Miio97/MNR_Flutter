@@ -6,7 +6,22 @@
 
 **Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, 7 file model và khung Android/iOS. Ứng dụng hỗ trợ [đăng ký, đăng nhập, quên mật khẩu và dùng tài khoản đã lưu](docs/api/authentication.md). Mỗi nhóm dùng chung `SessionScope.of(context)`.
 
-Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Bản hiện tại dừng ở thông báo đăng nhập thành công.
+Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp.
+
+**[Tham gia cuộc họp](docs/JOIN_MEETING.md)** nằm trong ứng dụng chính. Chạy `flutter run`, đăng nhập, chọn **Trang chủ → Tham gia** rồi chọn mã mẫu `MMR-BCDEFGHJKLMNPQRS` với PIN `1234` để xem trước camera và thử chờ duyệt. Để thử mời thành viên, chọn **Tạo phòng → Tạo phòng và mời thành viên**.
+
+### Xem phòng họp khi chưa có máy chủ
+
+Từ thư mục chứa `pubspec.yaml`, mở máy ảo Android hoặc kết nối điện thoại rồi chạy
+
+```shell
+flutter pub get
+flutter run -t lib/meeting_preview.dart
+```
+
+Chọn **Họp nhóm** để vào thẳng phòng mẫu. Không cần đăng nhập, chứng chỉ hoặc cấu hình API. Nếu trước đó đang chạy `lib/main.dart`, dừng ứng dụng rồi chạy lại bằng lệnh trên. Hot reload không đổi điểm khởi chạy.
+
+Lệnh `flutter run` mở ứng dụng chính và cần đăng nhập với [máy chủ đã cấu hình](docs/api/bridge.md). Chọn **Trang chủ → Tham gia**, nhập `MMR-ABCDEFGHJKLMNPQR`, chọn **Tiếp tục → Tham gia**. Đây là phòng mẫu không cần PIN. Chức năng trong phòng và camera dùng dữ liệu cục bộ.
 
 - [Khởi chạy và kiểm tra](#khoi-chay)
 - [Phân công và tiêu chí nghiệm thu](#phan-cong)

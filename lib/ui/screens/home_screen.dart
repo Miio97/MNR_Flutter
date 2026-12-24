@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../controller/mock_join_controller.dart';
+import '../../controller/mock_meeting_controller.dart';
 import '../../controller/schedule_controller.dart';
 import '../../main.dart';
 import '../../model/schedule.dart';
@@ -16,6 +18,8 @@ import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
 import 'explore_screen.dart';
+import 'invite_members_screen.dart';
+import 'meeting_entry.dart';
 import 'recording_screen.dart';
 import 'schedule_screen.dart';
 import 'settings_screen.dart';
@@ -60,6 +64,7 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   int _currentIndex = 0;
+  final _localRooms = <String, JoinRoom>{};
 
   @override
   void initState() {
@@ -96,12 +101,12 @@ class _HomeScreenState extends State<HomeScreen>
       extendBody: true,
       body: IndexedStack(
         index: _currentIndex,
-        children: const [
-          _HomeDashboardTab(),
-          RecordingScreen(),
-          ExploreScreen(),
-          ScheduleScreen(),
-          SettingsScreen(),
+        children: [
+          _HomeDashboardTab(localRooms: _localRooms),
+          const RecordingScreen(),
+          const ExploreScreen(),
+          const ScheduleScreen(),
+          const SettingsScreen(),
         ],
       ),
       bottomNavigationBar: ConvexFloatingNavBar(
@@ -115,7 +120,9 @@ class _HomeScreenState extends State<HomeScreen>
 }
 
 class _HomeDashboardTab extends StatelessWidget {
-  const _HomeDashboardTab();
+  final Map<String, JoinRoom> localRooms;
+
+  const _HomeDashboardTab({required this.localRooms});
 
   static String _greetingNow() {
     final vnHour = ScheduleController.toVietnamTime(DateTime.now().toUtc())
@@ -159,6 +166,41 @@ class _HomeDashboardTab extends StatelessWidget {
       context: context,
       controller: scheduleController,
       schedule: item,
+    );
+  }
+
+  void _openCreateRoomSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        Future<void> create(
+          RoomDemo demo,
+          String? title, {
+          bool invite = false,
+        }) async {
+          Navigator.of(sheetContext).pop();
+          final room = JoinRoom.created(demo, title);
+          localRooms[room.code] = room;
+          if (invite) {
+            final start = await Navigator.push<bool>(
+              context,
+              MaterialPageRoute(builder: (_) => CreatedRoomScreen(room: room)),
+            );
+            if (!context.mounted || start != true) return;
+          }
+          await openMeetingLobby(
+            context,
+            localRooms: localRooms,
+            initialCode: room.code,
+          );
+        }
+
+        return _CreateRoomBottomSheet(
+          onInvite: (demo, title) => create(demo, title, invite: true),
+          onStart: (demo, title) => create(demo, title),
+        );
+      },
     );
   }
 
@@ -253,14 +295,9 @@ class _HomeDashboardTab extends StatelessWidget {
                 const SizedBox(height: AppDimensions.space16),
                 // Banner minh họa vector + thẻ trắng nổi 3 thao tác nhanh
                 _HeroWithQuickActions(
-                  onCreateRoom: () => _showMessage(
-                    context,
-                    'Tạo phòng mới (tính năng đang kết nối)',
-                  ),
-                  onJoinRoom: () => _showMessage(
-                    context,
-                    'Tham gia phòng bằng mã MMR (tính năng đang kết nối)',
-                  ),
+                  onCreateRoom: () => _openCreateRoomSheet(context),
+                  onJoinRoom: () =>
+                      openMeetingLobby(context, localRooms: localRooms),
                   onSchedule: () => _openBookSchedule(context, schedule),
                 ),
                 // Thẻ nổi bật Cuộc họp sắp tới: ẩn hoàn toàn khi không có lịch sắp tới
@@ -271,10 +308,8 @@ class _HomeDashboardTab extends StatelessWidget {
                     statusLabel: schedule.statusLabelFor(upcoming),
                     onTapCard: () =>
                         _openScheduleDetail(context, schedule, upcoming),
-                    onEnterRoom: () => _showMessage(
-                      context,
-                      'Vào phòng "${upcoming.title}" (${upcoming.joinCode})',
-                    ),
+                    onEnterRoom: () =>
+                        openMeetingLobby(context, schedule: upcoming),
                   ),
                 ],
                 const SizedBox(height: AppDimensions.space24),
@@ -294,9 +329,10 @@ class _HomeDashboardTab extends StatelessWidget {
                     RoomCard(
                       room: activeRooms[i],
                       isCleaning: home.isCleaning(activeRooms[i].id),
-                      onTap: () => _showMessage(
+                      onTap: () => openMeetingLobby(
                         context,
-                        'Mở phòng "${activeRooms[i].name}" (${activeRooms[i].code})',
+                        localRooms: localRooms,
+                        initialCode: activeRooms[i].code,
                       ),
                     ),
                     if (i < activeRooms.length - 1)
@@ -319,8 +355,9 @@ class _HomeDashboardTab extends StatelessWidget {
                     ScheduleCard(
                       schedule: todayMeetings[i],
                       dayLabel: 'Hôm nay',
-                      icon: RoomTypeMeta.fromCode(todayMeetings[i].roomType)
-                          .icon,
+                      icon: RoomTypeMeta.fromCode(
+                        todayMeetings[i].roomType,
+                      ).icon,
                       onTap: () => _openScheduleDetail(
                         context,
                         schedule,
@@ -348,9 +385,10 @@ class _HomeDashboardTab extends StatelessWidget {
                     RoomCard(
                       room: recentRooms[i],
                       isCleaning: home.isCleaning(recentRooms[i].id),
-                      onTap: () => _showMessage(
+                      onTap: () => openMeetingLobby(
                         context,
-                        'Mở lại phòng "${recentRooms[i].name}" (${recentRooms[i].code})',
+                        localRooms: localRooms,
+                        initialCode: recentRooms[i].code,
                       ),
                     ),
                     if (i < recentRooms.length - 1)
@@ -834,6 +872,122 @@ class _SectionHeading extends StatelessWidget {
     return Text(
       title,
       style: AppTextStyles.sectionTitle.copyWith(color: tokens.textPrimary),
+    );
+  }
+}
+
+class _CreateRoomBottomSheet extends StatefulWidget {
+  final void Function(RoomDemo demo, String? title) onStart;
+
+  final void Function(RoomDemo demo, String title) onInvite;
+
+  const _CreateRoomBottomSheet({required this.onInvite, required this.onStart});
+
+  @override
+  State<_CreateRoomBottomSheet> createState() => _CreateRoomBottomSheetState();
+}
+
+class _CreateRoomBottomSheetState extends State<_CreateRoomBottomSheet> {
+  static const List<RoomDemo> _options = [
+    RoomDemo.team,
+    RoomDemo.personal,
+    RoomDemo.four,
+    RoomDemo.lesson,
+    RoomDemo.talk,
+  ];
+
+  final TextEditingController _nameController = TextEditingController();
+  RoomDemo _selected = RoomDemo.team;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppColors.of(context);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          AppDimensions.screenPadding,
+          AppDimensions.space12,
+          AppDimensions.screenPadding,
+          AppDimensions.space20 + bottomInset,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: tokens.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppDimensions.space16),
+            Text(
+              'Tạo phòng họp mới',
+              style: AppTextStyles.sectionTitle.copyWith(
+                color: tokens.textPrimary,
+              ),
+            ),
+            const SizedBox(height: AppDimensions.space4),
+            Text(
+              'Chọn loại phòng rồi kiểm tra micro và camera trước khi vào.',
+              style: AppTextStyles.cardSubtitle.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+            const SizedBox(height: AppDimensions.space14),
+            TextField(
+              controller: _nameController,
+              maxLength: 100,
+              style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
+              decoration: InputDecoration(
+                hintText: 'Tên phòng (mặc định: ${_selected.title})',
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: AppDimensions.space12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final demo in _options)
+                  ChoiceChip(
+                    label: Text(demo.label),
+                    selected: _selected == demo,
+                    onSelected: (_) => setState(() => _selected = demo),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppDimensions.space16),
+            AppButton(
+              label: 'Bắt đầu phòng họp',
+              icon: Icons.videocam_outlined,
+              onPressed: () {
+                final title = _nameController.text.trim();
+                widget.onStart(_selected, title.isEmpty ? null : title);
+              },
+            ),
+            const SizedBox(height: AppDimensions.space8),
+            AppButton(
+              label: 'Tạo phòng và mời thành viên',
+              secondary: true,
+              onPressed: () =>
+                  widget.onInvite(_selected, _nameController.text.trim()),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

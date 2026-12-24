@@ -20,6 +20,8 @@ class MeetingScreen extends StatefulWidget {
     this.roomTitle,
     this.joinCode,
     this.selfDisplayName,
+    this.initialMic,
+    this.initialCamera,
   });
   final RoomDemo demo;
   final bool host;
@@ -27,6 +29,7 @@ class MeetingScreen extends StatefulWidget {
   final String? roomTitle;
   final String? joinCode;
   final String? selfDisplayName;
+  final bool? initialMic, initialCamera;
   @override
   State<MeetingScreen> createState() => _MeetingScreenState();
 }
@@ -40,6 +43,14 @@ class _MeetingScreenState extends State<MeetingScreen> {
     customCode: widget.joinCode,
     selfDisplayName: widget.selfDisplayName,
   );
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialMic != null || widget.initialCamera != null) {
+      s.media(mic: widget.initialMic, camera: widget.initialCamera);
+    }
+  }
+
   @override
   void dispose() {
     s.dispose();
