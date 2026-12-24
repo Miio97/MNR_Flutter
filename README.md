@@ -4,9 +4,11 @@
 
 Ứng dụng **MNR_Flutter** dùng Dart và Flutter cho Android và iOS. Mục tiêu là thực hiện các nghiệp vụ của Desktop trên điện thoại, dùng chung Backend Java với Flutter Web. Repo Mobile có thể mở, phân tích và kiểm thử độc lập.
 
-**Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, 7 file model và khung Android/iOS. Ứng dụng hỗ trợ [đăng ký, đăng nhập, quên mật khẩu và dùng tài khoản đã lưu](docs/api/authentication.md). Mỗi nhóm dùng chung `SessionScope.of(context)`.
+**Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, các model nghiệp vụ và khung Android/iOS. Ứng dụng hỗ trợ [đăng ký, đăng nhập, quên mật khẩu và dùng tài khoản đã lưu](docs/api/authentication.md). Mỗi nhóm dùng chung `SessionScope.of(context)`.
 
 Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp.
+
+**[Khám phá và phòng video](docs/EXPLORE.md)** dùng danh mục hiệu ứng do Java công bố. Vào **Khám phá → Xem trước bằng camera**, thử hiệu ứng rồi chọn **Áp dụng → Tham gia phòng video**. Phòng video cần mã do máy chủ cấp. Để kiểm tra đường truyền video trên một thiết bị khi chưa có backend, chạy `flutter run -t tool/video_loopback.dart`.
 
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** nằm trong ứng dụng chính. Chạy `flutter run`, đăng nhập, chọn **Trang chủ → Tham gia** rồi chọn mã mẫu `MMR-BCDEFGHJKLMNPQRS` với PIN `1234` để xem trước camera và thử chờ duyệt. Để thử mời thành viên, chọn **Tạo phòng → Tạo phòng và mời thành viên**.
 
@@ -21,7 +23,7 @@ flutter run -t lib/meeting_preview.dart
 
 Chọn **Họp nhóm** để vào thẳng phòng mẫu. Không cần đăng nhập, chứng chỉ hoặc cấu hình API. Nếu trước đó đang chạy `lib/main.dart`, dừng ứng dụng rồi chạy lại bằng lệnh trên. Hot reload không đổi điểm khởi chạy.
 
-Lệnh `flutter run` mở ứng dụng chính và cần đăng nhập với [máy chủ đã cấu hình](docs/api/bridge.md). Chọn **Trang chủ → Tham gia**, nhập `MMR-ABCDEFGHJKLMNPQR`, chọn **Tiếp tục → Tham gia**. Đây là phòng mẫu không cần PIN. Chức năng trong phòng và camera dùng dữ liệu cục bộ.
+Lệnh `flutter run` mở ứng dụng chính và cần đăng nhập với [máy chủ đã cấu hình](docs/api/bridge.md). Chọn **Trang chủ → Tham gia**, nhập `MMR-ABCDEFGHJKLMNPQR`, chọn **Tiếp tục → Tham gia**. Đây là phòng mẫu không cần PIN. Các phòng mẫu vẫn dùng ảnh và dữ liệu cục bộ.
 
 - [Khởi chạy và kiểm tra](#khoi-chay)
 - [Phân công và tiêu chí nghiệm thu](#phan-cong)
@@ -52,7 +54,7 @@ flutter run
 - Android dùng `com.minimeeting.mnr_flutter`, iOS dùng `com.minimeeting.mnrFlutter`. Đây là mã định danh khởi tạo để phát triển. Cần thống nhất trước khi ký phát hành hoặc đăng ký dịch vụ thông báo.
 - Repo cha bỏ qua `/mobile_client/`. Khi lấy dự án ở máy mới, clone repo Mobile riêng. Các lệnh kiểm thử trong repo Mobile không cần repo cha. Không đưa vào Git tệp cấu hình máy, khóa ký, token hoặc thư mục build.
 
-**Kiểm tra** — Xem [cách chạy và phạm vi kiểm thử](docs/api/bridge.md#kiem-thu). Bài thử tích hợp với Java cần cấu hình riêng. Chưa thử cuộc gọi hay quyền camera, micro và chia sẻ màn hình.
+**Kiểm tra** — Xem [cách chạy và phạm vi kiểm thử](docs/api/bridge.md#kiem-thu). Bài thử tích hợp với Java cần cấu hình riêng. Đã thử camera giả lập và hai kết nối WebRTC cục bộ trên Android. Cần nghiệm thu trên hai thiết bị kết nối Java và kiểm tra riêng micro, chia sẻ màn hình.
 
 <a id="phan-cong"></a>
 ## 2. Phân công đề xuất và điều kiện bàn giao giữa các nhóm
@@ -71,7 +73,7 @@ Các chữ A–G là nhóm việc, có thể gộp tùy nhân lực. Trưởng n
 
 **Mốc đầu tiên nên hoàn thành** là đăng nhập → sảnh → tạo phòng → tham gia từ Web hoặc Desktop → gửi một tin → rời phòng. Dùng [dữ liệu mẫu](test/fixtures/server.json) để phát triển giao diện và model trong lúc nhóm A hoàn thiện kết nối.
 
-Mỗi nhóm phụ trách cả màn hình và các thành phần giao diện thuộc nghiệp vụ của mình. Đề xuất dùng `ChangeNotifier` cho trạng thái và chỉ bổ sung Provider khi triển khai phần quản lý trạng thái. Chưa có Provider, WebRTC hay thư viện kết nối mạng chuyên dụng trong bản khởi tạo.
+Mỗi nhóm phụ trách cả màn hình và các thành phần giao diện thuộc nghiệp vụ của mình. Đề xuất dùng `ChangeNotifier` cho trạng thái và chỉ bổ sung Provider khi triển khai phần quản lý trạng thái. Phòng video dùng WebRTC trong WebView cục bộ và kết nối WSS chung của ứng dụng.
 
 <a id="nen-tang"></a>
 ## 3. Thư mục và file nền tảng
@@ -118,6 +120,7 @@ Mỗi model đọc **đúng đối tượng JSON bên trong phản hồi**. Vớ
 | [`meeting_file.dart`](lib/model/meeting_file.dart) | `MeetingFile` chứa metadata công khai. `FilePage` cho trang danh sách. `FileDelta` cho thay đổi theo phiên bản. Không lưu nội dung nhị phân trong model. |
 | [`schedule.dart`](lib/model/schedule.dart) | `ScheduleBoard` đọc `SCHEDULE_VIEW`. `Schedule` đọc từng lịch và `body.meeting`. Ngày lịch là chuỗi theo giờ Việt Nam. Thời điểm lưu UTC. Không có giờ kết thúc. |
 | [`network_stats.dart`](lib/model/network_stats.dart) | `NetworkStats` chứa một chiều của một luồng trên máy. RTT và jitter tính bằng ms, mất gói theo %, bitrate theo bit/s. Trường `bitrateKbps` phục vụ hiển thị. Dữ liệu thiếu hoặc ngoài miền là null. |
+| [`effect.dart`](lib/model/effect.dart) | `EffectItem`, `EffectPage` và `EffectChoice` cho danh mục đã công bố và lựa chọn theo tài khoản. |
 
 ### Ví dụ sử dụng trong API hoặc Controller
 

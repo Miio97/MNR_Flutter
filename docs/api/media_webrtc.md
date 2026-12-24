@@ -2,7 +2,7 @@
 
 [Chỉ mục](README.md) · [Kết nối WSS](signaling.md) · [Model thống kê](../../lib/model/network_stats.dart)
 
-Lớp [media_api.dart](../../lib/api/media_api.dart) trao đổi cấu hình và tín hiệu. [webrtc_service.dart](../../lib/services/webrtc_service.dart) quản lý PeerConnection và track. Controller quản lý ý định bật/tắt, quyền thiết bị và vòng đời UI. Tất cả là công việc tích hợp còn lại của nhóm Mobile.
+Lớp [media_api.dart](../../lib/api/media_api.dart) trao đổi cấu hình và tín hiệu. [webrtc_service.dart](../../lib/services/webrtc_service.dart) quản lý PeerConnection và track. Controller quản lý ý định bật/tắt, quyền thiết bị và vòng đời UI. [Phòng video](../EXPLORE.md) đã tích hợp phần camera. `webrtc_service.dart` điều phối bản tin với `assets/effects/session.js`, nơi tạo PeerConnection và video track. Các luồng âm thanh và chia sẻ màn hình cần tích hợp riêng.
 
 ## Khởi tạo
 

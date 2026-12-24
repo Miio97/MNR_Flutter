@@ -35,7 +35,7 @@ final class ScheduleController extends ChangeNotifier {
   ScheduleBoard? _board;
   List<Schedule> _meetings = const [];
   Set<String> _meetingDates = const <String>{};
-  final Map<String, List<DateTime>> _slotsByDate = <String, List<DateTime>>{};
+  final Map<String, ScheduleBoard> _boardsByDate = <String, ScheduleBoard>{};
   late DateTime _selectedDate;
 
   int? _activeUserId;
@@ -45,7 +45,8 @@ final class ScheduleController extends ChangeNotifier {
   bool _disposed = false;
   ApiException? _error;
 
-  ScheduleBoard? get board => _board;
+  ScheduleBoard? get board =>
+      _boardsByDate[formatVietnamDate(_clock())] ?? _board;
   List<Schedule> get allMeetings => _meetings;
   DateTime get selectedDate => _selectedDate;
   String? get earliestDateString => _board?.earliestDate;
@@ -148,7 +149,7 @@ final class ScheduleController extends ChangeNotifier {
 
   /// Danh sách khung giờ (`slots`) đã tải của một ngày lịch Việt Nam `yyyy-MM-dd`.
   List<DateTime> slotsForDate(DateTime date) {
-    return _slotsByDate[formatCalendarDate(date)] ?? const [];
+    return _boardsByDate[formatCalendarDate(date)]?.slots ?? const [];
   }
 
   /// Kiểm tra một ngày trên lịch tháng có lịch họp nào hay không (vẽ chấm xanh lá).
@@ -157,29 +158,23 @@ final class ScheduleController extends ChangeNotifier {
   }
 
   /// Lấy toàn bộ lịch họp của một ngày lịch (`year, month, day`), sắp xếp theo `startsAt`.
-  List<Schedule> meetingsOnDate(DateTime date) {
-    final key = formatCalendarDate(date);
-    final filtered =
-        _meetings
-            .where((item) => formatVietnamDate(item.startsAt) == key)
-            .toList()
-          ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-    return List.unmodifiable(filtered);
+  List<Schedule> meetingsOnDate(DateTime date) => meetingsForDate(date);
+
+  List<Schedule> meetingsForDate(DateTime date) =>
+      meetingsForDateKey(formatCalendarDate(date));
+
+  List<Schedule> meetingsForDateKey(String dateKey) {
+    return List.unmodifiable(
+      _meetings.where((item) => formatVietnamDate(item.startsAt) == dateKey),
+    );
   }
 
   /// Toàn bộ lịch họp của ngày đang được chọn trên lịch tháng.
   List<Schedule> get selectedDateMeetings => meetingsOnDate(_selectedDate);
 
   /// Danh sách lịch họp thuộc ngày hôm nay (theo giờ Việt Nam).
-  List<Schedule> get todayMeetings {
-    final todayKey = formatVietnamDate(_clock());
-    final filtered =
-        _meetings
-            .where((item) => formatVietnamDate(item.startsAt) == todayKey)
-            .toList()
-          ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-    return List.unmodifiable(filtered);
-  }
+  List<Schedule> get todayMeetings =>
+      meetingsForDateKey(formatVietnamDate(_clock()));
 
   /// Cuộc họp sắp tới gần nhất trong hôm nay còn chưa hết cửa sổ mở.
   Schedule? get upcomingMeeting {
@@ -238,8 +233,21 @@ final class ScheduleController extends ChangeNotifier {
   void applyBoard(ScheduleBoard result) {
     if (_disposed) return;
     _board = result;
-    _slotsByDate[result.date] = result.slots;
-    _setMeetings(result.meetings);
+    _boardsByDate[result.date] = result;
+    // Giữ các ngày đã tải nếu phản hồi chỉ chứa lịch của ngày đang xem.
+    final refreshedDates = {
+      result.date,
+      ...result.meetings.map((item) => formatVietnamDate(item.startsAt)),
+    };
+    final codes = result.meetings.map((item) => item.joinCode).toSet();
+    _setMeetings([
+      for (final item in _meetings)
+        if (_boardsByDate.containsKey(formatVietnamDate(item.startsAt)) &&
+            !refreshedDates.contains(formatVietnamDate(item.startsAt)) &&
+            !codes.contains(item.joinCode))
+          item,
+      ...result.meetings,
+    ]);
     _error = null;
     _publish();
   }
@@ -265,7 +273,7 @@ final class ScheduleController extends ChangeNotifier {
     _board = null;
     _meetings = const [];
     _meetingDates = const <String>{};
-    _slotsByDate.clear();
+    _boardsByDate.clear();
     _loading = false;
     _submitting = false;
     _error = null;

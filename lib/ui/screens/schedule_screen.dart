@@ -11,6 +11,7 @@ import '../dialogs/schedule_form_dialog.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
+import 'meeting_entry.dart';
 
 /// Tab Lịch: lịch tháng có chấm xanh lá đánh dấu ngày có lịch, xem toàn bộ lịch theo ngày,
 /// nút Đặt lịch góc trên bên phải + nút Đặt lịch họp phía dưới mở Frosted Glass Action Card.
@@ -112,7 +113,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         builder: (context, _) {
           final selectedDate = controller.selectedDate;
           final days = _buildCalendarDays(_displayedMonth);
-          final daySchedules = controller.meetingsOnDate(selectedDate);
+          final daySchedules = controller.meetingsForDate(selectedDate);
 
           return RefreshIndicator(
             color: tokens.primary,
@@ -389,11 +390,27 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   )
                 else
                   for (var i = 0; i < daySchedules.length; i++) ...[
-                    ScheduleCard(
-                      schedule: daySchedules[i],
-                      icon: RoomTypeMeta.fromCode(daySchedules[i].roomType)
-                          .icon,
-                      onTap: () => _openDetail(controller, daySchedules[i]),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ScheduleCard(
+                            schedule: daySchedules[i],
+                            icon: RoomTypeMeta.fromCode(
+                              daySchedules[i].roomType,
+                            ).icon,
+                            onTap: () =>
+                                _openDetail(controller, daySchedules[i]),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Xem trước camera',
+                          icon: const Icon(Icons.videocam_outlined),
+                          onPressed: () => openMeetingLobby(
+                            context,
+                            schedule: daySchedules[i],
+                          ),
+                        ),
+                      ],
                     ),
                     if (i < daySchedules.length - 1)
                       const SizedBox(height: AppDimensions.cardGap),

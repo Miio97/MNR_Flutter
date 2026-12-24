@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <application android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
         android:label="Mini Meeting Room"
         android:name="${applicationName}"
