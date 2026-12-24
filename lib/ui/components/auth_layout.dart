@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 
 class AuthLayout extends StatelessWidget {
   const AuthLayout({
@@ -39,35 +39,39 @@ class AuthLayout extends StatelessWidget {
         const SizedBox(height: 24),
       ],
     );
-    return PopScope(
-      canPop: !busy,
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark.copyWith(
-          statusBarColor: Colors.transparent,
-        ),
-        child: Scaffold(
-          body: GestureDetector(
-            onTap: () => FocusScope.of(context).unfocus(),
-            child: CustomPaint(
-              painter: const _HeaderPainter(),
-              child: SafeArea(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 500),
-                    child: CustomScrollView(
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      slivers: [
-                        SliverPadding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: compact ? 20 : 24,
+    return Theme(
+      data: AppTheme.light,
+      child: PopScope(
+        canPop: !busy,
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: Colors.transparent,
+          ),
+          child: Scaffold(
+            backgroundColor: AppColors.background,
+            body: GestureDetector(
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: CustomPaint(
+                painter: const _HeaderPainter(),
+                child: SafeArea(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 500),
+                      child: CustomScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        slivers: [
+                          SliverPadding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compact ? 20 : 24,
+                            ),
+                            sliver: SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: content,
+                            ),
                           ),
-                          sliver: SliverFillRemaining(
-                            hasScrollBody: false,
-                            child: content,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

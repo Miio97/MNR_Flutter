@@ -2,6 +2,8 @@
 
 [5 màn trong Figma](https://www.figma.com/design/P85VGLg5L8Oii7AgwVzYWN/MMR_Flutter?node-id=2-86) dùng giao diện sáng, kể cả màn xem trước. Ảnh mẫu và biểu tượng nằm trong `assets/images/join_preview.png` và `assets/icons/join_*.png`.
 
+Tài liệu này mô tả luồng mô phỏng. Để thử **camera thật**, dùng [Khám phá và phòng video](EXPLORE.md) hoặc nút **Tham gia phòng video** trong màn hình nhập mã. Nếu chọn thẻ phòng máy chủ đã tải khi WSS đang kết nối, ứng dụng cũng mở luồng video. Các mã mẫu, phòng tạo cục bộ và luồng lịch mô phỏng vẫn dùng giao diện bản mẫu.
+
 ## Chạy trên Android
 
 Muốn thử ngay giao diện trong phòng mà không đăng nhập, chạy `flutter run -t lib/meeting_preview.dart` rồi chọn loại phòng.

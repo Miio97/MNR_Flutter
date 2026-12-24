@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mnr_flutter/api/connection_state.dart';
+import 'package:mnr_flutter/api/signaling_client.dart';
 import 'package:mnr_flutter/config.dart';
 import 'package:mnr_flutter/controller/account_controller.dart';
 import 'package:mnr_flutter/controller/auth_controller.dart';
@@ -17,14 +19,85 @@ import 'package:mnr_flutter/main.dart';
 import 'package:mnr_flutter/services/avatar_cache_service.dart';
 import 'package:mnr_flutter/services/room_session_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
+import 'package:mnr_flutter/ui/components/video_grid.dart';
 import 'package:mnr_flutter/ui/screens/home_screen.dart';
 import 'package:mnr_flutter/ui/screens/login_screen.dart';
+import 'package:mnr_flutter/ui/screens/meeting_screen.dart';
 import 'package:mnr_flutter/ui/screens/schedule_screen.dart';
+import 'package:mnr_flutter/ui/screens/settings_screen.dart';
 import 'package:mnr_flutter/ui/theme/app_theme.dart';
 
 typedef Json = Map<String, dynamic>;
 
 const ok = {'success': true, 'code': 'OK'};
+
+final class _FakeRoomSignal implements SignalGateway {
+  final _states = StreamController<ServerConnectionState>.broadcast();
+
+  @override
+  ServerConnectionState get state => ServerConnectionState.connected;
+
+  @override
+  bool get connected => true;
+
+  @override
+  Stream<ServerConnectionState> get states => _states.stream;
+
+  @override
+  StreamSubscription<SignalEvent> onEvent(
+    String type,
+    void Function(SignalEvent) handler, {
+    String? roomId,
+  }) => const Stream<SignalEvent>.empty().listen(handler);
+
+  @override
+  Future<Json> request(
+    String type,
+    Json body, {
+    String? roomId,
+    String? id,
+    String? expected,
+    Duration? timeout,
+  }) async {
+    if (type == 'JOIN_ROOM') {
+      return {
+        'join': {
+          'selfParticipantId': 'p_host',
+          'room': {
+            'roomId': roomId ?? 'r_created_1',
+            'joinCode': (body['joinCode'] as String?) ?? 'MMR-CREATEDROOM1234',
+            'name': 'Họp tổng hợp giao diện',
+            'status': 'ACTIVE',
+            'locked': false,
+            'capacity': 0,
+            'hostParticipantId': 'p_host',
+            'revision': 1,
+            'participants': [
+              {
+                'participantId': 'p_host',
+                'displayName': 'Mai',
+                'role': 'HOST',
+                'mediaState': {
+                  'micRequested': false,
+                  'cameraRequested': false,
+                  'shareRequested': false,
+                  'audioPublishing': false,
+                  'videoPublishing': false,
+                  'sharePublishing': false,
+                },
+                'stickersAllowed': true,
+              },
+            ],
+            'roomType': 'MEETING',
+          },
+        },
+      };
+    }
+    return const {'ok': true};
+  }
+
+  Future<void> dispose() => _states.close();
+}
 
 Json signedIn() => {
   ...ok,
@@ -455,10 +528,21 @@ void main() {
       await tester.drag(find.byType(ListView).first, const Offset(0, 320));
       await tester.pumpAndSettle();
 
-      // 2. Bấm nút Đặt lịch -> tab Lịch
+      // 2. Bấm nút Đặt lịch ở Trang chủ -> mở Frosted Glass Card Đặt lịch họp
       await tester.tap(find.text('Đặt lịch'));
       await tester.pumpAndSettle();
+      expect(find.text('Đặt lịch họp'), findsOneWidget);
+      expect(find.text('Tên cuộc họp'), findsOneWidget);
+      expect(find.text('Yêu cầu mã PIN'), findsOneWidget);
+      expect(find.text('Kết thúc'), findsNothing);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+
+      // Chuyển sang tab Lịch qua Convex Bottom Bar
+      await tester.tap(find.byIcon(Icons.calendar_today_outlined).last);
+      await tester.pumpAndSettle();
       expect(find.text('LỊCH HỌP'), findsOneWidget);
+      expect(find.byKey(const Key('schedule-top-book-button')), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Đặt lịch họp'),
         200,
@@ -494,6 +578,178 @@ void main() {
 
       final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(app.themeMode, ThemeMode.dark);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Luồng tích hợp: Đăng nhập lưu phiên -> Sảnh (Tối) -> Phòng họp (Sáng) -> Đổi tài khoản',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+
+      final config = AppConfig();
+      final session = SessionService(
+        config,
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/config') {
+            return http.Response('{}', 200);
+          }
+          if (request.url.path == '/api/v1/rooms') {
+            if (request.method == 'POST') {
+              final reqBody =
+                  jsonDecode(utf8.decode(request.bodyBytes)) as Json;
+              return http.Response.bytes(
+                utf8.encode(
+                  jsonEncode({
+                    'room': {
+                      'roomId': 'r_created_1',
+                      'joinCode': 'MMR-CREATEDROOM1234',
+                      'name': reqBody['name'] ?? 'Họp tổng hợp giao diện',
+                      'status': 'READY',
+                      'locked': false,
+                      'capacity': 0,
+                      'revision': 0,
+                      'participants': const [],
+                      'roomType': reqBody['roomType'] ?? 'MEETING',
+                    },
+                  }),
+                ),
+                200,
+              );
+            }
+            return http.Response(
+              '{"success":true,"code":"OK","rooms":[],"hasMoreRooms":false}',
+              200,
+            );
+          }
+          if (request.url.path == '/api/v1/avatar/get') {
+            return http.Response('{"success":true,"version":""}', 200);
+          }
+          return http.Response.bytes(utf8.encode(jsonEncode(signedIn())), 200);
+        }),
+      );
+      final home = HomeController(session: session);
+      final schedule = ScheduleController(session: session);
+      final notification = NotificationController(session: session);
+      final account = AccountController(
+        session: session,
+        avatarCache: AvatarCacheService(config),
+      );
+      final settings = SettingsController(session: session);
+      final fakeSignal = _FakeRoomSignal();
+      final roomSession = RoomSessionService(
+        session: session,
+        signal: fakeSignal,
+      );
+      addTearDown(() async {
+        roomSession.dispose();
+        await fakeSignal.dispose();
+        settings.dispose();
+        account.dispose();
+        notification.dispose();
+        schedule.dispose();
+        home.dispose();
+        session.dispose();
+      });
+
+      await tester.pumpWidget(
+        SessionScope(
+          session: session,
+          child: HomeScope(
+            home: home,
+            schedule: schedule,
+            notification: notification,
+            account: account,
+            settings: settings,
+            roomSession: roomSession,
+            child: ListenableBuilder(
+              listenable: settings,
+              builder: (context, _) => MaterialApp(
+                theme: AppTheme.light,
+                darkTheme: AppTheme.dark,
+                themeMode: settings.themeMode,
+                home: Builder(
+                  builder: (context) {
+                    final active = SessionScope.of(context);
+                    return active.signedIn
+                        ? const HomeScreen()
+                        : LoginScreen(session: active);
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Đăng nhập với Lưu tài khoản -> vào Sảnh của Ngọc
+      await fill(tester, ['TestUser', '1']);
+      await press(tester, 'Lưu tài khoản');
+      await press(tester, 'Đăng nhập');
+      expect(session.signedIn, isTrue);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('Mai'), findsOneWidget);
+
+      // 2. Bật chế độ Tối ở tab Cài đặt
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Giao diện'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tối'));
+      await tester.pumpAndSettle();
+      expect(settings.themeMode, ThemeMode.dark);
+
+      // 3. Quay về Trang chủ -> Tạo phòng -> mở MeetingScreen của Toàn (vẫn giữ theme Sáng cố định)
+      await tester.tap(find.byIcon(Icons.home_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tạo phòng'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Họp tổng hợp giao diện',
+      );
+      await press(tester, 'Tạo phòng');
+      expect(find.text('Xem trước camera'), findsOneWidget);
+      expect(find.byType(MeetingScreen), findsNothing);
+      await press(tester, 'Vào phòng');
+      expect(find.byType(MeetingScreen), findsOneWidget);
+      expect(find.text('Họp tổng hợp giao diện'), findsOneWidget);
+      expect(
+        Theme.of(tester.element(find.byType(VideoGrid))).brightness,
+        Brightness.light,
+      );
+
+      // 4. Rời phòng họp -> xác nhận đóng phòng (host duy nhất) -> trở về Sảnh
+      await press(tester, 'Rời phòng');
+      await tester.tap(find.widgetWithText(TextButton, 'Rời phòng'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Đóng phòng'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MeetingScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+
+      // 5. Sang Cài đặt -> Đổi tài khoản -> giữ phiên đã lưu của Khoa & reset theme về Sáng
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Đổi tài khoản'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(SettingsScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await press(tester, 'Đổi tài khoản');
+      expect(session.signedIn, isFalse);
+      expect(settings.themeMode, ThemeMode.light);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      await press(tester, 'Dùng tài khoản đã lưu');
+      expect(find.text('Mai'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

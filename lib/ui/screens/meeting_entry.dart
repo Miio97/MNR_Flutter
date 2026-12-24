@@ -6,6 +6,7 @@ import '../../main.dart';
 import '../../model/schedule.dart';
 import 'join_room_screen.dart';
 import 'meeting_screen.dart';
+import 'video_room_screen.dart';
 
 /// All main-app entry points collect the device choices before opening the room.
 Future<void> openMeetingLobby(
@@ -16,6 +17,19 @@ Future<void> openMeetingLobby(
 }) async {
   final scope = HomeScope.of(context);
   final user = scope.account.user;
+  final effects = scope.effects;
+  if (effects != null &&
+      effects.connected() &&
+      schedule == null &&
+      initialCode != null &&
+      !localRooms.containsKey(MockJoinController.normalize(initialCode)) &&
+      [
+        ...scope.home.activeRooms,
+        ...scope.home.recentRooms,
+      ].any((r) => r.code == initialCode)) {
+    await openVideoRoom(context, effects, initialCode: initialCode);
+    return;
+  }
   final home = scope.home;
   final catalog = {...localRooms};
   for (final room in [...home.recentRooms, ...home.activeRooms]) {

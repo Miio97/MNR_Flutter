@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'config.dart';
 import 'controller/account_controller.dart';
 import 'controller/home_controller.dart';
+import 'controller/effect_controller.dart';
 import 'controller/notification_controller.dart';
 import 'controller/schedule_controller.dart';
 import 'controller/settings_controller.dart';
@@ -45,6 +46,7 @@ class HomeScope extends InheritedWidget {
   const HomeScope({
     super.key,
     required this.home,
+    this.effects,
     required this.schedule,
     required this.notification,
     required this.account,
@@ -54,6 +56,7 @@ class HomeScope extends InheritedWidget {
   });
 
   final HomeController home;
+  final EffectController? effects;
   final ScheduleController schedule;
   final NotificationController notification;
   final AccountController account;
@@ -69,6 +72,7 @@ class HomeScope extends InheritedWidget {
   @override
   bool updateShouldNotify(HomeScope oldWidget) =>
       home != oldWidget.home ||
+      effects != oldWidget.effects ||
       schedule != oldWidget.schedule ||
       notification != oldWidget.notification ||
       account != oldWidget.account ||
@@ -81,6 +85,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   late final SessionService session;
   late final AvatarCacheService avatarCache;
   late final HomeController homeController;
+  late final EffectController effectController;
   late final ScheduleController scheduleController;
   late final AccountController accountController;
   late final NotificationController notificationController;
@@ -94,6 +99,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     session = widget.createSession?.call(config) ?? SessionService(config);
     avatarCache = AvatarCacheService(config);
     homeController = HomeController(session: session);
+    effectController = EffectController(session);
     scheduleController = ScheduleController(session: session);
     accountController = AccountController(
       session: session,
@@ -129,6 +135,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     notificationController.dispose();
     accountController.dispose();
     scheduleController.dispose();
+    effectController.dispose();
     homeController.dispose();
     session.dispose();
     super.dispose();
@@ -140,6 +147,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
       session: session,
       child: HomeScope(
         home: homeController,
+        effects: effectController,
         schedule: scheduleController,
         notification: notificationController,
         account: accountController,

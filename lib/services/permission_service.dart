@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 
 /// Kết quả kiểm tra hoặc xin quyền phần cứng (Camera / Micro).
@@ -50,6 +53,14 @@ final class PermissionService {
     : _gateway = gateway ?? const _SystemPermissionGateway();
 
   final PermissionGateway _gateway;
+
+  // WKWebView asks iOS for camera permission on getUserMedia.
+  static Future<bool> camera() async =>
+      Platform.isIOS ||
+      (Platform.isAndroid &&
+          await const MethodChannel('mmr/camera')
+                  .invokeMethod<bool>('request') ==
+              true);
 
   Future<DevicePermissionResult> requestCamera() => _gateway.ensureCamera();
 

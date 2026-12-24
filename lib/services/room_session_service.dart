@@ -35,7 +35,12 @@ final class RoomSessionService extends ChangeNotifier {
        _signal = signal ?? session.signal,
        _roomApi =
            roomApi ?? RoomApi(api: session.api, signal: signal ?? session.signal),
-       _meetingApi = meetingApi ?? MeetingApi(signal: signal ?? session.signal) {
+       _meetingApi =
+           meetingApi ??
+           MeetingApi.fromSignal(
+             signal: signal ?? session.signal,
+             session: session,
+           ) {
     _session.addListener(_onSessionChanged);
     _signalSub = _signal.states.listen(_onSignalState);
   }

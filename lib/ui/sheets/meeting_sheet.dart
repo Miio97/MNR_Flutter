@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../controller/mock_meeting_controller.dart';
 import '../components/file_item.dart';
+import '../components/effect_picker.dart';
+import '../../controller/media_controller.dart';
 import '../components/participant_item.dart';
 import '../../model/participant.dart';
 import '../components/chat_input.dart';

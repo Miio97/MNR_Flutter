@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
-import 'camera_service.dart';
+import 'preview_camera_service.dart';
 
 /// Trừu tượng hóa truy cập micro thu âm để chạy thật qua `flutter_webrtc`
 /// và giả lập sạch trong bài kiểm thử.

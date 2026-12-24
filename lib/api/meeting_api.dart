@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../model/room.dart';
+import '../services/session_service.dart';
 import 'api_exception.dart';
 import 'signaling_client.dart';
 
@@ -49,10 +50,71 @@ final class AdmissionStatusReply {
 }
 
 /// Tham gia, khôi phục, rời phòng, đồng bộ thành viên và chờ duyệt qua WSS.
-final class MeetingApi {
-  MeetingApi({required this._signal});
+class MeetingApi {
+  MeetingApi(SessionService session)
+    : _session = session,
+      _signal = session.signal;
 
+  MeetingApi.fromSignal({
+    required this._signal,
+    this._session,
+  });
+
+  final SessionService? _session;
   final SignalGateway _signal;
+
+  SessionService get session => _session!;
+
+  Future<RoomPreview> lookup(String code, String pin) async {
+    final result = await session.api.post(
+      'rooms',
+      data: {'action': 'LOOKUP_ROOM', 'joinCode': code, 'pin': pin},
+    );
+    return RoomPreview.fromJson(result['preview'] as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> request(
+    String roomId,
+    String type,
+    Map<String, dynamic> body,
+    String expected,
+  ) => _signal.request(type, body, roomId: roomId, expected: expected);
+
+  Future<RoomJoinReply> enter(
+    RoomPreview room,
+    String pin,
+    bool camera, {
+    String? resume,
+    bool status = false,
+  }) async {
+    final reply = await request(
+      room.roomId,
+      resume != null
+          ? 'RESUME_ROOM'
+          : status
+          ? 'ADMISSION_STATUS'
+          : 'JOIN_ROOM',
+      resume != null
+          ? {'participantId': resume}
+          : status
+          ? {}
+          : {
+              'joinCode': room.joinCode,
+              'pin': pin,
+              'mic': false,
+              'camera': camera,
+            },
+      resume != null ? 'ROOM_RESUMED' : 'ROOM_JOINED',
+    );
+    final joined = RoomJoinReply.fromJson(
+      reply['join'] as Map<String, dynamic>,
+    );
+    if (joined.room.roomId != room.roomId ||
+        (resume != null && joined.selfParticipantId != resume)) {
+      throw const ApiException('INVALID_RESPONSE');
+    }
+    return joined;
+  }
 
   /// Gửi `JOIN_ROOM` với `roomId` ở đỉnh phong bì WSS.
   /// Nếu phòng yêu cầu duyệt, máy chủ trả lỗi `APPROVAL_PENDING`.
@@ -271,7 +333,11 @@ final class MeetingApi {
   StreamSubscription<SignalEvent> onAdmissionRejected(
     String roomId,
     void Function() onRejected,
-  ) => _signal.onEvent('ADMISSION_REJECTED', (_) => onRejected(), roomId: roomId);
+  ) => _signal.onEvent(
+    'ADMISSION_REJECTED',
+    (_) => onRejected(),
+    roomId: roomId,
+  );
 
   StreamSubscription<SignalEvent> onAdmissionExpired(
     String roomId,

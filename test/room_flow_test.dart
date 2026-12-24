@@ -14,12 +14,12 @@ import 'package:mnr_flutter/api/notification_api.dart';
 import 'package:mnr_flutter/api/room_api.dart';
 import 'package:mnr_flutter/api/signaling_client.dart';
 import 'package:mnr_flutter/config.dart';
-import 'package:mnr_flutter/controller/media_controller.dart';
+import 'package:mnr_flutter/controller/preview_media_controller.dart';
 import 'package:mnr_flutter/controller/room_controller.dart';
 import 'package:mnr_flutter/model/room.dart';
 import 'package:mnr_flutter/services/audio_service.dart';
-import 'package:mnr_flutter/services/camera_service.dart';
 import 'package:mnr_flutter/services/permission_service.dart';
+import 'package:mnr_flutter/services/preview_camera_service.dart';
 import 'package:mnr_flutter/services/room_session_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/ui/components/email_chip_input.dart';
@@ -397,14 +397,14 @@ void main() {
     });
   });
 
-  group('MediaController, PermissionService, CameraService & AudioService', () {
+  group('PreviewMediaController, PermissionService, PreviewCameraService & AudioService', () {
     test('Xin quyền khi bật, xử lý từ chối/chặn vĩnh viễn và chuyển đổi nhiều thiết bị', () async {
       final permGw = _FakePermissionGateway();
       final camGw = _FakeCameraGateway();
       final micGw = _FakeAudioGateway();
-      final media = MediaController(
+      final media = PreviewMediaController(
         permission: PermissionService(gateway: permGw),
-        camera: CameraService(gateway: camGw),
+        camera: PreviewCameraService(gateway: camGw),
         audio: AudioService(gateway: micGw),
       );
       addTearDown(media.dispose);
@@ -889,9 +889,9 @@ void main() {
       final permGw = _FakePermissionGateway();
       final camGw = _FakeCameraGateway();
       final micGw = _FakeAudioGateway();
-      final media = MediaController(
+      final media = PreviewMediaController(
         permission: PermissionService(gateway: permGw),
-        camera: CameraService(gateway: camGw),
+        camera: PreviewCameraService(gateway: camGw),
         audio: AudioService(gateway: micGw),
       );
 

@@ -53,6 +53,10 @@ final class SettingsController extends ChangeNotifier {
     _generation++;
     if (userId != null) {
       unawaited(_loadUserPreferences(userId, _generation));
+    } else {
+      _themeMode = ThemeMode.light;
+      _language = 'vi';
+      _publish();
     }
   }
 
@@ -101,6 +105,29 @@ final class SettingsController extends ChangeNotifier {
       try {
         await _storage.saveSetting(userId, UserSetting.language, code);
       } catch (_) {}
+    }
+  }
+
+  /// Đổi tài khoản nhưng vẫn giữ phiên đã lưu trên thiết bị (theo docs/api/bridge.md).
+  Future<bool> switchAccount() async {
+    if (_disposed || _loggingOut) return false;
+    _loggingOut = true;
+    _lastError = null;
+    _publish();
+    try {
+      await _session.switchAccount();
+      return true;
+    } on ApiException catch (e) {
+      _lastError = e;
+      return false;
+    } catch (_) {
+      _lastError = const ApiException('STORAGE_ERROR');
+      return false;
+    } finally {
+      if (!_disposed) {
+        _loggingOut = false;
+        _publish();
+      }
     }
   }
 

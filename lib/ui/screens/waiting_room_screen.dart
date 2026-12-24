@@ -4,14 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/api_exception.dart';
 import '../../controller/account_controller.dart';
-import '../../controller/media_controller.dart';
 import '../../controller/mock_join_controller.dart';
 import '../../controller/mock_meeting_controller.dart';
+import '../../controller/preview_media_controller.dart';
 import '../../controller/room_controller.dart';
 import '../../main.dart';
 import '../../model/participant.dart';
 import '../../model/room.dart';
-import '../../services/camera_service.dart';
+import '../../services/preview_camera_service.dart';
 import '../../services/room_session_service.dart';
 import '../dialogs/permission_dialog.dart';
 import '../theme/app_colors.dart';
@@ -41,14 +41,14 @@ class RoomWaitingScreen extends StatefulWidget {
   final Room? initialRoom;
   final RoomPreview? initialPreview;
   final bool isHostFlow;
-  final MediaController? mediaController;
+  final PreviewMediaController? mediaController;
 
   @override
   State<RoomWaitingScreen> createState() => _RoomWaitingScreenState();
 }
 
 class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
-  late final MediaController _media;
+  late final PreviewMediaController _media;
   late final bool _ownsMedia;
   bool _openingMeeting = false;
   bool _closedByServerWhileInMeeting = false;
@@ -79,7 +79,7 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
   void initState() {
     super.initState();
     _ownsMedia = widget.mediaController == null;
-    _media = widget.mediaController ?? MediaController();
+    _media = widget.mediaController ?? PreviewMediaController();
     _media.addListener(_onChanged);
     widget.controller.addListener(_onChanged);
     _roomSession.addListener(_onSessionChanged);
@@ -660,7 +660,7 @@ class _CameraPreviewFrame extends StatelessWidget {
     required this.displayName,
   });
 
-  final MediaController media;
+  final PreviewMediaController media;
   final String displayName;
 
   @override
