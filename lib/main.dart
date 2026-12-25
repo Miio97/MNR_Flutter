@@ -7,6 +7,7 @@ import 'controller/account_controller.dart';
 import 'controller/home_controller.dart';
 import 'controller/effect_controller.dart';
 import 'controller/notification_controller.dart';
+import 'controller/recording_controller.dart';
 import 'controller/schedule_controller.dart';
 import 'controller/settings_controller.dart';
 import 'services/avatar_cache_service.dart';
@@ -47,6 +48,7 @@ class HomeScope extends InheritedWidget {
     super.key,
     required this.home,
     this.effects,
+    this.recording,
     required this.schedule,
     required this.notification,
     required this.account,
@@ -57,6 +59,7 @@ class HomeScope extends InheritedWidget {
 
   final HomeController home;
   final EffectController? effects;
+  final RecordingController? recording;
   final ScheduleController schedule;
   final NotificationController notification;
   final AccountController account;
@@ -73,6 +76,7 @@ class HomeScope extends InheritedWidget {
   bool updateShouldNotify(HomeScope oldWidget) =>
       home != oldWidget.home ||
       effects != oldWidget.effects ||
+      recording != oldWidget.recording ||
       schedule != oldWidget.schedule ||
       notification != oldWidget.notification ||
       account != oldWidget.account ||
@@ -86,6 +90,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   late final AvatarCacheService avatarCache;
   late final HomeController homeController;
   late final EffectController effectController;
+  late final RecordingController recordingController;
   late final ScheduleController scheduleController;
   late final AccountController accountController;
   late final NotificationController notificationController;
@@ -100,6 +105,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     avatarCache = AvatarCacheService(config);
     homeController = HomeController(session: session);
     effectController = EffectController(session);
+    recordingController = RecordingController(session: session);
     scheduleController = ScheduleController(session: session);
     accountController = AccountController(
       session: session,
@@ -124,6 +130,9 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.resumed) {
       session.setForeground(state == AppLifecycleState.resumed);
+      if (state == AppLifecycleState.resumed && session.signedIn) {
+        unawaited(recordingController.refresh());
+      }
     }
   }
 
@@ -135,6 +144,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     notificationController.dispose();
     accountController.dispose();
     scheduleController.dispose();
+    recordingController.dispose();
     effectController.dispose();
     homeController.dispose();
     session.dispose();
@@ -148,6 +158,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
       child: HomeScope(
         home: homeController,
         effects: effectController,
+        recording: recordingController,
         schedule: scheduleController,
         notification: notificationController,
         account: accountController,
