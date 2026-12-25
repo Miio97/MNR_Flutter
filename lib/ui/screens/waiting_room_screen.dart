@@ -1,19 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../../api/api_exception.dart';
 import '../../controller/account_controller.dart';
+import '../../controller/effect_controller.dart';
+import '../../controller/media_controller.dart';
 import '../../controller/mock_join_controller.dart';
 import '../../controller/mock_meeting_controller.dart';
-import '../../controller/preview_media_controller.dart';
 import '../../controller/room_controller.dart';
 import '../../main.dart';
+import '../../model/media_device.dart';
 import '../../model/participant.dart';
 import '../../model/room.dart';
-import '../../services/preview_camera_service.dart';
 import '../../services/room_session_service.dart';
 import '../dialogs/permission_dialog.dart';
+import '../sheets/meeting_sheet.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
@@ -41,17 +45,18 @@ class RoomWaitingScreen extends StatefulWidget {
   final Room? initialRoom;
   final RoomPreview? initialPreview;
   final bool isHostFlow;
-  final PreviewMediaController? mediaController;
+  final MediaController? mediaController;
 
   @override
   State<RoomWaitingScreen> createState() => _RoomWaitingScreenState();
 }
 
 class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
-  late final PreviewMediaController _media;
-  late final bool _ownsMedia;
+  late MediaController _media;
+  EffectController? _ownedEffects;
+  late bool _ownsMedia;
+  bool _mediaInitialized = false;
   bool _openingMeeting = false;
-  bool _closedByServerWhileInMeeting = false;
   bool _exiting = false;
   String? _errorBanner;
 
@@ -78,25 +83,46 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
   @override
   void initState() {
     super.initState();
-    _ownsMedia = widget.mediaController == null;
-    _media = widget.mediaController ?? PreviewMediaController();
-    _media.addListener(_onChanged);
     widget.controller.addListener(_onChanged);
     _roomSession.addListener(_onSessionChanged);
-    _media.loadInitialDevices();
     if (widget.controller.joinError != null) {
       _errorBanner = RoomController.errorMessage(widget.controller.joinError!);
     }
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_mediaInitialized) return;
+    _mediaInitialized = true;
+    _ownsMedia = widget.mediaController == null;
+    if (widget.mediaController != null) {
+      _media = widget.mediaController!;
+    } else {
+      final scopeEffects = HomeScope.maybeOf(context)?.effects;
+      final effects =
+          scopeEffects ??
+          (_ownedEffects = EffectController(widget.controller.session));
+      _media = MediaController(effects, roomSession: _roomSession);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) effects.activate();
+      });
+    }
+    _media.addListener(_onChanged);
+    _media.loadInitialDevices();
+  }
+
+  @override
   void dispose() {
-    _media.removeListener(_onChanged);
+    if (_mediaInitialized) {
+      _media.removeListener(_onChanged);
+    }
     widget.controller.removeListener(_onChanged);
     _roomSession.removeListener(_onSessionChanged);
-    if (_ownsMedia) {
+    if (_mediaInitialized && _ownsMedia) {
       _media.dispose();
     }
+    _ownedEffects?.dispose();
     super.dispose();
   }
 
@@ -105,26 +131,17 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
   }
 
   void _onSessionChanged() {
-    if (!mounted) return;
+    if (!mounted || _exiting) return;
 
     // Nếu người tham gia đang chờ duyệt và được chủ phòng chấp nhận (ROOM_JOINED):
     if (!_openingMeeting &&
-        !_exiting &&
         !widget.isHostFlow &&
-        _roomSession.inRoom) {
-      _openMeetingScreen();
+        _roomSession.phase == RoomSessionPhase.joined) {
+      unawaited(_openMeetingScreen());
       return;
     }
 
-    if (!_exiting && _roomSession.phase == RoomSessionPhase.closed) {
-      if (_openingMeeting) {
-        _closedByServerWhileInMeeting = true;
-        final myRoute = ModalRoute.of(context);
-        if (myRoute != null) {
-          Navigator.of(context).popUntil((r) => r == myRoute);
-        }
-        return;
-      }
+    if (_roomSession.phase == RoomSessionPhase.closed) {
       final err = _roomSession.lastError;
       // Nếu bị từ chối hoặc hết hạn chờ duyệt thì ở lại màn Xem trước để báo lỗi.
       if (err != null &&
@@ -133,11 +150,14 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
         setState(() => _errorBanner = RoomController.errorMessage(err));
         return;
       }
-      _exitToHome(
-        snackMessage: err != null
-            ? RoomController.errorMessage(err)
-            : 'Phòng họp đã kết thúc.',
-      );
+      final message = switch (err?.code) {
+        'ROOM_CLOSED' when _roomSession.closedByHost => 'Chủ phòng đã kết thúc cuộc họp.',
+        'ROOM_CLOSED' || 'ROOM_NOT_ACTIVE' || 'ROOM_NOT_FOUND' => 'Phòng họp đã kết thúc.',
+        'NOT_A_MEMBER' => 'Bạn không còn là thành viên của phòng họp.',
+        null => 'Bạn đã rời phòng họp.',
+        _ => RoomController.errorMessage(err!),
+      };
+      unawaited(_exitToHome(snackMessage: message));
       return;
     }
 
@@ -227,7 +247,7 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
   }
 
   Future<void> _handleEnterPressed() async {
-    if (widget.controller.submitting || _openingMeeting) return;
+    if (widget.controller.submitting || _openingMeeting || _exiting) return;
     setState(() => _errorBanner = null);
 
     try {
@@ -247,9 +267,13 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
   }
 
   Future<void> _openMeetingScreen() async {
-    if (_openingMeeting || _exiting) return;
+    if (_openingMeeting ||
+        _exiting ||
+        _roomSession.phase != RoomSessionPhase.joined ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     _openingMeeting = true;
-    _closedByServerWhileInMeeting = false;
 
     final room = _roomSession.room;
     final title = room?.name ?? _roomTitle;
@@ -257,7 +281,10 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
     final rType = room?.roomType ?? _roomType;
     final user = HomeScope.maybeOf(context)?.account.user;
 
-    // Giữ nguyên stream camera/micro chạy nền trong suốt thời gian ở MeetingScreen mẫu.
+    // Dùng lại camera và renderer của phòng chờ.
+    // và không chặn chuyển màn hình bởi các yêu cầu ICE_CONFIG / MEDIA_WATCH trên mạng chậm.
+    _media.setMeetingViewActive(true);
+    unawaited(_media.activateRoomMedia(inMeeting: true));
     final exit = await Navigator.of(context).push<MeetingExit>(
       MaterialPageRoute(
         builder: (_) => MeetingScreen(
@@ -268,31 +295,26 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
           selfDisplayName: user?.displayName,
           initialMic: _media.micEnabled,
           initialCamera: _media.cameraEnabled,
+          roomSession: _roomSession,
+          media: _media,
         ),
       ),
     );
     _openingMeeting = false;
-    if (!mounted) return;
-
-    if (_closedByServerWhileInMeeting ||
-        _roomSession.phase == RoomSessionPhase.closed) {
-      final err = _roomSession.lastError;
-      await _exitToHome(
-        snackMessage: err != null
-            ? RoomController.errorMessage(err)
-            : 'Phòng họp đã đóng.',
-      );
-      return;
+    // Khi máy chủ kết thúc phiên, _exitToHome đã nhận trách nhiệm dọn cả hai màn.
+    if (!mounted || _exiting) return;
+    if (!_media.closed) {
+      _media.setMeetingViewActive(false);
     }
 
     if (exit == MeetingExit.ended) {
-      await _performLeaveAndExit(closeRoom: true);
+      await _exitToHome(leaveRoom: true, closeRoom: true);
       return;
     }
 
     // MeetingExit.left (hoặc thoát màn):
     if (!_roomSession.isHost) {
-      await _performLeaveAndExit();
+      await _exitToHome(leaveRoom: true);
       return;
     }
 
@@ -304,8 +326,7 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
     if (_exiting) return;
 
     if (_roomSession.isWaitingApproval) {
-      await widget.controller.cancelApprovalWait();
-      await _exitToHome();
+      await _exitToHome(leaveRoom: true);
       return;
     }
 
@@ -323,40 +344,47 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
       ),
     );
     if (!mounted || decision == null) return;
-    await _performLeaveAndExit(
+    await _exitToHome(
+      leaveRoom: true,
       closeRoom: decision.closeRoom,
       successorParticipantId: decision.successorParticipantId,
     );
   }
 
-  Future<void> _performLeaveAndExit({
+  Future<void> _exitToHome({
+    String? snackMessage,
+    bool leaveRoom = false,
     bool? closeRoom,
     String? successorParticipantId,
   }) async {
-    if (_exiting) return;
+    if (!mounted || _exiting) return;
     _exiting = true;
-    try {
-      await widget.controller.leaveRoom(
-        closeRoom: closeRoom,
-        successorParticipantId: successorParticipantId,
-      );
-    } catch (_) {}
+    final waitingRoute = ModalRoute.of(context);
+    if (leaveRoom) {
+      try {
+        await widget.controller.leaveRoom(
+          closeRoom: closeRoom,
+          successorParticipantId: successorParticipantId,
+        );
+      } catch (error) {
+        snackMessage = RoomController.errorMessage(ApiException.transport(error));
+      }
+    }
     await _media.releaseAll();
-    if (!mounted) return;
-    Navigator.of(context).pop();
-  }
-
-  Future<void> _exitToHome({String? snackMessage}) async {
-    if (_exiting) return;
-    _exiting = true;
-    await _media.releaseAll();
-    if (!mounted) return;
+    // Trong lúc dọn media, màn chờ có thể đã bị gỡ nhưng vẫn còn mounted
+    // cho đến khi kết thúc hiệu ứng chuyển màn. Không pop qua màn gốc.
+    if (!mounted || waitingRoute == null || !waitingRoute.isActive) return;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route == waitingRoute || route.isFirst);
+    if (!waitingRoute.isCurrent || waitingRoute.isFirst || !navigator.canPop()) {
+      return;
+    }
     if (snackMessage != null && snackMessage.isNotEmpty) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(snackMessage)));
     }
-    Navigator.of(context).pop();
+    navigator.pop();
   }
 
   @override
@@ -367,8 +395,9 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
         ? user!.displayName.trim()
         : 'Bạn';
     final joinCode = _joinCode;
-    final inviteLink =
-        joinCode.isEmpty ? '' : widget.controller.inviteLinkFor(joinCode);
+    final inviteLink = joinCode.isEmpty
+        ? ''
+        : widget.controller.inviteLinkFor(joinCode);
     final pin = _roomSession.activePin;
     final waitingApproval = _roomSession.isWaitingApproval;
     final submitting = widget.controller.submitting;
@@ -394,7 +423,7 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Hàng quay lại & thanh copy nhanh cho chủ phòng
+                // Hàng quay lại, thanh copy nhanh cho chủ phòng & nút Hiệu ứng / Loa ngoài
                 Row(
                   children: [
                     IconButton(
@@ -409,31 +438,82 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
                       ),
                       onPressed: _confirmAndLeave,
                     ),
-                    const Spacer(),
-                    if (widget.isHostFlow && joinCode.isNotEmpty) ...[
-                      _QuickCopyChip(
-                        icon: Icons.tag_rounded,
-                        label: 'Mã',
-                        tooltip: 'Sao chép mã phòng',
-                        onTap: () => _copy('mã phòng', joinCode),
-                      ),
-                      const SizedBox(width: 8),
-                      _QuickCopyChip(
-                        icon: Icons.link_rounded,
-                        label: 'Link',
-                        tooltip: 'Sao chép liên kết phòng',
-                        onTap: () => _copy('liên kết phòng', inviteLink),
-                      ),
-                      if (pin != null && pin.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        _QuickCopyChip(
-                          icon: Icons.lock_outline_rounded,
-                          label: 'PIN',
-                          tooltip: 'Sao chép mã PIN',
-                          onTap: () => _copy('mã PIN', pin),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.isHostFlow && joinCode.isNotEmpty) ...[
+                                _QuickCopyChip(
+                                  icon: Icons.tag_rounded,
+                                  label: 'Mã',
+                                  tooltip: 'Sao chép mã phòng',
+                                  onTap: () => _copy('mã phòng', joinCode),
+                                ),
+                                const SizedBox(width: 6),
+                                _QuickCopyChip(
+                                  icon: Icons.link_rounded,
+                                  label: 'Link',
+                                  tooltip: 'Sao chép liên kết phòng',
+                                  onTap: () =>
+                                      _copy('liên kết phòng', inviteLink),
+                                ),
+                                if (pin != null && pin.isNotEmpty) ...[
+                                  const SizedBox(width: 6),
+                                  _QuickCopyChip(
+                                    icon: Icons.lock_outline_rounded,
+                                    label: 'PIN',
+                                    tooltip: 'Sao chép mã PIN',
+                                    onTap: () => _copy('mã PIN', pin),
+                                  ),
+                                ],
+                                const SizedBox(width: 6),
+                              ],
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Hiệu ứng camera',
+                                style: IconButton.styleFrom(
+                                  backgroundColor: tokens.surface,
+                                  side: BorderSide(color: tokens.border),
+                                ),
+                                icon: Icon(
+                                  Icons.auto_awesome_outlined,
+                                  size: 19,
+                                  color: tokens.primary,
+                                ),
+                                onPressed: () =>
+                                    showCameraEffects(context, _media),
+                              ),
+                              const SizedBox(width: 6),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: _media.speakerphoneOn
+                                    ? 'Đang bật loa ngoài'
+                                    : 'Đang dùng loa thoại / tai nghe',
+                                style: IconButton.styleFrom(
+                                  backgroundColor: tokens.surface,
+                                  side: BorderSide(color: tokens.border),
+                                ),
+                                icon: Icon(
+                                  _media.speakerphoneOn
+                                      ? Icons.volume_up_rounded
+                                      : Icons.hearing_rounded,
+                                  size: 19,
+                                  color: _media.speakerphoneOn
+                                      ? tokens.primary
+                                      : tokens.textPrimary,
+                                ),
+                                onPressed: _media.toggleSpeakerphone,
+                              ),
+                            ],
+                          ),
                         ),
-                      ],
-                    ],
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -450,9 +530,7 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  joinCode.isEmpty
-                      ? _roomTitle
-                      : '$_roomTitle · $joinCode',
+                  joinCode.isEmpty ? _roomTitle : '$_roomTitle · $joinCode',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.cardSubtitle.copyWith(
@@ -491,8 +569,9 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
                       busy: _media.audio.busy,
                       activeIcon: Icons.mic_rounded,
                       inactiveIcon: Icons.mic_off_outlined,
-                      toggleTooltip:
-                          _media.micEnabled ? 'Tắt micro' : 'Bật micro',
+                      toggleTooltip: _media.micEnabled
+                          ? 'Tắt micro'
+                          : 'Bật micro',
                       expandTooltip: 'Chọn thiết bị thu âm',
                       hasMultipleDevices: _media.micDevices.length > 1,
                       onToggle: waitingApproval ? null : _handleToggleMic,
@@ -503,11 +582,12 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
                     const SizedBox(width: 14),
                     _ExpandableMediaButton(
                       enabled: _media.cameraEnabled,
-                      busy: _media.camera.busy,
+                      busy: _media.starting,
                       activeIcon: Icons.videocam_rounded,
                       inactiveIcon: Icons.videocam_off_outlined,
-                      toggleTooltip:
-                          _media.cameraEnabled ? 'Tắt camera' : 'Bật camera',
+                      toggleTooltip: _media.cameraEnabled
+                          ? 'Tắt camera'
+                          : 'Bật camera',
                       expandTooltip: 'Chọn camera',
                       hasMultipleDevices: _media.cameraDevices.length > 1,
                       onToggle: waitingApproval ? null : _handleToggleCamera,
@@ -655,19 +735,16 @@ class _QuickCopyChip extends StatelessWidget {
 }
 
 class _CameraPreviewFrame extends StatelessWidget {
-  const _CameraPreviewFrame({
-    required this.media,
-    required this.displayName,
-  });
+  const _CameraPreviewFrame({required this.media, required this.displayName});
 
-  final PreviewMediaController media;
+  final MediaController media;
   final String displayName;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppColors.of(context);
     final camOn = media.cameraEnabled;
-    final renderer = media.camera.renderer;
+    final view = media.inMeetingView ? null : media.camera.view;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
@@ -680,13 +757,13 @@ class _CameraPreviewFrame extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (camOn && renderer != null)
+            if (view != null)
               RTCVideoView(
-                renderer,
+                view,
                 mirror: media.camera.isFrontCamera,
                 objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-              )
-            else if (camOn)
+              ),
+            if (camOn && view == null)
               Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -704,17 +781,20 @@ class _CameraPreviewFrame extends StatelessWidget {
                   ],
                 ),
               )
-            else
-              Center(
-                child: CircleAvatar(
-                  radius: 46,
-                  backgroundColor: tokens.primary,
-                  child: Text(
-                    AccountController.initialsOf(displayName),
-                    style: const TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
+            else if (!camOn)
+              ColoredBox(
+                color: tokens.mintSoft.withValues(alpha: 0.96),
+                child: Center(
+                  child: CircleAvatar(
+                    radius: 46,
+                    backgroundColor: tokens.primary,
+                    child: Text(
+                      AccountController.initialsOf(displayName),
+                      style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ),
@@ -1059,8 +1139,7 @@ class _LeaveRoomConfirmDialogState extends State<_LeaveRoomConfirmDialog> {
             child: const Text('Ở lại'),
           ),
           FilledButton(
-            onPressed: () =>
-                Navigator.of(context).pop(const _LeaveDecision()),
+            onPressed: () => Navigator.of(context).pop(const _LeaveDecision()),
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             child: const Text('Rời phòng'),
           ),
@@ -1080,9 +1159,9 @@ class _LeaveRoomConfirmDialogState extends State<_LeaveRoomConfirmDialog> {
             child: const Text('Ở lại'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(
-              context,
-            ).pop(const _LeaveDecision(closeRoom: true)),
+            onPressed: () =>
+                Navigator.of(context)
+                    .pop(const _LeaveDecision(closeRoom: true)),
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             child: const Text('Đóng phòng'),
           ),
@@ -1126,9 +1205,8 @@ class _LeaveRoomConfirmDialogState extends State<_LeaveRoomConfirmDialog> {
           child: const Text('Ở lại'),
         ),
         TextButton(
-          onPressed: () => Navigator.of(
-            context,
-          ).pop(const _LeaveDecision(closeRoom: true)),
+          onPressed: () =>
+              Navigator.of(context).pop(const _LeaveDecision(closeRoom: true)),
           style: TextButton.styleFrom(foregroundColor: AppColors.error),
           child: const Text('Đóng cho mọi người'),
         ),

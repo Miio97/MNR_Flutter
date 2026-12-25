@@ -4,6 +4,8 @@
 
 **Phạm vi** — giao thức v1 trên backend MiniMeetingRoom `5d0396f`. Tài liệu dùng được khi chỉ clone repo Flutter. Đường dẫn Java tính từ `src/main/java/` của repo chính. Các ví dụ dùng dữ liệu giả. Mobile đã có [HTTPS, WSS và quản lý phiên dùng chung](bridge.md). Các API nghiệp vụ sẽ dùng lớp này.
 
+[Kiến trúc media Android](../MEDIA_ARCHITECTURE.md) · [Kiểm thử media](../MEDIA_TESTING.md). Ưu tiên nghiệm thu Android trước. iOS chưa triển khai bộ xử lý camera.
+
 ## Bắt đầu trong một buổi tích hợp
 
 1. Xin nhóm backend địa chỉ HTTPS thử nghiệm, Origin được phép, tài khoản thử và dấu mốc phiên bản đang chạy. Kiểm tra máy chạy Flutter truy cập được HTTPS và WSS, chứng chỉ khớp tên máy. Điện thoại thật hiểu `localhost` là chính điện thoại. Không đưa tài khoản MySQL, khóa TLS hay token thật vào repo.
@@ -51,7 +53,7 @@ Các lệnh HTTPS v1 không gắn query string. Body JSON là object UTF-8, tố
 | [meeting_api.dart](../../lib/api/meeting_api.dart) | [Cuộc họp](meeting.md) | Duyệt, chuyển host, mất mạng và rời |
 | [chat_api.dart](../../lib/api/chat_api.dart) | [Chat](chat.md) | Push trước ACK và phân trang không trùng |
 | [file_api.dart](../../lib/api/file_api.dart) | [Tệp](file_transfer.md) | Đọc khung, truyền tiếp, kiểm tra checksum |
-| [media_api.dart](../../lib/api/media_api.dart) | [WebRTC](media_webrtc.md) | Phát và nhận giữa hai thiết bị |
+| [media_api.dart](../../lib/api/media_api.dart) | [WebRTC](media_webrtc.md) | ICE, publish/subscribe, dừng theo loại, PERSONAL và SFU. Nghiệm thu với hai tài khoản riêng. |
 | [schedule_api.dart](../../lib/api/schedule_api.dart) | [Lịch hẹn](schedule.md) | Thời gian Việt Nam, đặt và mở đúng hạn |
 | [notification_api.dart](../../lib/api/notification_api.dart) | [Hộp thư](notification.md) | Sự kiện, lời mời và phản hồi |
 | [effect_api.dart](../../lib/api/effect_api.dart) | [Hiệu ứng](effect.md) | Danh mục, ảnh theo hash và quyền |

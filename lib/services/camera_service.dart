@@ -1,190 +1,267 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
-import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_flutter_android/webview_flutter_android.dart';
-import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 
-import '../config.dart';
-import 'permission_service.dart';
-import 'effect_service.dart';
+import '../model/media_device.dart';
+import 'effects/android_frames.dart';
+import 'effects/artwork.dart';
+
+export '../model/media_device.dart';
 
 typedef CameraMessage = Map<String, dynamic>;
 
-/// Serve only the bundled renderer and its workers. No files or signaling
-/// credentials are exposed over HTTP. Each surface has its own origin.
-final class CameraAssets {
-  HttpServer? _server;
-  final _key = newId();
-  final images = <String, EffectImage>{};
-  Future<Uri> open() async {
-    final server = _server = await HttpServer.bind(
-      InternetAddress.loopbackIPv4,
-      0,
-    );
-    final entry = Uri.parse('http://127.0.0.1:${server.port}/$_key/index.html');
-    server.listen((request) async {
-      final path = request.uri.pathSegments;
-      final response = request.response;
-      try {
-        if (request.method != 'GET' ||
-            request.headers.host != entry.host ||
-            path.length < 2 ||
-            path.first != _key ||
-            path
-                .skip(1)
-                .any(
-                  (s) => !RegExp(r'^[a-zA-Z0-9_-]+(?:\.[a-z]+)?$').hasMatch(s),
-                )) {
-          response.statusCode = 404;
-          return;
-        }
-        final file = path.skip(1).join('/');
-        if (file.startsWith('image/')) {
-          final image = images[file.substring(6)];
-          if (image == null) {
-            response.statusCode = 404;
-            return;
-          }
-          response.headers.set('Cache-Control', 'no-store');
-          response.headers.contentType = ContentType.parse(image.mime);
-          response.add(image.data);
-          return;
-        }
-        final bytes = await rootBundle.load('assets/effects/$file');
-        response.headers.set('Cache-Control', 'no-store');
-        response.headers.set(
-          'Content-Security-Policy',
-          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; style-src 'unsafe-inline'; worker-src 'self'; frame-ancestors 'none'",
-        );
-        response.headers.contentType = switch (file.split('.').last) {
-          'html' => ContentType.html,
-          'js' || 'mjs' => ContentType('text', 'javascript'),
-          'wasm' => ContentType('application', 'wasm'),
-          _ => ContentType.binary,
-        };
-        response.add(
-          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-        );
-      } catch (_) {
-        response.statusCode = 404;
-      } finally {
-        try {
-          await response.close();
-        } catch (_) {
-          /* renderer closed */
-        }
-      }
-    });
-    return entry;
-  }
-
-  void close() {
-    images.clear();
-    _server?.close(force: true);
-  }
-}
-
+/// Owns the single camera track shared by local preview and the sender.
 class CameraService {
   CameraService(this.onMessage);
+
+  static const List<MediaDeviceOption> defaultCameras = [
+    MediaDeviceOption(
+      deviceId: 'front',
+      label: 'Camera trước',
+      isFrontFacing: true,
+    ),
+    MediaDeviceOption(
+      deviceId: 'back',
+      label: 'Camera sau',
+      isFrontFacing: false,
+    ),
+  ];
+
   final void Function(CameraMessage) onMessage;
-  final _assets = CameraAssets();
-  WebViewController? view;
-  bool ready = false, _closed = false, _requested = false;
-  Timer? _timeout;
+
+  MediaStream? stream;
+  RTCVideoRenderer? view;
+  CameraFrames? _frames;
+  int _epoch = 0, _revision = 0;
+  bool _closed = false, _allowed = true;
+  Map<String, dynamic> _recipe = {};
+  List<MediaDeviceOption> devices = defaultCameras;
+  String? selectedDeviceId;
+  bool isFrontCamera = true;
+  bool ready = false;
+
+  MediaDeviceOption? get selectedDevice {
+    if (devices.isEmpty) return null;
+    for (final d in devices) {
+      if (d.deviceId == selectedDeviceId) return d;
+    }
+    return devices.firstWhere(
+      (d) => d.isFrontFacing == isFrontCamera,
+      orElse: () => devices.first,
+    );
+  }
+
   Future<void> open() async {
-    final entry = await _assets.open();
-    if (_closed) {
-      _assets.close();
-      return;
-    }
-    final PlatformWebViewControllerCreationParams params = Platform.isIOS
-        ? WebKitWebViewControllerCreationParams(
-            allowsInlineMediaPlayback: true,
-            mediaTypesRequiringUserAction: const {},
-          )
-        : const PlatformWebViewControllerCreationParams();
-    final controller = WebViewController.fromPlatformCreationParams(
-      params,
-      onPermissionRequest: (r) async {
-        if (!_closed &&
-            _requested &&
-            r.types.length == 1 &&
-            r.types.contains(WebViewPermissionResourceType.camera)) {
-          await r.grant();
-        } else {
-          await r.deny();
-        }
-      },
-    );
-    if (controller.platform case final AndroidWebViewController android) {
-      await android.setMediaPlaybackRequiresUserGesture(false);
-    }
-    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-    await controller.setNavigationDelegate(
-      NavigationDelegate(
-        onNavigationRequest: (r) => r.url == entry.toString()
-            ? NavigationDecision.navigate
-            : NavigationDecision.prevent,
-      ),
-    );
-    await controller.addJavaScriptChannel(
-      'Mobile',
-      onMessageReceived: (m) {
-        if (_closed) return;
-        final body = jsonDecode(m.message) as CameraMessage;
-        if (body['event'] == 'ready') {
-          ready = true;
-          _timeout?.cancel();
-        }
-        onMessage(body);
-      },
-    );
     if (_closed) return;
-    view = controller;
-    _timeout = Timer(
-      const Duration(seconds: 15),
-      () => onMessage({'event': 'error', 'code': 'ENGINE'}),
+    ready = true;
+    onMessage({'event': 'ready'});
+    await refreshDevices();
+  }
+
+  Future<void> refreshDevices() async {
+    if (Platform.isAndroid) {
+      try {
+        final inputs = (await navigator.mediaDevices.enumerateDevices())
+            .where((d) => d.kind == 'videoinput')
+            .toList();
+        if (_closed) return;
+        final next = <MediaDeviceOption>[];
+        for (final d in inputs) {
+          final front = d.label.toLowerCase().contains('front');
+          final n =
+              next.where((item) => item.isFrontFacing == front).length + 1;
+          final label = front ? 'Camera trước' : 'Camera sau';
+          next.add(
+            MediaDeviceOption(
+              deviceId: d.deviceId,
+              label: n == 1 ? label : '$label $n',
+              isFrontFacing: front,
+            ),
+          );
+        }
+        if (next.isNotEmpty) devices = List.unmodifiable(next);
+      } catch (_) {
+        /* Camera labels can be unavailable before permission. */
+      }
+    }
+    if (!_closed) onMessage({'event': 'devices'});
+  }
+
+  void allowStickers(bool allowed) {
+    if (allowed == _allowed) return;
+    _allowed = allowed;
+    unawaited(
+      _apply().catchError((Object _) {
+        if (!_closed) onMessage({'event': 'error', 'code': 'RECIPE'});
+      }),
     );
-    await controller.loadRequest(entry);
   }
 
-  void resetImages() => _assets.images.clear();
-  String imageUrl(String hash, EffectImage image) {
-    _assets.images[hash] = image;
-    return 'image/$hash';
+  Future<void> _apply() async {
+    await _frames?.configure({..._recipe, 'allowed': _allowed});
   }
 
-  Future<void> start(bool front) async {
-    _requested = true;
-    if (!await PermissionService.camera()) {
-      if (!_closed && _requested) {
-        onMessage({'event': 'error', 'code': 'DENIED'});
-      }
-      return;
-    }
-    if (!_closed && _requested) await send('start', front);
-  }
-
-  Future<void> send(String op, [Object? data]) async {
-    if (op == 'stop' || op == 'reset') _requested = false;
-    if (!ready || _closed) return;
+  Future<void> configure(Map<String, dynamic> recipe) async {
+    final revision = ++_revision;
     try {
-      final message = jsonEncode({'op': op, 'data': data});
-      await view!.runJavaScript('window.command($message);');
-    } on PlatformException {
-      if (!_closed && op != 'stop' && op != 'reset') {
-        onMessage({'event': 'error', 'code': 'ENGINE'});
+      final prepared = await prepareArtwork(recipe);
+      if (_closed || revision != _revision) return;
+      _recipe = prepared;
+      await _apply();
+      if (_closed || revision != _revision) return;
+      onMessage({'event': 'configured'});
+    } catch (_) {
+      if (!_closed && revision == _revision) {
+        onMessage({'event': 'error', 'code': 'RECIPE'});
       }
     }
+  }
+
+  Future<void> start(bool front, {String? deviceId}) async {
+    if (_closed) return;
+    final epoch = ++_epoch;
+    isFrontCamera = front;
+    await refreshDevices();
+    if (epoch != _epoch) return;
+    final selected =
+        devices.where((d) => d.deviceId == deviceId).firstOrNull ??
+        devices.where((d) => d.isFrontFacing == front).firstOrNull ??
+        devices.first;
+    selectedDeviceId = selected.deviceId;
+    isFrontCamera = selected.isFrontFacing;
+    if (!Platform.isAndroid) throw UnsupportedError('Android only');
+    // On Android the plugin waits synchronously for getUserMedia's first
+    // frame. For a two-lens device, use its asynchronous switch for the rear.
+    final first = devices.where((d) => d.isFrontFacing).firstOrNull;
+    final switchRear = first != null && !isFrontCamera && devices.length == 2;
+    final initial = switchRear ? first : selected;
+    final input = await navigator.mediaDevices.getUserMedia({
+      'audio': false,
+      'video': {
+        if (!['front', 'back'].contains(initial.deviceId))
+          'deviceId': initial.deviceId,
+        'facingMode': initial.isFrontFacing ? 'user' : 'environment',
+        'width': 640,
+        'height': 480,
+        'frameRate': 20,
+      },
+    });
+    RTCVideoRenderer? renderer;
+    CameraFrames? processor;
+    try {
+      if (epoch != _epoch) return;
+      final track = input.getVideoTracks().first;
+      track.enabled = false;
+      track.onEnded = () {
+        if (epoch == _epoch) onMessage({'event': 'error', 'code': 'CAMERA'});
+      };
+      processor = CameraFrames((reason) {
+        if (epoch == _epoch) {
+          onMessage({'event': 'error', 'code': 'VISION', 'details': reason});
+        }
+      });
+      await processor.attach(track.id!);
+      if (epoch != _epoch) return;
+      renderer = RTCVideoRenderer();
+      await renderer.initialize();
+      if (epoch != _epoch) return;
+      _frames = processor;
+      await _apply();
+      if (epoch != _epoch) return;
+      if (switchRear) {
+        final facing = await Helper.switchCamera(track)
+            .timeout(const Duration(seconds: 5));
+        if (facing) throw StateError('Rear camera unavailable');
+        await processor.nextFrame();
+        if (epoch != _epoch) return;
+      }
+      renderer.srcObject = input;
+      track.enabled = true;
+      view = renderer;
+      stream = input;
+      onMessage({'event': 'camera'});
+    } finally {
+      if (!identical(stream, input)) {
+        if (identical(_frames, processor)) _frames = null;
+        await _release(input, renderer, processor);
+      }
+    }
+  }
+
+  bool _switching = false;
+  bool get switching => _switching;
+  Future<bool> switchLens() async {
+    final track = stream?.getVideoTracks().firstOrNull;
+    if (track == null || _switching) return false;
+    final epoch = _epoch;
+    _switching = true;
+    try {
+      final facing = await Helper.switchCamera(track)
+          .timeout(const Duration(seconds: 5));
+      if (epoch != _epoch) return false;
+      await _frames!.nextFrame();
+      if (epoch != _epoch || facing == isFrontCamera) return false;
+      isFrontCamera = facing;
+      selectedDeviceId = devices
+          .where((d) => d.isFrontFacing == facing)
+          .firstOrNull
+          ?.deviceId;
+      onMessage({'event': 'camera'});
+      return true;
+    } catch (_) {
+      if (epoch == _epoch) {
+        try {
+          final facing = await Helper.switchCamera(track)
+              .timeout(const Duration(seconds: 5));
+          if (epoch != _epoch) return false;
+          if (facing != isFrontCamera) throw StateError('Camera unavailable');
+          await _frames!.nextFrame();
+        } catch (_) {
+          if (epoch == _epoch) onMessage({'event': 'error', 'code': 'CAMERA'});
+        }
+      }
+      return false;
+    } finally {
+      _switching = false;
+    }
+  }
+
+  Future<void> _release(
+    MediaStream? input,
+    RTCVideoRenderer? renderer,
+    CameraFrames? processor,
+  ) async {
+    renderer?.srcObject = null;
+    for (final track in input?.getTracks() ?? <MediaStreamTrack>[]) {
+      track.onEnded = null;
+      track.enabled = false;
+      try {
+        await track.stop();
+      } catch (_) {}
+    }
+    processor?.close();
+    try {
+      await renderer?.dispose();
+    } catch (_) {}
+    try {
+      await input?.dispose();
+    } catch (_) {}
+  }
+
+  Future<void> stop() {
+    _epoch++;
+    final input = stream, renderer = view, processor = _frames;
+    stream = null;
+    view = null;
+    _frames = null;
+    return _release(input, renderer, processor);
   }
 
   void dispose() {
-    _timeout?.cancel();
-    unawaited(send('reset'));
     _closed = true;
-    _assets.close();
+    ready = false;
+    _recipe = {};
+    unawaited(stop());
   }
 }

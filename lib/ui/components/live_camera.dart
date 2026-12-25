@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../../controller/media_controller.dart';
 import '../theme/app_colors.dart';
@@ -24,7 +24,12 @@ class LiveCamera extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     if (media.camera.view case final view?)
-                      WebViewWidget(controller: view),
+                      RTCVideoView(
+                        view,
+                        mirror: media.camera.isFrontCamera,
+                        objectFit:
+                            RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                      ),
                     if (!media.enabled && !media.joined)
                       Center(
                         child: Icon(

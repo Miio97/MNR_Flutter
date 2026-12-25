@@ -1,6 +1,6 @@
 # Trợ lý cuộc họp trên Flutter Mobile
 
-Tài liệu bàn giao cho Android và iOS. Phần này chưa được cài vào app Mobile. Nhóm có thể viết và kiểm thử bộ quy tắc, trạng thái và giao diện bằng sự kiện Dart ngay trong repo này. Khi họp thật cần luồng WSS và WebRTC của ứng dụng. Không cần đọc source Java, thêm bảng MySQL hoặc tạo endpoint AI.
+Thiết kế cho Android trước. iOS thực hiện sau khi Android ổn định. Phần này chưa được cài vào app Mobile. Nhóm có thể viết và kiểm thử bộ quy tắc, trạng thái và giao diện bằng sự kiện Dart ngay trong repo này. Khi họp thật cần luồng WSS và WebRTC của ứng dụng. Không cần đọc source Java, thêm bảng MySQL hoặc tạo endpoint AI.
 
 ## 1. Điểm nối trong dự án
 
@@ -79,8 +79,8 @@ Lưu các lựa chọn theo tài khoản, ví dụ `assistant-42-privacy`. Chỉ
 
 ## 5. Media thực tế
 
-- Trên Android và iOS xác minh thư viện WebRTC của nhóm có trả PCM remote đã giải mã và khung hình camera trước hiệu ứng. Nếu chưa có, cần adapter native theo track và chuyển kết quả qua platform channel. Tránh gửi từng ảnh đầy đủ qua Dart. Không mở mic thứ hai, không thu âm hệ thống để thay cho track. Phân biệt mic mình, mic từng người và SCREEN_AUDIO. Loại SCREEN_AUDIO khỏi nhận diện.
-- Với camera, thử MediaPipe Face Landmarker và Gesture Recognizer native. Mỗi 150–200 ms lấy tối đa một khung, chiều rộng khoảng 480 px. Khi xử lý chưa xong thì bỏ mẫu cũ, không xếp hàng. Chuẩn hóa xoay dọc, camera trước, camera sau và ảnh gương. Nếu chỉ bật một tính năng, chỉ chạy model cần thiết.
+- [Đường media Android](MEDIA_ARCHITECTURE.md) có khung I420 trước hiệu ứng và một kết nối nhận theo từng nguồn. Chưa có đầu ra PCM cho trợ lý. Trước khi triển khai, xác minh khả năng nhận PCM từng track bằng API Dart. Tách nguồn micro cá nhân và `SCREEN_AUDIO`, không mở micro thứ hai.
+- Có thể tái sử dụng kết quả Face Landmarker và Gesture Recognizer trong [bộ xử lý hiện tại](../lib/services/effects/vision.dart) khi người dùng bật trợ lý. Không tự bật camera và không gửi hình ảnh để nhận diện từ xa. Kiểm tra riêng chiều xoay, ảnh gương và tải CPU.
 - Với giọng nói, gói tham chiếu `vosk-model-small-vn-0.4` có ZIP 33.656.337 byte, giải nén 53.290.365 byte. SHA-256 `EFE5C8494212110471A79BEFC48C79DA679E5B1FC52A4FFB500222FF86D622E5`. Xác minh phiên bản SDK native, kiến trúc CPU và giấy phép trước khi đóng gói. Không dùng DLL Windows hoặc JS Web trên mobile. Hiện repo chưa cài SDK này. Cho tải tùy chọn, báo dung lượng, kiểm tra hash trước khi giải nén, thay gói sau khi xác minh thành công và cho xóa gói. Đo cả RAM khi nạp, không suy ra RAM từ ZIP.
 - Trộn kênh về mono, resample đúng 16 kHz nếu đầu vào cần chuyển. Không trộn lẫn người nói. Tách decoder mic mình và tối đa hai người có tiếng mỗi phòng, ưu tiên phòng người dùng chọn khi thiếu tài nguyên. Không chặn audio callback, giới hạn hàng đợi dưới 1 giây. Dùng kết quả tạm và hoàn chỉnh, bỏ kết quả lặp. Bỏ transcript sau khi xét quy tắc.
 - Khi app bị đưa xuống nền, dừng camera cục bộ và hủy xử lý khi mất quyền. Không cam kết hệ điều hành duy trì nhận diện khi app bị treo. Nếu chỉ chuyển tab nội bộ, giữ nhận âm thanh theo lựa chọn, tắt đầu phát ra loa của phòng nền. Chỉ nhận giọng nói khi được bật. Cấp quyền camera, mic và thông báo đúng lúc người dùng sử dụng từng tính năng. Cài đặt từ chối phải có đường quay lại mà vẫn họp được.

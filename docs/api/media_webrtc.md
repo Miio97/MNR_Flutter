@@ -2,7 +2,7 @@
 
 [Chỉ mục](README.md) · [Kết nối WSS](signaling.md) · [Model thống kê](../../lib/model/network_stats.dart)
 
-Lớp [media_api.dart](../../lib/api/media_api.dart) trao đổi cấu hình và tín hiệu. [webrtc_service.dart](../../lib/services/webrtc_service.dart) quản lý PeerConnection và track. Controller quản lý ý định bật/tắt, quyền thiết bị và vòng đời UI. [Phòng video](../EXPLORE.md) đã tích hợp phần camera. `webrtc_service.dart` điều phối bản tin với `assets/effects/session.js`, nơi tạo PeerConnection và video track. Các luồng âm thanh và chia sẻ màn hình cần tích hợp riêng.
+[MediaApi](../../lib/api/media_api.dart) ghép yêu cầu và phản hồi WSS. [WebRtcService](../../lib/services/webrtc_service.dart) quản lý đăng ký nguồn. [MediaPublisher](../../lib/services/media_publisher.dart) tạo PeerConnection phát riêng cho từng loại. Android phát `VIDEO`, `AUDIO`, `SCREEN` và nhận thêm `SCREEN_AUDIO`. Phiên bản hiện tại chưa thu âm thanh hệ thống. Xem [kiến trúc Android](../MEDIA_ARCHITECTURE.md).
 
 ## Khởi tạo
 
@@ -31,12 +31,12 @@ Khi đổi trang, ghim hoặc có chia sẻ, tính lại tập video cần nhậ
 
 Phòng cá nhân dùng đàm phán trực tiếp. Gửi `K_PUBLISH {direct:true,sdp}`, nhận `direct:true, transport`. Đây là ID publication, chưa có answer. Người nhận thấy publication trong nguồn, gửi `K_SUBSCRIBE` và nhận SDP **offer** trong phản hồi trực tiếp. Tạo answer sau khi nhận đủ ICE, gửi `DIRECT_ANSWER {publication,sdp}`. Bên phát nhận push cùng tên và áp answer cho đúng publication. Các lệnh DIRECT trả `DIRECT_REPLY`.
 
-Xử lý `DIRECT_RESET` khi cấu hình peer cũ không còn dùng được. `DIRECT_TURN` và `DIRECT_FAILED` chuyển tín hiệu sang bên kia. Client thực hiện đàm phán lại theo khả năng ICE. Không coi việc gửi DIRECT_TURN là đã nối được relay.
+Xử lý `DIRECT_RESET` khi cấu hình peer cũ không còn dùng được. `DIRECT_TURN` và `DIRECT_FAILED` chuyển tín hiệu sang bên kia. WebRTC chọn cặp ICE từ các ứng viên đã thu thập. Android báo `DIRECT_TURN` khi quan sát ứng viên relay được chọn. Sau `DIRECT_RESET`, ứng dụng đăng ký lại nguồn và cần người dùng chủ động bật thiết bị. Không coi việc gửi DIRECT_TURN là đã nối được relay.
 
 ## Đo và nghiệm thu
 
 Lấy thống kê từ thiết bị theo từng luồng. Quy đổi RTT và jitter sang ms nếu SDK trả giây. Bitrate bps tính bằng `8 × Δbyte / Δgiây` khi hai mẫu cùng luồng, chưa reset và thời gian tăng. Cất riêng `availableBitrateBps`. Không thay số thiếu bằng 0. Lệnh `NETWORK_STATS` cũ chỉ nhận ACK có `dropped, retired`. Không xây bộ gửi thống kê định kỳ trên đường này.
 
-Thử hai tài khoản ở MEETING rồi PERSONAL, lần lượt phát camera, thoại, màn hình, đổi nguồn và mất mạng ngắn. Kiểm tra track từ xa và việc thu hồi thiết bị sau khi rời. Tài liệu mô tả giao ước server, chưa xác nhận khả năng encode, capture màn hình, chạy nền hay simulcast của SDK trên điện thoại.
+Thử hai tài khoản ở MEETING rồi PERSONAL, lần lượt phát camera, thoại, màn hình, đổi nguồn và mất mạng ngắn. Kiểm tra track từ xa và việc thu hồi thiết bị sau khi rời. Android phát một lớp video. Quy trình [nghiệm thu](../MEDIA_TESTING.md) phân biệt kiểm thử cục bộ với cuộc gọi qua mạng thật.
 
 Nguồn gồm `server/media/{IceServers,VideoCoordinator}.java`, `server/meeting/RoomService.java`, `server/signalingapi/MeetingHandler.java` và `web_client/lib/platform/platform_web.dart`.

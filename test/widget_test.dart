@@ -96,7 +96,9 @@ final class _FakeRoomSignal implements SignalGateway {
     return const {'ok': true};
   }
 
-  Future<void> dispose() => _states.close();
+  void dispose() {
+    unawaited(_states.close());
+  }
 }
 
 Json signedIn() => {
@@ -643,9 +645,9 @@ void main() {
         session: session,
         signal: fakeSignal,
       );
-      addTearDown(() async {
+      addTearDown(() {
         roomSession.dispose();
-        await fakeSignal.dispose();
+        fakeSignal.dispose();
         settings.dispose();
         account.dispose();
         notification.dispose();

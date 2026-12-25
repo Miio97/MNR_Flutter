@@ -4,12 +4,12 @@
 
 ## Đã sẵn sàng để nhóm tính năng dùng
 
-Ứng dụng dùng hai đường kết nối tới cùng backend Java. HTTPS phục vụ lệnh có phản hồi như đăng nhập và danh sách phòng. WSS phục vụ lệnh trong cuộc họp và sự kiện đẩy. Các lớp này chưa thực hiện nghiệp vụ phòng, truyền tệp hoàn chỉnh, giao diện đăng nhập hoặc WebRTC.
+HTTPS phục vụ đăng nhập và dữ liệu sảnh. WSS chuyển yêu cầu phòng, danh mục hiệu ứng, SDP và sự kiện. Các track được truyền qua [WebRTC](media_webrtc.md). Trên Android, ứng dụng dùng `permission_handler` cho camera, micro và xin phép MediaProjection cho từng phiên chia sẻ [theo kiến trúc media](../MEDIA_ARCHITECTURE.md).
 
 | Thành phần | Việc đã làm | Điểm tích hợp |
 |---|---|---|
 | Java | Đối chiếu `server/web/WebGateway.java`, `server/api/`, `server/signalingapi/SignalingServer.java` và `server/auth/AuthService.java` | Dùng lại gateway đang có, giao thức v1. Không cần endpoint hay schema mới cho lớp kết nối |
-| Android và iOS | INTERNET, tắt Android backup của ứng dụng, khai báo truy cập mạng nội bộ và Keychain trên iOS | [Manifest](../../android/app/src/main/AndroidManifest.xml), [Info.plist](../../ios/Runner/Info.plist), [Entitlements](../../ios/Runner/Runner.entitlements) |
+| Nền tảng | Android dùng INTERNET, camera, micro và dịch vụ MediaProjection. Vỏ iOS để dành cho giai đoạn sau. | [Manifest](../../android/app/src/main/AndroidManifest.xml) |
 | Cấu hình | [AppConfig](../../lib/config.dart) | URL gốc, Origin, TLS và `newId()` cho từng thao tác |
 | HTTPS | [ApiClient](../../lib/api/api_client.dart) | `session.api` dùng JSON, byte hoặc stream |
 | WSS | [SignalingClient](../../lib/api/signaling_client.dart) | `session.signal` dùng request, events và states |
@@ -20,7 +20,7 @@
 
 ## Chạy local trên Android
 
-Trên máy chủ đã kiểm tra, Java lắng nghe HTTPS ở `127.0.0.1:9443` và WSS ở `127.0.0.1:9444/signaling`. Client chỉ kết nối Java. MySQL, keystore và mật khẩu máy chủ ở phía backend. Không khởi động backend thứ hai khi một bản đang giữ các cổng này.
+Cấu hình Dart hiện mặc định dùng `https://192.168.1.37:9443`. Dùng địa chỉ máy chủ thực tế trên LAN và kiểm tra URL WSS mà Java trả về. Ví dụ dưới dành cho trường hợp **Java lắng nghe trên loopback** và chứng chỉ hợp lệ với `127.0.0.1`. Không chạy thêm backend nếu máy đã mở dịch vụ.
 
 Mở PowerShell ở thư mục chứa `pubspec.yaml`. Nếu chỉ clone repo Flutter, sửa `$cerPath` trỏ tới chứng chỉ **công khai** được quản trị viên cung cấp và đối chiếu với chứng chỉ do gateway sử dụng. Lệnh dưới đây giả định bố cục repo lồng hiện tại. Kiểm tra mã thiết bị trong `flutter devices`.
 
@@ -35,7 +35,7 @@ $cert = [Convert]::ToBase64String($public.RawData)
 & $adb -s $device reverse --list
 & $adb -s $device reverse tcp:9443 tcp:9443
 & $adb -s $device reverse tcp:9444 tcp:9444
-flutter run -d $device "--dart-define=TLS_CERT_BASE64=$cert"
+flutter run -d $device --dart-define=API_BASE_URL=https://127.0.0.1:9443 --dart-define=SIGNALING_URL=wss://127.0.0.1:9444/signaling "--dart-define=TLS_CERT_BASE64=$cert"
 ```
 
 `adb reverse` chuyển đúng hai cổng thử nghiệm qua máy phát triển. Cách này cũng dùng được cho Android kết nối USB có bật gỡ lỗi. Với cấu hình hiện tại, không đổi sang `10.0.2.2` vì tên/IP phải khớp chứng chỉ, Origin và URL signaling. Khi thử xong, chỉ gỡ các ánh xạ vừa tạo.
@@ -51,7 +51,7 @@ Mở ứng dụng lần đầu sẽ thấy màn hình đăng nhập. Nếu chưa
 
 | Biến `--dart-define` | Giá trị |
 |---|---|
-| `API_BASE_URL` | Mặc định `https://127.0.0.1:9443`. Chỉ truyền địa chỉ gốc, bỏ `/api/v1` |
+| `API_BASE_URL` | Mặc định `https://192.168.1.37:9443`. Chỉ truyền địa chỉ gốc, bỏ `/api/v1` |
 | `WEB_ORIGIN` | Mặc định theo API_BASE_URL. Phải có trong danh sách `web.origins` của Java |
 | `SIGNALING_URL` | Thông thường lấy từ `GET /api/v1/config`. Nếu WSS ở host khác, khai báo tường minh địa chỉ tin cậy dạng `wss://host:9444/signaling` |
 | `TLS_CERT_BASE64` | Chứng chỉ X.509 công khai ở dạng DER mã hóa Base64 cho môi trường nội bộ. Bỏ trống khi dùng chứng chỉ được hệ điều hành tin cậy |
@@ -59,7 +59,7 @@ Mở ứng dụng lần đầu sẽ thấy màn hình đăng nhập. Nếu chưa
 1. Mạng LAN hoặc Radmin cần có đường đi thực tế từ điện thoại đến máy chủ. Chỉ việc máy chủ có IP Radmin chưa bảo đảm điện thoại truy cập được. Backend đang bind loopback nên bản local hiện tại chỉ dùng trực tiếp qua máy đó hoặc chuyển tiếp cổng.
 2. Trước khi mở dịch vụ cho máy khác, quản trị viên kiểm tra `web.bind`, `web.port`, `web.ws.port`, `web.origins`, `web.signaling.url`, chứng chỉ có SAN đúng địa chỉ và tường lửa giới hạn trong mạng cần dùng. Biến môi trường tương ứng là `MMR_WEB_BIND`, `MMR_WEB_PORT`, `MMR_WEB_WS_PORT`, `MMR_WEB_ORIGINS`, `MMR_WEB_SIGNALING_URL`. Giữ các Origin mà Web đang dùng. Chỉ dẫn này chưa áp dụng lên cấu hình thực tế.
 3. Với HTTPS và WSS cùng máy, ví dụ khi định tuyến và chứng chỉ đã đúng, có thể chạy `flutter run --dart-define=API_BASE_URL=https://26.10.177.30:9443 "--dart-define=TLS_CERT_BASE64=$cert"`. Đổi IP theo môi trường LAN. Với VPS có tên miền và chứng chỉ công khai hợp lệ, ví dụ `flutter run --dart-define=API_BASE_URL=https://meet.example.org`, proxy cần chuyển cả `/api/v1/` và WebSocket `/signaling` tới Java.
-4. Nếu dùng iOS, build trên macOS với Xcode, xác nhận quyền mạng cục bộ và kiểm tra Keychain khi chạy trên máy thật. WSS và HTTPS thành công vẫn cần kiểm thử ICE, SFU và quyền thiết bị riêng khi xây dựng cuộc gọi.
+4. Thử riêng quyền thiết bị và đường truyền WebRTC theo [ma trận kiểm thử Android](../MEDIA_TESTING.md). HTTPS và WSS thành công chỉ xác nhận kênh điều khiển. Chưa nghiệm thu iOS.
 
 ## Cách nối một chức năng vào ứng dụng
 

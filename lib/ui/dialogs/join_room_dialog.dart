@@ -14,6 +14,8 @@ Future<JoinLookupResult?> showJoinRoomDialog(
   BuildContext context, {
   required RoomController controller,
   String? initialCodeOrLink,
+  bool initialRequirePin = false,
+  String? initialError,
 }) {
   return showGeneralDialog<JoinLookupResult>(
     context: context,
@@ -34,6 +36,8 @@ Future<JoinLookupResult?> showJoinRoomDialog(
               child: JoinRoomDialog(
                 controller: controller,
                 initialCodeOrLink: initialCodeOrLink,
+                initialRequirePin: initialRequirePin,
+                initialError: initialError,
               ),
             ),
           ),
@@ -63,10 +67,14 @@ class JoinRoomDialog extends StatefulWidget {
     super.key,
     required this.controller,
     this.initialCodeOrLink,
+    this.initialRequirePin = false,
+    this.initialError,
   });
 
   final RoomController controller;
   final String? initialCodeOrLink;
+  final bool initialRequirePin;
+  final String? initialError;
 
   @override
   State<JoinRoomDialog> createState() => _JoinRoomDialogState();
@@ -85,6 +93,8 @@ class _JoinRoomDialogState extends State<JoinRoomDialog> {
   void initState() {
     super.initState();
     _codeController = TextEditingController(text: widget.initialCodeOrLink ?? '');
+    _requirePin = widget.initialRequirePin;
+    _submitError = widget.initialError;
     widget.controller.addListener(_onControllerChanged);
   }
 
