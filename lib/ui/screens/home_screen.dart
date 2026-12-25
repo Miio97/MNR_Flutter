@@ -103,7 +103,7 @@ class _HomeScreenState extends State<HomeScreen>
         index: _currentIndex,
         children: [
           const _HomeDashboardTab(),
-          const RecordingScreen(),
+          RecordingScreen(active: _currentIndex == 1),
           ExploreScreen(active: _currentIndex == 2),
           const ScheduleScreen(),
           const SettingsScreen(),
@@ -205,10 +205,7 @@ class _HomeDashboardTab extends StatelessWidget {
       roomSession: scope.roomSession,
     );
     try {
-      final lookup = await showJoinRoomDialog(
-        context,
-        controller: controller,
-      );
+      final lookup = await showJoinRoomDialog(context, controller: controller);
       if (!context.mounted || lookup == null) return;
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
@@ -376,9 +373,8 @@ class _HomeDashboardTab extends StatelessWidget {
                     ScheduleCard(
                       schedule: todayMeetings[i],
                       dayLabel: 'Hôm nay',
-                      icon: RoomTypeMeta.fromCode(
-                        todayMeetings[i].roomType,
-                      ).icon,
+                      icon: RoomTypeMeta.fromCode(todayMeetings[i].roomType)
+                          .icon,
                       onTap: () => _openScheduleDetail(
                         context,
                         schedule,
