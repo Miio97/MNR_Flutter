@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../config.dart';
 import 'api_exception.dart';
 import 'signaling_client.dart';
 
@@ -20,7 +21,37 @@ final class InviteResult {
   }
 }
 
-/// Một mục trong hộp thư thông báo từ `INBOX_PAGE`.
+/// 5 loại thông báo chuẩn của hệ thống Mini Meeting Room.
+enum NotificationKind {
+  invitation('INVITATION', 'Lời mời'),
+  reminder('REMINDER', 'Nhắc lịch'),
+  booking('BOOKING', 'Đặt lịch'),
+  security('SECURITY', 'Bảo mật'),
+  support('SUPPORT', 'Hỗ trợ');
+
+  final String code;
+  final String label;
+
+  const NotificationKind(this.code, this.label);
+
+  static NotificationKind parse(String? raw) {
+    final normalized = (raw ?? '').trim().toUpperCase();
+    return switch (normalized) {
+      'INVITATION' || 'INVITE' || 'ROOM_INVITATION' => invitation,
+      'REMINDER' || 'SCHEDULE_REMINDER' => reminder,
+      'BOOKING' ||
+      'SCHEDULE' ||
+      'SCHEDULE_BOOKED' ||
+      'SCHEDULE_EDITED' ||
+      'SCHEDULE_CANCELLED' => booking,
+      'SECURITY' || 'AUTH' || 'ACCOUNT' => security,
+      'SUPPORT' || 'FEEDBACK' || 'SYSTEM' => support,
+      _ => support,
+    };
+  }
+}
+
+/// Một mục trong hộp thư thông báo từ `INBOX_PAGE` (hoặc thẻ nhắc 10 phút ghép cục bộ).
 final class InboxItem {
   final int id;
   final String kind;
@@ -30,6 +61,12 @@ final class InboxItem {
   final String? joinCode;
   final int? invitationId;
 
+  /// `true` khi thẻ nhắc 10 phút được ghép cục bộ từ `ScheduleController` (chưa có ID server).
+  final bool isLocalReminder;
+
+  /// Mốc bắt đầu UTC (nếu có) phục vụ đếm ngược / kiểm tra đang diễn ra.
+  final DateTime? scheduledStartUtc;
+
   const InboxItem({
     required this.id,
     required this.kind,
@@ -38,7 +75,65 @@ final class InboxItem {
     required this.read,
     this.joinCode,
     this.invitationId,
+    this.isLocalReminder = false,
+    this.scheduledStartUtc,
   });
+
+  NotificationKind get category => NotificationKind.parse(kind);
+
+  DateTime get createdAtUtc =>
+      DateTime.fromMillisecondsSinceEpoch(created, isUtc: true);
+
+  /// Nhận diện thông báo lịch họp đã thay đổi thời gian để gắn nhãn `Đã cập nhật lịch`.
+  bool get isScheduleRescheduled {
+    if (category != NotificationKind.reminder &&
+        category != NotificationKind.booking) {
+      return false;
+    }
+    final lower = detail.toLowerCase();
+    return lower.contains('thay đổi') ||
+        lower.contains('đổi lịch') ||
+        lower.contains('đổi giờ') ||
+        lower.contains('dời sang') ||
+        lower.contains('dời lịch') ||
+        lower.contains('cập nhật lịch') ||
+        lower.contains('chỉnh sửa') ||
+        lower.contains('resched') ||
+        lower.contains('updated') ||
+        lower.contains('edited');
+  }
+
+  String get defaultTitle => switch (category) {
+    NotificationKind.invitation => 'Lời mời tham gia cuộc họp',
+    NotificationKind.reminder =>
+      isScheduleRescheduled
+          ? 'Lịch họp đã thay đổi thời gian'
+          : 'Nhắc lịch cuộc họp sắp bắt đầu',
+    NotificationKind.booking =>
+      isScheduleRescheduled
+          ? 'Lịch họp đã thay đổi thời gian'
+          : 'Cập nhật đặt lịch họp',
+    NotificationKind.security => 'Thông báo bảo mật tài khoản',
+    NotificationKind.support => 'Phản hồi từ hỗ trợ hệ thống',
+  };
+
+  InboxItem copyWith({
+    bool? read,
+    String? detail,
+    DateTime? scheduledStartUtc,
+  }) {
+    return InboxItem(
+      id: id,
+      kind: kind,
+      detail: detail ?? this.detail,
+      created: created,
+      read: read ?? this.read,
+      joinCode: joinCode,
+      invitationId: invitationId,
+      isLocalReminder: isLocalReminder,
+      scheduledStartUtc: scheduledStartUtc ?? this.scheduledStartUtc,
+    );
+  }
 
   factory InboxItem.fromJson(Map<String, dynamic> json) {
     return InboxItem(
@@ -82,25 +177,44 @@ final class InboxPage {
   }
 }
 
-/// Đồng bộ hộp thư và gửi lời mời thành viên qua WSS
-/// (`INBOX_SYNC`, `INBOX_CHANGED`, `INVITE_MEMBERS`).
-final class NotificationApi {
+/// Đồng bộ hộp thư, đánh dấu đã đọc và xóa thông báo qua WSS (`docs/api/notification.md`).
+class NotificationApi {
   NotificationApi({required this._signal});
 
   final SignalGateway _signal;
 
-  /// Đồng bộ trang hộp thư đầu tiên hoặc trang trước ID `before`.
+  /// Đồng bộ trang hộp thư đầu tiên hoặc trang trước ID `before` (tối đa 20 mục/trang).
   Future<InboxPage> syncInbox({int? before}) async {
     final body = await _signal.request('INBOX_SYNC', <String, dynamic>{
       'before': ?before,
     }, expected: 'INBOX_PAGE');
-    try {
-      return InboxPage.fromJson(body);
-    } on FormatException {
-      throw const ApiException('INVALID_RESPONSE');
-    } on TypeError {
-      throw const ApiException('INVALID_RESPONSE');
+    return _parse(() => InboxPage.fromJson(body));
+  }
+
+  /// Đánh dấu đã đọc 1 thông báo (`id`) hoặc toàn bộ (`all: true`) qua `INBOX_READ`.
+  Future<void> markRead({int? id, bool all = false}) async {
+    if (!all && (id == null || id <= 0)) {
+      throw const ApiException('INVALID_REQUEST');
     }
+    await _signal.request(
+      'INBOX_READ',
+      all ? const {'all': true} : {'id': id},
+      id: newId(),
+      expected: 'INBOX_UPDATED',
+    );
+  }
+
+  /// Xóa 1 thông báo (`id`) hoặc toàn bộ (`all: true`) qua `INBOX_DELETE`.
+  Future<void> deleteNotification({int? id, bool all = false}) async {
+    if (!all && (id == null || id <= 0)) {
+      throw const ApiException('INVALID_REQUEST');
+    }
+    await _signal.request(
+      'INBOX_DELETE',
+      all ? const {'all': true} : {'id': id},
+      id: newId(),
+      expected: 'INBOX_UPDATED',
+    );
   }
 
   /// Host trong đúng [roomId] gửi chuỗi email để server phát thông báo trong ứng dụng.
@@ -128,8 +242,18 @@ final class NotificationApi {
     }
   }
 
-  /// Lắng nghe sự kiện `INBOX_CHANGED` từ máy chủ.
+  /// Lắng nghe sự kiện đẩy `INBOX_CHANGED` từ máy chủ.
   StreamSubscription<SignalEvent> onInboxChanged(void Function() onChanged) {
     return _signal.onEvent('INBOX_CHANGED', (_) => onChanged());
+  }
+
+  static T _parse<T>(T Function() parser) {
+    try {
+      return parser();
+    } on FormatException {
+      throw const ApiException('INVALID_RESPONSE');
+    } on TypeError {
+      throw const ApiException('INVALID_RESPONSE');
+    }
   }
 }

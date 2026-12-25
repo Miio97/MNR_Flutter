@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'api/notification_api.dart';
 import 'config.dart';
 import 'controller/account_controller.dart';
 import 'controller/home_controller.dart';
@@ -10,13 +11,18 @@ import 'controller/notification_controller.dart';
 import 'controller/schedule_controller.dart';
 import 'controller/settings_controller.dart';
 import 'services/avatar_cache_service.dart';
+import 'services/background_notification_worker.dart';
+import 'services/local_notification_service.dart';
 import 'services/room_session_service.dart';
 import 'services/session_service.dart';
+import 'ui/overlays/in_app_notification_banner.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/login_screen.dart';
+import 'ui/screens/notification_screen.dart';
 import 'ui/theme/app_theme.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const MainApp());
 }
 
@@ -81,9 +87,12 @@ class HomeScope extends InheritedWidget {
 }
 
 class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+
   late final AppConfig config;
   late final SessionService session;
   late final AvatarCacheService avatarCache;
+  late final LocalNotificationService localNotifications;
   late final HomeController homeController;
   late final EffectController effectController;
   late final ScheduleController scheduleController;
@@ -92,12 +101,19 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   late final SettingsController settingsController;
   late final RoomSessionService roomSessionService;
 
+  late final StreamSubscription<String?> _notificationTapSub;
+  late final StreamSubscription<InboxItem> _incomingAlertSub;
+  OverlayEntry? _bannerEntry;
+  bool _pendingOpenNotifications = false;
+  bool _notificationsRouteOpen = false;
+
   @override
   void initState() {
     super.initState();
     config = AppConfig();
     session = widget.createSession?.call(config) ?? SessionService(config);
     avatarCache = AvatarCacheService(config);
+    localNotifications = LocalNotificationService();
     homeController = HomeController(session: session);
     effectController = EffectController(session);
     scheduleController = ScheduleController(session: session);
@@ -107,6 +123,9 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     );
     notificationController = NotificationController(
       session: session,
+      localNotifications: localNotifications,
+      scheduleController: scheduleController,
+      config: config,
       onAvatarVersionChanged: (version) {
         if (version != null && version != accountController.avatarVersion) {
           unawaited(accountController.refreshAvatar());
@@ -115,8 +134,80 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     );
     settingsController = SettingsController(session: session);
     roomSessionService = RoomSessionService(session: session);
+    session.addListener(_handleSessionUpdate);
+    _notificationTapSub = localNotifications.taps.listen((_) {
+      _requestOpenNotifications();
+    });
+    _incomingAlertSub = notificationController.incomingAlerts.listen(
+      _showInAppPushBanner,
+    );
+
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_initNotifications());
     unawaited(session.restore());
+  }
+
+  Future<void> _initNotifications() async {
+    await localNotifications.initialize();
+    await BackgroundNotificationWorker.initialize();
+    if (!mounted) return;
+    if (localNotifications.consumePendingLaunchOpen()) {
+      _requestOpenNotifications();
+    }
+  }
+
+  void _handleSessionUpdate() {
+    if (session.signedIn && _pendingOpenNotifications) {
+      _pendingOpenNotifications = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openNotificationScreen();
+      });
+    }
+  }
+
+  void _requestOpenNotifications() {
+    if (!session.signedIn) {
+      _pendingOpenNotifications = true;
+      return;
+    }
+    _openNotificationScreen();
+  }
+
+  void _openNotificationScreen() {
+    _dismissBanner();
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null || _notificationsRouteOpen) return;
+    _notificationsRouteOpen = true;
+    unawaited(
+      navigator
+          .push<void>(
+            MaterialPageRoute<void>(builder: (_) => const NotificationScreen()),
+          )
+          .whenComplete(() {
+            _notificationsRouteOpen = false;
+          }),
+    );
+  }
+
+  void _showInAppPushBanner(InboxItem item) {
+    if (!mounted || !session.signedIn || _notificationsRouteOpen) return;
+    final overlay = _navigatorKey.currentState?.overlay;
+    if (overlay == null) return;
+    _dismissBanner();
+    final entry = OverlayEntry(
+      builder: (_) => InAppNotificationBanner(
+        item: item,
+        onTap: _openNotificationScreen,
+        onDismiss: _dismissBanner,
+      ),
+    );
+    _bannerEntry = entry;
+    overlay.insert(entry);
+  }
+
+  void _dismissBanner() {
+    _bannerEntry?.remove();
+    _bannerEntry = null;
   }
 
   @override
@@ -129,14 +220,19 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _dismissBanner();
     WidgetsBinding.instance.removeObserver(this);
     roomSessionService.dispose();
+    session.removeListener(_handleSessionUpdate);
+    unawaited(_notificationTapSub.cancel());
+    unawaited(_incomingAlertSub.cancel());
     settingsController.dispose();
     notificationController.dispose();
     accountController.dispose();
     scheduleController.dispose();
     effectController.dispose();
     homeController.dispose();
+    localNotifications.dispose();
     session.dispose();
     super.dispose();
   }
@@ -157,6 +253,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
           listenable: settingsController,
           builder: (context, _) {
             return MaterialApp(
+              navigatorKey: _navigatorKey,
               title: AppConfig.name,
               debugShowCheckedModeBanner: false,
               theme: AppTheme.light,

@@ -17,6 +17,7 @@ import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
 import 'explore_screen.dart';
 import 'meeting_entry.dart';
+import 'notification_screen.dart';
 import 'recording_screen.dart';
 import 'schedule_screen.dart';
 import 'settings_screen.dart';
@@ -124,12 +125,6 @@ class _HomeDashboardTab extends StatelessWidget {
     if (vnHour >= 5 && vnHour < 12) return 'Chào buổi sáng';
     if (vnHour >= 12 && vnHour < 18) return 'Chào buổi chiều';
     return 'Chào buổi tối';
-  }
-
-  void _showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _openBookSchedule(
@@ -241,12 +236,12 @@ class _HomeDashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(width: AppDimensions.space8),
                     _NotificationBellButton(
-                      hasUnread: notification.hasUnread,
-                      onTap: () => _showMessage(
-                        context,
-                        notification.hasUnread
-                            ? 'Bạn có ${notification.unreadCount} thông báo chưa đọc'
-                            : 'Chưa có thông báo mới',
+                      unreadCount: notification.unreadCount,
+                      badgeLabel: notification.badgeLabel,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const NotificationScreen(),
+                        ),
                       ),
                     ),
                   ],
@@ -312,9 +307,8 @@ class _HomeDashboardTab extends StatelessWidget {
                     ScheduleCard(
                       schedule: todayMeetings[i],
                       dayLabel: 'Hôm nay',
-                      icon: RoomTypeMeta.fromCode(
-                        todayMeetings[i].roomType,
-                      ).icon,
+                      icon: RoomTypeMeta.fromCode(todayMeetings[i].roomType)
+                          .icon,
                       onTap: () => _openScheduleDetail(
                         context,
                         schedule,
@@ -460,49 +454,78 @@ class _SectionEmptyCard extends StatelessWidget {
 }
 
 class _NotificationBellButton extends StatelessWidget {
-  final bool hasUnread;
+  final int unreadCount;
+  final String badgeLabel;
   final VoidCallback onTap;
 
-  const _NotificationBellButton({required this.hasUnread, required this.onTap});
+  const _NotificationBellButton({
+    required this.unreadCount,
+    required this.badgeLabel,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppColors.of(context);
-    return Material(
-      color: tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: tokens.border),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(
-                Icons.notifications_none_rounded,
-                color: tokens.textPrimary,
-                size: 23,
-              ),
-              if (hasUnread)
-                Positioned(
-                  top: 9,
-                  right: 10,
-                  child: Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: AppColors.notificationDot,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: tokens.surface, width: 1.5),
+    return Tooltip(
+      message: 'Thông báo',
+      child: Material(
+        color: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: tokens.border),
+        ),
+        child: InkWell(
+          key: const Key('home-notification-bell'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  Icons.notifications_none_rounded,
+                  color: tokens.textPrimary,
+                  size: 23,
+                ),
+                if (unreadCount > 0)
+                  Positioned(
+                    top: -4,
+                    right: -4,
+                    child: Container(
+                      key: const Key('home-notification-badge'),
+                      constraints: const BoxConstraints(
+                        minWidth: 19,
+                        minHeight: 19,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.notificationDot,
+                        borderRadius: BorderRadius.circular(
+                          AppDimensions.radiusFull,
+                        ),
+                        border: Border.all(color: tokens.surface, width: 1.5),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        badgeLabel,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.0,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
