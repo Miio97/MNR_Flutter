@@ -26,10 +26,24 @@ extension _Tools on _SheetState {
                     p == Panel.settings ? 'Cài đặt' : p.title,
                     id,
                     color,
-                    () => go(p),
+                    () {
+                      if (s.liveMedia != null &&
+                          (p == Panel.effects ||
+                              p == Panel.background ||
+                              p == Panel.stickers)) {
+                        final live = s.liveMedia!;
+                        final nav = Navigator.of(context);
+                        final hostCtx = nav.context;
+                        nav.pop();
+                        showCameraEffects(hostCtx, live);
+                        return;
+                      }
+                      go(p);
+                    },
                   ),
             ]),
-            if (s.isHost) waitingRow(),
+            if (s.isHost && (!s.isLiveRoom || s.waiting.isNotEmpty))
+              waitingRow(),
           ],
           inviteButton(secondary: true),
         );
@@ -47,28 +61,33 @@ extension _Tools on _SheetState {
               end: !appOnly ? badge('Đã chọn') : const SizedBox.shrink(),
             ),
             row(
-              'Chỉ một ứng dụng',
-              'Giữ các ứng dụng khác ở chế độ riêng tư',
+              s.isLiveRoom ? 'Chọn trong Android' : 'Chỉ một ứng dụng',
+              s.isLiveRoom
+                  ? 'Chọn một ứng dụng nếu Android hỗ trợ. Kiểm tra phạm vi trước khi đồng ý.'
+                  : 'Giữ các ứng dụng khác ở chế độ riêng tư',
               icon: 'd9d47b92',
               tap: () => change(() => appOnly = true),
               end: appOnly ? badge('Đã chọn') : const SizedBox.shrink(),
             ),
-            toggle(
-              'Chia sẻ âm thanh',
-              'Phát âm thanh thiết bị trong cuộc họp',
-              'd804ab58',
-              audio,
-              (v) => change(() => audio = v),
-            ),
+            if (!s.isLiveRoom)
+              toggle(
+                'Chia sẻ âm thanh',
+                'Phát âm thanh thiết bị trong cuộc họp',
+                'd804ab58',
+                audio,
+                (v) => change(() => audio = v),
+              ),
             hint(
               'Bảo vệ quyền riêng tư',
-              'Chỉ trình chiếu slide mẫu, không thu màn hình hoặc âm thanh.',
+              s.isLiveRoom
+                  ? 'Chỉ chia sẻ hình ảnh. Micro được bật và tắt riêng. Không chia sẻ âm thanh hệ thống.'
+                  : 'Chỉ trình chiếu slide mẫu, không thu màn hình hoặc âm thanh.',
               '5121705',
             ),
           ],
           primaryButton(s.sharing ? 'Dừng chia sẻ' : 'Bắt đầu chia sẻ', () {
             s.shareAppOnly = appOnly;
-            s.shareAudio = audio;
+            s.shareAudio = !s.isLiveRoom && audio;
             s.media(share: !s.sharing);
             close();
           }, icon: '8ff379e6'),

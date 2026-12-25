@@ -1,88 +1,193 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 
-import '../api/api_exception.dart';
-import '../api/connection_state.dart';
-import '../api/meeting_api.dart';
 import '../api/media_api.dart';
 import '../api/signaling_client.dart';
 import '../model/participant.dart';
-import '../model/room.dart';
+import '../services/audio_service.dart';
 import '../services/camera_service.dart';
+import '../services/permission_service.dart';
+import '../services/room_session_service.dart';
 import '../services/session_service.dart';
+import '../services/screen_share_service.dart';
 import '../services/webrtc_service.dart';
 import 'effect_controller.dart';
 
-/// One owner for a preview or a real video room. No demo state is used here.
+/// Kết quả khi người dùng bấm bật/tắt Camera hoặc Micro trên giao diện.
+enum MediaToggleOutcome {
+  enabled,
+  disabled,
+  permissionDenied,
+  permissionPermanentlyDenied,
+  hardwareFailed,
+}
+
+/// Owns the preview and publishes only after the room is activated.
 final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   MediaController(
     this.effects, {
-    this.room,
+    this.roomSession,
+    PermissionService? permission,
+    AudioService? audio,
     CameraService Function(void Function(CameraMessage))? createCamera,
-    MeetingApi? meeting,
-    MediaApi? media,
-  }) {
-    camera = (createCamera ?? CameraService.new)(_message);
-    if (room != null) {
-      _rtc = WebRtcService(
-        camera,
-        media ?? MediaApi(session.signal, room!.roomId),
-      );
-      _meeting = meeting ?? MeetingApi(session);
-      _events = session.signal.events.listen(_event);
-      _states = session.signal.states.listen(_connection);
-    }
-    _user = session.user?.id;
-    session.addListener(_identity);
-    effects.addListener(_configure);
-    WidgetsBinding.instance.addObserver(this);
-    unawaited(_open());
+    MediaApi Function(SignalGateway signal, String roomId)? createMediaApi,
+    this._remoteVideoGateway,
+    bool activateRoomImmediately = false,
+  }) : _ownsEffects = false,
+       permission = permission ?? PermissionService(),
+       audio = audio ?? AudioService(),
+       _createMediaApi = createMediaApi ?? MediaApi.new,
+       _roomMediaActive = activateRoomImmediately {
+    _init(createCamera);
   }
+
+  MediaController.offline({
+    this.roomSession,
+    PermissionService? permission,
+    AudioService? audio,
+    CameraService Function(void Function(CameraMessage))? createCamera,
+    MediaApi Function(SignalGateway signal, String roomId)? createMediaApi,
+    this._remoteVideoGateway,
+    bool activateRoomImmediately = false,
+  }) : effects = EffectController.offline(),
+       _ownsEffects = true,
+       permission = permission ?? PermissionService(),
+       audio = audio ?? AudioService(),
+       _createMediaApi = createMediaApi ?? MediaApi.new,
+       _roomMediaActive = activateRoomImmediately {
+    _init(createCamera);
+  }
+
   final EffectController effects;
-  final RoomPreview? room;
-  SessionService get session => effects.session!;
+  final bool _ownsEffects;
+  final RoomSessionService? roomSession;
+  final PermissionService permission;
+  final AudioService audio;
+  final screen = ScreenService();
+  bool get sharing => screen.active;
+  bool usingTurn = false;
+  RTCVideoRenderer? get remoteScreen => _rtc?.screen;
+  Future<void>? _joiningMedia;
+  bool _micPending = false;
+  int _cameraGeneration = 0;
+  bool _requestingCamera = false;
+  Future<void>? _cameraClosing;
+  final MediaApi Function(SignalGateway signal, String roomId) _createMediaApi;
+  final RemoteVideoGateway? _remoteVideoGateway;
+
+  SessionService? get session => effects.session ?? roomSession?.session;
+  SignalGateway? get _signal => roomSession?.signal ?? session?.signal;
+
   late final CameraService camera;
-  late final WebRtcService _rtc;
-  late final MeetingApi _meeting;
-  StreamSubscription<SignalEvent>? _events;
-  StreamSubscription<ServerConnectionState>? _states;
+  WebRtcService? _rtc;
+  String? _activeRoomId;
+  int _rtcJoinEpoch = 0;
+
+  final List<StreamSubscription<SignalEvent>> _signalSubs = [];
   int? _user;
-  String? self, error;
-  Room? snapshot;
-  Timer? _approval, _slider;
-  bool _closed = false,
-      _disposed = false,
-      _front = true,
-      _want = false,
-      _recovering = false;
-  int _generation = 0, _edit = -1;
-  bool enabled = false,
-      starting = false,
-      configured = false,
-      joining = false,
-      waiting = false,
-      published = false;
-  bool get joined => self != null;
-  bool get closed => _closed;
-  bool get preview => room == null;
-  Participant? get me =>
-      snapshot?.participants.where((p) => p.participantId == self).firstOrNull;
+  Timer? _slider;
+  Completer<MediaToggleOutcome>? _pendingCameraStart;
+
+  bool _closed = false;
+  bool _disposed = false;
+  bool _front = true;
+  String? _selectedCameraDeviceId;
+  bool _wantCamera = false;
+  bool _roomMediaActive;
+  bool _inMeetingView = false;
+  bool _wasReconnecting = false;
+  int _edit = -1;
   bool _allowed = true;
+
+  bool enabled = false;
+  bool starting = false;
+  bool configured = false;
+  bool published = false;
+  String? error;
+
+  bool get cameraEnabled => enabled;
+  bool get micEnabled => audio.enabled;
+  bool get speakerphoneOn => audio.speakerphoneOn;
+  List<MediaDeviceOption> get micDevices => audio.devices;
+  List<MediaDeviceOption> get cameraDevices => camera.devices;
+
+  bool get closed => _closed;
+  bool get inMeetingView => _inMeetingView;
+  bool get roomMediaActive => _roomMediaActive;
+  bool get joined => roomSession?.phase == RoomSessionPhase.joined;
+  bool get waiting => roomSession?.isWaitingApproval ?? false;
+  bool get joining => roomSession?.phase == RoomSessionPhase.joining;
+  bool get preview => !joined || !_roomMediaActive;
+  Participant? get me => roomSession?.selfParticipant;
   bool get allowed => _allowed;
+
   bool get canStart =>
+      !_closed &&
       configured &&
       !effects.restoring &&
       !starting &&
-      !_recovering &&
-      !joining &&
-      !waiting;
+      !_requestingCamera &&
+      !enabled &&
+      roomSession?.phase != RoomSessionPhase.reconnecting &&
+      !joining;
+
+  RTCVideoRenderer? rendererFor(String participantId) =>
+      _rtc?.rendererFor(participantId);
+
+  bool hasRemoteVideo(String participantId) =>
+      _rtc?.hasRemoteVideo(participantId) ?? false;
+
+  Set<String> get subscribedParticipants =>
+      _rtc?.subscribedParticipants ?? const {};
+
+  void _init(
+    CameraService Function(void Function(CameraMessage))? createCamera,
+  ) {
+    camera = (createCamera ?? CameraService.new)(_message);
+    audio.addListener(_notify);
+    _user = session?.user?.id;
+    session?.addListener(_identity);
+    effects.addListener(_configure);
+    roomSession?.addListener(_onRoomSessionChanged);
+    _subscribeMediaSignals();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_open());
+    if (_roomMediaActive && joined) {
+      unawaited(_ensureRtcJoined());
+    }
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
 
   void _identity() {
-    if (session.user?.id != _user) _finish();
+    if (session != null && session!.user?.id != _user) {
+      _finish();
+    }
+  }
+
+  void _subscribeMediaSignals() {
+    final sig = _signal;
+    if (sig == null) return;
+    const types = [
+      'MEDIA_SOURCES',
+      'DIRECT_ANSWER',
+      'DIRECT_RESET',
+      'DIRECT_TURN',
+      'DIRECT_FAILED',
+      'PUBLISH_STOPPED',
+    ];
+    for (final type in types) {
+      _signalSubs.add(
+        sig.onEvent(
+          type,
+          (e) => handleRoomEvent(e.type, e.roomId, e.revision, e.body),
+        ),
+      );
+    }
   }
 
   Future<void> _open() async {
@@ -90,7 +195,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       await camera.open();
       _notify();
     } catch (_) {
-      _fail('Thiết bị không mở được WebView camera.');
+      _fail('Thiết bị không mở được camera.');
     }
   }
 
@@ -99,56 +204,71 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     _notify();
   }
 
-  void _configure() {
-    if (_closed ||
-        !camera.ready ||
-        effects.restoring ||
-        _edit == effects.edit) {
+  void _configure({bool force = false}) {
+    if (_closed || !camera.ready || effects.restoring) {
+      return;
+    }
+    if (!force && _edit == effects.edit) {
       return;
     }
     _edit = effects.edit;
-    if (effects.choiceError != null && _want) {
+    if (effects.choiceError != null && _wantCamera) {
       unawaited(stop());
       error = effects.choiceError;
     }
     _slider?.cancel();
     _slider = Timer(const Duration(milliseconds: 80), () {
       if (!_closed) {
-        camera.resetImages();
-        unawaited(
-          camera.send(
-            'recipe',
-            effects.recipe(preview: preview, asset: camera.imageUrl),
-          ),
-        );
+        unawaited(camera.configure(effects.recipe(preview: preview)));
       }
     });
   }
 
   void _permission(bool value) {
     _allowed = value;
-    unawaited(camera.send('allowed', value));
+    camera.allowStickers(value);
+  }
+
+  void _completePendingStart(MediaToggleOutcome outcome) {
+    final pending = _pendingCameraStart;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(outcome);
+    }
+    _pendingCameraStart = null;
   }
 
   void _message(CameraMessage m) {
     if (_closed) return;
     switch (m['event']) {
       case 'ready':
-        _permission(true);
-        _configure();
+        _permission(me?.canUseStickers ?? true);
+        _configure(force: true);
       case 'configured':
         configured = true;
+      case 'devices':
+        if (camera.devices.isNotEmpty &&
+            !camera.devices.any((d) => d.deviceId == camera.selectedDeviceId)) {
+          camera.selectedDeviceId = camera.selectedDevice?.deviceId;
+        }
+        _selectedCameraDeviceId ??= camera.selectedDevice?.deviceId;
+        _front = camera.isFrontCamera;
       case 'camera':
-        if (!_want) return;
+        if (!_wantCamera) return;
         starting = false;
         enabled = true;
-      case 'published':
-        if (_want && joined) published = true;
-      case 'signal':
-        if (joined) unawaited(_rtc.signal(m));
+        _front = camera.isFrontCamera;
+        _selectedCameraDeviceId = camera.selectedDeviceId;
+        _completePendingStart(MediaToggleOutcome.enabled);
       case 'error':
         final code = m['code'];
-        if (code != 'VISION' && code != 'RECEIVE') unawaited(stop());
+        if (code == 'DENIED') {
+          _completePendingStart(MediaToggleOutcome.permissionDenied);
+        } else if (code != 'VISION' && code != 'RECEIVE') {
+          _completePendingStart(MediaToggleOutcome.hardwareFailed);
+        }
+        if (code != 'VISION' && code != 'RECEIVE') {
+          unawaited(stop());
+        }
         error = switch (code) {
           'VISION' =>
             'Không tải được bộ nhận diện. Hãy thử tắt hình nền hoặc nhãn dán.',
@@ -158,249 +278,565 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
           'RECEIVE' => 'Không nhận được video của thành viên.',
           'RECIPE' => 'Không áp dụng được hiệu ứng. Hãy đặt lại lựa chọn.',
           'ENGINE' => 'Không tải được trình xử lý camera.',
-          _ => 'Không mở được camera. Kiểm tra quyền và WebView.',
+          _ => 'Không mở được camera. Kiểm tra quyền camera.',
         };
     }
     _notify();
   }
 
+  /// Nạp danh sách thiết bị camera và micro (qua `flutter_webrtc`).
+  Future<void> loadInitialDevices() async {
+    await Future.wait([camera.refreshDevices(), audio.refreshDevices()]);
+    _notify();
+  }
+
+  /// Bật/tắt micro qua `flutter_webrtc` và đồng bộ `SET_MEDIA_STATE` nếu đang trong phòng.
+  Future<MediaToggleOutcome> toggleMic() async {
+    if (_closed || _micPending) return MediaToggleOutcome.hardwareFailed;
+    if (audio.enabled) {
+      await _disableMic();
+      return MediaToggleOutcome.disabled;
+    }
+    _micPending = true;
+    final sessionEpoch = _deviceEpoch;
+    try {
+      final perm = await permission.requestMicrophone();
+      if (_closed || sessionEpoch != _deviceEpoch) {
+        return MediaToggleOutcome.disabled;
+      }
+      if (perm == DevicePermissionResult.permanentlyDenied) {
+        return MediaToggleOutcome.permissionPermanentlyDenied;
+      }
+      if (perm != DevicePermissionResult.granted) {
+        return MediaToggleOutcome.permissionDenied;
+      }
+      if (!await audio.enable()) return MediaToggleOutcome.hardwareFailed;
+      if (joined && _roomMediaActive) {
+        await _syncServerMediaState();
+        await _ensureRtcJoined();
+        if (_rtc?.active != true) {
+          await _disableMic();
+          return MediaToggleOutcome.hardwareFailed;
+        }
+        await _publish('AUDIO');
+      }
+      return audio.enabled
+          ? MediaToggleOutcome.enabled
+          : MediaToggleOutcome.hardwareFailed;
+    } finally {
+      _micPending = false;
+      _notify();
+    }
+  }
+
+  int _deviceEpoch = 0;
+  Future<void> _disableMic({bool server = true}) async {
+    final wasOn = audio.enabled;
+    _rtc?.stop('AUDIO');
+    await audio.disable();
+    if (server && wasOn && joined && _roomMediaActive) {
+      await _stopSignal('AUDIO');
+      await _syncServerMediaState();
+    }
+  }
+
+  Future<void> _stopSignal(String kind) async {
+    try {
+      await _rtc?.api.send('${kind}_STOP');
+    } catch (_) {}
+  }
+
+  Future<void> startSharing({required bool appOnly}) async {
+    if (_closed || !joined || !_roomMediaActive || screen.starting || sharing) {
+      return;
+    }
+    final epoch = _deviceEpoch;
+    try {
+      final input = await screen.start(
+        fullScreenOnly: !appOnly,
+        onEnded: () => unawaited(stopSharing()),
+      );
+      if (input == null) return;
+      if (epoch != _deviceEpoch || _closed || !joined) {
+        await screen.stop();
+        return;
+      }
+      _notify();
+      await _syncServerMediaState();
+      await _ensureRtcJoined();
+      if (_rtc?.active != true) throw StateError('Media inactive');
+      await _publish('SCREEN');
+    } catch (_) {
+      await stopSharing();
+      _fail(
+        'Không thể chia sẻ màn hình. Hãy kiểm tra quyền chia sẻ của phòng.',
+      );
+    } finally {
+      _notify();
+    }
+  }
+
+  Future<void> stopSharing({bool server = true}) async {
+    final wasOn = sharing;
+    _rtc?.stop('SCREEN');
+    await screen.stop();
+    if (wasOn && server && joined && _roomMediaActive) {
+      await _stopSignal('SCREEN');
+      await _syncServerMediaState();
+    }
+    _notify();
+  }
+
+  Future<void> _publish(String kind) async {
+    final rtc = _rtc;
+    if (_closed || !_roomMediaActive || !joined || rtc == null || !rtc.active) {
+      return;
+    }
+    final stream = switch (kind) {
+      'VIDEO' => enabled && _wantCamera ? camera.stream : null,
+      'AUDIO' => audio.enabled ? audio.stream : null,
+      'SCREEN' => screen.stream,
+      _ => null,
+    };
+    if (stream == null) return;
+    final ok = await rtc.publish(kind, stream);
+    if (kind == 'VIDEO' &&
+        ok &&
+        rtc == _rtc &&
+        stream == camera.stream &&
+        _wantCamera) {
+      published = true;
+      _notify();
+    }
+  }
+
+  void _publishError(String kind) {
+    if (_closed) return;
+    switch (kind) {
+      case 'AUDIO':
+        unawaited(_disableMic());
+        _fail('Không truyền được âm thanh. Hãy thử bật lại micro.');
+      case 'SCREEN':
+        unawaited(stopSharing());
+        _fail(
+          'Không chia sẻ được màn hình. Kiểm tra quyền chia sẻ hoặc người đang trình chiếu.',
+        );
+      case 'VIDEO':
+        unawaited(stop());
+        _fail('Không phát được video. Kiểm tra kết nối rồi bật lại camera.');
+    }
+  }
+
+  /// Bật/tắt camera qua `flutter_webrtc` và đồng bộ `VIDEO_PUBLISH` + `SET_MEDIA_STATE`.
+  Future<MediaToggleOutcome> toggleCamera() async {
+    if (_closed) return MediaToggleOutcome.hardwareFailed;
+    if (enabled || starting || _wantCamera) {
+      await stop();
+      return MediaToggleOutcome.disabled;
+    }
+    if (_requestingCamera || effects.restoring || effects.choiceError != null) {
+      if (effects.choiceError != null) _fail(effects.choiceError!);
+      return MediaToggleOutcome.hardwareFailed;
+    }
+    final generation = _cameraGeneration;
+    _requestingCamera = true;
+    final DevicePermissionResult perm;
+    try {
+      perm = await permission.requestCamera();
+    } finally {
+      _requestingCamera = false;
+    }
+    if (generation != _cameraGeneration || _closed) {
+      return MediaToggleOutcome.disabled;
+    }
+    if (perm == DevicePermissionResult.permanentlyDenied) {
+      error = 'Quyền camera đã bị chặn. Hãy mở Cài đặt để cấp quyền.';
+      _notify();
+      return MediaToggleOutcome.permissionPermanentlyDenied;
+    }
+    if (perm != DevicePermissionResult.granted) {
+      error = 'Cần cấp quyền camera trong Cài đặt để xem trước.';
+      _notify();
+      return MediaToggleOutcome.permissionDenied;
+    }
+    return _startInternal();
+  }
+
+  /// Bật camera (dùng cho `LiveCamera` và các luồng gọi trực tiếp).
   Future<void> start() async {
     if (!canStart || _closed) return;
-    starting = _want = true;
+    await toggleCamera();
+  }
+
+  Future<MediaToggleOutcome> _startInternal() async {
+    if (_closed) return MediaToggleOutcome.hardwareFailed;
+    final generation = ++_cameraGeneration;
+    bool stale() => generation != _cameraGeneration || _closed;
+    starting = _wantCamera = true;
     error = null;
+    final completer = Completer<MediaToggleOutcome>();
+    _pendingCameraStart = completer;
     _notify();
+
     try {
-      if (joined) {
-        if (!_rtc.active) {
-          await _rtc.join(self!, snapshot!.roomType == 'PERSONAL', true);
+      await _cameraClosing;
+      if (stale()) return MediaToggleOutcome.disabled;
+      if (joined && _roomMediaActive) {
+        await _ensureRtcJoined();
+        if (stale()) return MediaToggleOutcome.disabled;
+        if (!_wantCamera || _closed) {
+          _completePendingStart(MediaToggleOutcome.disabled);
+          return MediaToggleOutcome.disabled;
         }
-        if (!_want || _closed) return;
-        await _media(true);
-        if (!_want || _closed) return;
-        _rtc.sending = true;
+        await _syncServerMediaState(cameraOverride: true);
+        if (stale()) return MediaToggleOutcome.disabled;
+        if (!_wantCamera || _closed) {
+          _completePendingStart(MediaToggleOutcome.disabled);
+          return MediaToggleOutcome.disabled;
+        }
       }
-      await camera.start(_front);
+      _slider?.cancel();
+      await camera.configure(effects.recipe(preview: preview));
+      if (!_wantCamera || stale()) return MediaToggleOutcome.disabled;
+      await camera.start(_front, deviceId: _selectedCameraDeviceId);
+      if (stale()) return await completer.future;
+      await _publish('VIDEO');
+      return await completer.future.timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => enabled
+            ? MediaToggleOutcome.enabled
+            : MediaToggleOutcome.hardwareFailed,
+      );
     } catch (_) {
+      if (stale()) return MediaToggleOutcome.disabled;
       await stop();
       _fail('Không thể bật camera. Hãy thử lại.');
+      _completePendingStart(MediaToggleOutcome.hardwareFailed);
+      return MediaToggleOutcome.hardwareFailed;
     }
   }
 
+  /// Lật nhanh camera trước / sau.
   Future<void> flip() async {
-    if (!enabled) return;
+    if (!enabled || camera.switching) return;
+    if (camera.stream != null && camera.devices.length == 2) {
+      error = null;
+      if (!await camera.switchLens() && enabled) {
+        _fail(
+          'Ống kính đã chọn không trả về hình ảnh. Đang giữ camera hiện tại.',
+        );
+      }
+      return;
+    }
     _front = !_front;
+    final target = camera.devices
+        .where((d) => d.isFrontFacing == _front)
+        .firstOrNull;
+    _selectedCameraDeviceId = target?.deviceId;
     await stop();
-    if (!_closed) await start();
+    if (!_closed) await _startInternal();
   }
 
+  /// Tắt camera và gửi `VIDEO_STOP` + `SET_MEDIA_STATE` nếu đang phát trong phòng.
   Future<void> stop({bool server = true}) async {
-    final wasOn = _want;
-    enabled = starting = published = _want = false;
-    if (!preview) _rtc.sending = false;
-    unawaited(camera.send('stop'));
+    _cameraGeneration++;
+    final wasOn = _wantCamera || enabled;
+    enabled = starting = published = _wantCamera = false;
+    _completePendingStart(MediaToggleOutcome.disabled);
+    _rtc?.stop('VIDEO');
+    final previous = _cameraClosing;
+    final closing = _cameraClosing = Future.wait([?previous, camera.stop()])
+        .then((_) {});
     _notify();
-    if (wasOn && server && joined && session.signal.connected) {
+    await closing;
+    if (_cameraClosing == closing) _cameraClosing = null;
+    if (wasOn &&
+        !_wantCamera &&
+        server &&
+        _roomMediaActive &&
+        joined &&
+        (_signal?.connected ?? false)) {
       try {
-        await _rtc.api.send('VIDEO_STOP');
+        await _rtc?.api.send('VIDEO_STOP');
       } catch (_) {}
-      if (!_closed && !_want) {
-        try {
-          await _media(false);
-        } catch (_) {}
+      if (!_closed && !_wantCamera) {
+        unawaited(_syncServerMediaState(cameraOverride: false));
       }
     }
   }
 
-  Future<void> _media(bool on) async {
-    final body = await _meeting.request(room!.roomId, 'SET_MEDIA_STATE', {
-      'mic': false,
-      'camera': on,
-      'share': false,
-    }, 'ROOM_SNAPSHOT');
-    _snapshotBody(body);
+  /// Chọn thiết bị micro cụ thể theo [deviceId] qua `flutter_webrtc`.
+  Future<void> selectMicDevice(String deviceId) async {
+    await audio.selectDevice(deviceId);
+    if (audio.enabled) await _publish('AUDIO');
   }
 
-  void _snapshotBody(CameraMessage body) {
-    if (body['room'] is CameraMessage) {
-      _snapshot(Room.fromJson(body['room']));
-    } else if (body['delta'] != null) {
-      unawaited(_refresh());
-    }
-  }
-
-  void _snapshot(Room next) {
-    if (_closed ||
-        next.roomId != room?.roomId ||
-        next.revision < (snapshot?.revision ?? -1)) {
+  /// Chọn ống kính camera cụ thể theo [deviceId] qua `flutter_webrtc`.
+  Future<void> selectCameraDevice(String deviceId) async {
+    if (_closed || _selectedCameraDeviceId == deviceId) return;
+    if (camera.switching) return;
+    if (enabled &&
+        camera.stream != null &&
+        camera.devices.length == 2 &&
+        camera.devices.any(
+          (d) => d.deviceId == deviceId && d.isFrontFacing != _front,
+        )) {
+      await flip();
       return;
     }
-    snapshot = next;
-    _permission(me?.canUseStickers ?? false);
+    _selectedCameraDeviceId = deviceId;
+    final matched = camera.devices
+        .where((d) => d.deviceId == deviceId)
+        .firstOrNull;
+    if (matched != null) {
+      _front = matched.isFrontFacing;
+    }
     _notify();
-  }
-
-  bool _syncing = false, _queued = false;
-  Future<void> _refresh() async {
-    if (_syncing) {
-      _queued = true;
-      return;
-    }
-    _syncing = true;
-    try {
-      final body = await _meeting.request(
-        room!.roomId,
-        'GET_ROOM',
-        {},
-        'ROOM_SNAPSHOT',
-      );
-      if (joined && !_recovering && !_queued) _snapshotBody(body);
-    } catch (_) {
-      _permission(false);
-      _fail('Chưa xác minh được quyền nhãn dán.');
-    } finally {
-      _syncing = false;
-      if (_queued && !_closed && !_recovering) {
-        _queued = false;
-        unawaited(_refresh());
+    if (enabled || _wantCamera) {
+      await stop();
+      if (!_closed) {
+        await _startInternal();
       }
     }
   }
 
-  Future<void> setStickers(String id, bool granted) async {
-    if (me?.isHost != true) return;
+  /// Bật hoặc tắt Loa ngoài (`true`: Loa ngoài, `false`: Loa thoại / Tai nghe).
+  Future<void> setSpeakerphone(bool on) => audio.setSpeakerphone(on);
+
+  /// Đổi nhanh chế độ Loa ngoài ↔ Loa thoại / Tai nghe.
+  Future<void> toggleSpeakerphone() => audio.toggleSpeakerphone();
+
+  /// Mở Cài đặt ứng dụng của hệ điều hành khi quyền bị chặn vĩnh viễn.
+  Future<bool> openAppSettings() => permission.openAppSettings();
+
+  /// Chủ phòng thay đổi quyền dùng nhãn dán của thành viên qua [RoomSessionService].
+  Future<void> setStickers(String participantId, bool granted) async {
+    final rs = roomSession;
+    if (rs == null || !rs.isHost) return;
     try {
-      final reply = await _meeting.request(room!.roomId, 'SET_STICKERS', {
-        'targetParticipantId': id,
-        'allowed': granted,
-      }, 'ROOM_SNAPSHOT');
-      _snapshotBody(reply);
+      await rs.setStickers(
+        targetParticipantId: participantId,
+        allowed: granted,
+      );
     } catch (_) {
       _fail('Không thay đổi được quyền nhãn dán.');
     }
   }
 
-  Future<void> enter(
-    String pin, {
-    bool status = false,
-    bool resume = false,
-  }) async {
-    if (_closed || joining || (!resume && joined) || preview) return;
-    final generation = ++_generation;
-    joining = true;
-    error = null;
+  /// Cập nhật danh sách thành viên đang hiển thị và ô ưu tiên `high` cho `flutter_webrtc`.
+  void updateViewport({
+    Set<String>? visibleParticipantIds,
+    String? highPriorityParticipantId,
+  }) {
+    _rtc?.setViewport(
+      visibleParticipantIds: visibleParticipantIds,
+      highPriorityParticipantId: highPriorityParticipantId,
+    );
+  }
+
+  /// Chuyển quyền gắn `RTCVideoView` sang `MeetingScreen` và kích hoạt phát/nhận WebRTC thật.
+  Future<void> activateRoomMedia({bool inMeeting = true}) async {
+    if (_closed) return;
+    final changedMode = !_roomMediaActive || _inMeetingView != inMeeting;
+    _roomMediaActive = true;
+    _inMeetingView = inMeeting;
+    await audio.setSpeakerphone(audio.speakerphoneOn);
+    if (changedMode) {
+      _slider?.cancel();
+      await camera.configure(effects.recipe(preview: false));
+      _notify();
+    }
+    if (joined) {
+      await _ensureRtcJoined();
+      await _syncServerMediaState();
+    }
+  }
+
+  /// Chuyển quyền hiển thị `RTCVideoView` giữa `RoomWaitingScreen` và `MeetingScreen`.
+  void setMeetingViewActive(bool active) {
+    if (_inMeetingView == active) return;
+    _inMeetingView = active;
     _notify();
+  }
+
+  Future<void> _syncServerMediaState({bool? cameraOverride}) async {
+    final rs = roomSession;
+    if (rs == null || !joined) return;
     try {
-      final reply = await _meeting.enter(
-        room!,
-        pin,
-        enabled,
-        status: status,
-        resume: resume ? self : null,
+      await rs.updateMediaState(
+        mic: audio.enabled,
+        share: sharing,
+        camera: cameraOverride ?? (enabled || _wantCamera),
       );
-      if (generation != _generation || _closed) return;
-      waiting = _recovering = false;
-      _approval?.cancel();
-      self = reply.selfParticipantId;
-      _snapshot(reply.room);
-      await _rtc.join(self!, reply.room.roomType == 'PERSONAL', enabled);
-    } catch (e) {
-      if (_closed || generation != _generation) return;
-      if (e is ApiException && e.code == 'APPROVAL_PENDING') {
-        waiting = true;
-        _approval?.cancel();
-        _approval = Timer(
-          const Duration(seconds: 8),
-          () => enter('', status: true),
-        );
-      } else if (resume && _recovering) {
-        _finish();
-      } else if (joined) {
-        await stop();
-        error = 'Đã vào phòng. Kết nối video lỗi, hãy bật lại camera.';
-      } else {
-        waiting = false;
-        error = 'Không được vào phòng. Kiểm tra mã, quyền hoặc kết nối.';
-      }
+    } catch (_) {}
+  }
+
+  Future<void> _ensureRtcJoined() async {
+    if (_joiningMedia case final pending?) return pending;
+    final current = _joiningMedia = _joinMedia();
+    try {
+      await current;
     } finally {
-      if (generation == _generation) {
-        joining = false;
+      if (_joiningMedia == current) _joiningMedia = null;
+    }
+  }
+
+  Future<void> _joinMedia() async {
+    final rs = roomSession;
+    final sig = _signal;
+    final room = rs?.room;
+    final selfId = rs?.selfParticipantId;
+    if (_closed ||
+        !_roomMediaActive ||
+        rs == null ||
+        !joined ||
+        sig == null ||
+        room == null ||
+        selfId == null) {
+      return;
+    }
+
+    if (_rtc != null && _rtc!.active && _activeRoomId == room.roomId) {
+      return;
+    }
+
+    final joinEpoch = ++_rtcJoinEpoch;
+    if (_rtc == null || _activeRoomId != room.roomId) {
+      _rtc?.leaveMedia();
+      _activeRoomId = room.roomId;
+      _rtc = WebRtcService(
+        _createMediaApi(sig, room.roomId),
+        onPublishError: _publishError,
+        remoteGateway: _remoteVideoGateway,
+        onChanged: _notify,
+        onReceiveError: (msg) {
+          error = msg;
+          _notify();
+        },
+      );
+    }
+
+    try {
+      await _rtc!.join(selfId, room.roomType == 'PERSONAL');
+      if (_closed || joinEpoch != _rtcJoinEpoch) return;
+      await Future.wait([
+        _publish('VIDEO'),
+        _publish('AUDIO'),
+        _publish('SCREEN'),
+      ]);
+    } catch (_) {
+      if (!_closed && joinEpoch == _rtcJoinEpoch) {
+        error = 'Kết nối media gặp sự cố. Hãy thử bật lại camera.';
         _notify();
       }
     }
   }
 
-  void _connection(ServerConnectionState s) {
-    if (_closed || (!joined && !waiting && !joining)) return;
-    if (s == ServerConnectionState.connected) {
-      if (_recovering) unawaited(enter('', resume: joined, status: waiting));
-    } else if (!_recovering) {
-      _generation++;
-      _queued = false;
-      joining = false;
-      _recovering = joined || waiting;
-      _approval?.cancel();
-      unawaited(stop(server: false));
-      _rtc.reset();
-      _permission(false);
-      _fail('Mất kết nối. Bật lại camera sau khi vào lại phòng.');
+  void _resetDevices() {
+    _deviceEpoch++;
+    usingTurn = false;
+    _joiningMedia = null;
+    _rtcJoinEpoch++;
+    _rtc?.leaveMedia();
+    unawaited(stop(server: false));
+    unawaited(_disableMic(server: false));
+    unawaited(stopSharing(server: false));
+  }
+
+  void _onRoomSessionChanged() {
+    if (_closed) return;
+    final rs = roomSession;
+    if (rs == null) return;
+
+    if (joined) {
+      _permission(rs.selfParticipant?.canUseStickers ?? true);
+      if (_wasReconnecting) {
+        _wasReconnecting = false;
+      }
+      if (_roomMediaActive) {
+        unawaited(_ensureRtcJoined());
+      }
+      _notify();
+      return;
+    }
+
+    if (rs.phase == RoomSessionPhase.reconnecting) {
+      if (!_wasReconnecting) {
+        _wasReconnecting = true;
+        _resetDevices();
+        _permission(false);
+        _fail('Mất kết nối. Bật lại camera sau khi vào lại phòng.');
+      }
+      return;
+    }
+
+    if (rs.phase == RoomSessionPhase.closed ||
+        (rs.phase == RoomSessionPhase.idle && _activeRoomId != null)) {
+      _resetDevices();
+      _activeRoomId = null;
+      _rtc = null;
+      _notify();
     }
   }
 
-  void _event(SignalEvent e) =>
-      handleRoomEvent(e.type, e.roomId, e.revision, e.body);
-
+  /// Xử lý các sự kiện media đẩy từ WSS cho đúng phòng hiện tại.
   void handleRoomEvent(
     String type,
     String? roomId,
     int? revision,
     CameraMessage body,
   ) {
-    if (_closed || room == null || roomId != room?.roomId) return;
-    if (type == 'ADMISSION_DECISION' && waiting) {
-      unawaited(_ack(body['decisionId']));
-      return;
-    }
-    if (type == 'ROOM_CLOSED' || type == 'ROOM_LEFT') {
-      _finish();
-      return;
-    }
-    if (!joined || _recovering) return;
-    if (type == 'PUBLISH_STOPPED' &&
-        body['participantId'] == self &&
-        body['kind'] == 'VIDEO') {
-      unawaited(stop(server: false));
-      _fail('Chủ phòng đã tắt camera của bạn.');
-    }
-    if (type == 'MEDIA_SOURCES') _rtc.sources(body);
-    if (type == 'DIRECT_ANSWER') unawaited(camera.send('answer', body));
-    if (type == 'DIRECT_RESET') {
-      _rtc.reset();
-      unawaited(stop(server: false));
-      _fail('Đường truyền đã đặt lại. Hãy bật lại camera.');
-    }
-    if (body['delta'] != null || type == 'ROOM_STATE') {
-      if (revision != null && revision <= (snapshot?.revision ?? -1)) {
-        return;
-      }
-      if ((revision ?? 0) > (snapshot?.revision ?? 0) + 1 ||
-          body['delta']?['member']?['participantId'] == self ||
-          body['delta']?['host'] != null) {
-        _permission(false);
-        _notify();
-      }
-      unawaited(_refresh());
-    } else if (type == 'ROOM_SNAPSHOT') {
-      _snapshotBody(body);
-    }
-  }
+    final activeId = roomSession?.room?.roomId ?? _activeRoomId;
+    if (_closed || activeId == null || roomId != activeId) return;
+    if (!joined) return;
 
-  Future<void> _ack(Object? id) async {
-    try {
-      await _meeting.request(room!.roomId, 'ADMISSION_ACK', {
-        'decisionId': id,
-      }, 'ADMISSION_ACK');
-    } catch (_) {}
-    if (waiting) await enter('', status: true);
+    final selfId = roomSession?.selfParticipantId;
+    if (type == 'PUBLISH_STOPPED' && body['participantId'] == selfId) {
+      final kind = body['kind'];
+      if (kind == 'VIDEO') {
+        unawaited(stop(server: false));
+        unawaited(_syncServerMediaState(cameraOverride: false));
+        _fail('Chủ phòng đã tắt camera của bạn.');
+      } else if (kind == 'SCREEN') {
+        unawaited(stopSharing(server: false));
+        unawaited(_syncServerMediaState());
+        _fail('Chủ phòng đã dừng chia sẻ màn hình của bạn.');
+      } else if (kind == 'AUDIO') {
+        _deviceEpoch++;
+        unawaited(_disableMic(server: false));
+        unawaited(_syncServerMediaState());
+        _fail('Chủ phòng đã tắt micro của bạn.');
+      }
+      return;
+    }
+
+    if (type == 'MEDIA_SOURCES') {
+      _rtc?.sources(body);
+      return;
+    }
+
+    if (type == 'DIRECT_ANSWER') {
+      if (_rtc != null) {
+        unawaited(_rtc!.handleDirectAnswer(body));
+      }
+      return;
+    }
+
+    if (type == 'DIRECT_TURN') {
+      usingTurn = true;
+      _notify();
+      return;
+    }
+    if (type == 'DIRECT_FAILED') {
+      _fail('Không kết nối được với người bên kia.');
+    }
+    if (type == 'DIRECT_RESET') {
+      _resetDevices();
+      _fail('Đường truyền đã đặt lại. Hãy bật lại camera.');
+      if (_roomMediaActive && joined) {
+        unawaited(_ensureRtcJoined());
+      }
+    }
   }
 
   @override
@@ -411,48 +847,51 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> leave({String? successor}) async {
-    if (_closed) return true;
-    if (joined || waiting || joining) {
-      try {
-        await stop();
-        await _meeting.request(room!.roomId, 'LEAVE_ROOM', {
-          if (successor != null) ...{
-            'closeRoom': false,
-            'successorParticipantId': successor,
-          },
-        }, 'ROOM_LEFT');
-      } catch (_) {
-        if (!_closed && session.signal.connected) {
-          _fail('Chưa rời được phòng. Hãy thử lại.');
-          return false;
-        }
-      }
-    }
-    _finish();
-    return true;
+  /// Dừng và giải phóng toàn bộ camera, micro và các PeerConnection nhận video.
+  Future<void> releaseAll() async {
+    _deviceEpoch++;
+    await Future.wait([stop(), _disableMic(), stopSharing()]);
+    await audio.releaseAll();
+    _rtcJoinEpoch++;
+    _activeRoomId = null;
+    _rtc?.reset();
+    _rtc = null;
+    _roomMediaActive = false;
+    _inMeetingView = false;
+    _notify();
   }
 
   void _finish() {
     if (_closed) return;
     _closed = true;
-    _generation++;
-    _approval?.cancel();
+    _rtcJoinEpoch++;
     _slider?.cancel();
-    if (!preview) _rtc.reset();
+    _completePendingStart(MediaToggleOutcome.disabled);
+    _rtc?.reset();
+    _rtc = null;
+    unawaited(screen.stop());
     camera.dispose();
+    audio.dispose();
     _notify();
   }
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
-    _finish();
-    _events?.cancel();
-    _states?.cancel();
-    session.removeListener(_identity);
+    audio.removeListener(_notify);
+    session?.removeListener(_identity);
     effects.removeListener(_configure);
+    roomSession?.removeListener(_onRoomSessionChanged);
+    for (final s in _signalSubs) {
+      unawaited(s.cancel());
+    }
+    _signalSubs.clear();
     WidgetsBinding.instance.removeObserver(this);
+    _finish();
+    if (_ownsEffects) {
+      effects.dispose();
+    }
     super.dispose();
   }
 }

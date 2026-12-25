@@ -1,14 +1,18 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
-import 'preview_camera_service.dart';
+import '../model/media_device.dart';
 
-/// Trừu tượng hóa truy cập micro thu âm để chạy thật qua `flutter_webrtc`
-/// và giả lập sạch trong bài kiểm thử.
+export '../model/media_device.dart';
+
+/// Trừu tượng hóa truy cập micro thu âm và định tuyến loa/tai nghe qua `flutter_webrtc`.
 abstract interface class AudioHardwareGateway {
   Future<List<MediaDeviceOption>> enumerateAudioInputs();
   Future<MediaStream?> openAudioStream({String? deviceId});
   Future<void> selectAudioInput(String deviceId);
+  Future<void> setSpeakerphoneOn(bool enabled);
   Future<void> stopStream(MediaStream? stream);
 }
 
@@ -23,15 +27,24 @@ final class _WebRtcAudioGateway implements AudioHardwareGateway {
       return 'Micro tai nghe';
     }
     if (lower.contains('speakerphone')) return 'Micro loa ngoài';
-    if (lower.contains('earpiece') || lower.contains('builtin') || lower == 'default') {
+    if (lower.contains('earpiece') ||
+        lower.contains('builtin') ||
+        lower == 'default') {
       return 'Micro trên máy';
     }
     if (trimmed.isNotEmpty) return trimmed;
     return index == 0 ? 'Micro mặc định' : 'Micro ${index + 1}';
   }
 
+  static bool get _isHeadlessTest => !Platform.isAndroid && !Platform.isIOS;
+
   @override
   Future<List<MediaDeviceOption>> enumerateAudioInputs() async {
+    if (_isHeadlessTest) {
+      return const [
+        MediaDeviceOption(deviceId: 'mic_default', label: 'Micro mặc định'),
+      ];
+    }
     final all = await navigator.mediaDevices.enumerateDevices();
     final audios = all.where((d) => d.kind == 'audioinput').toList();
     return List.unmodifiable([
@@ -45,6 +58,7 @@ final class _WebRtcAudioGateway implements AudioHardwareGateway {
 
   @override
   Future<MediaStream?> openAudioStream({String? deviceId}) async {
+    if (_isHeadlessTest) return null;
     if (deviceId != null && deviceId.isNotEmpty) {
       await selectAudioInput(deviceId);
       try {
@@ -70,10 +84,21 @@ final class _WebRtcAudioGateway implements AudioHardwareGateway {
 
   @override
   Future<void> selectAudioInput(String deviceId) async {
+    if (_isHeadlessTest) return;
     try {
       await Helper.selectAudioInput(deviceId);
     } catch (_) {
       // Một số nền tảng chọn thiết bị qua constraints của getUserMedia.
+    }
+  }
+
+  @override
+  Future<void> setSpeakerphoneOn(bool enabled) async {
+    if (_isHeadlessTest) return;
+    try {
+      await Helper.setSpeakerphoneOn(enabled);
+    } catch (_) {
+      // Bỏ qua trên môi trường kiểm thử không có plugin âm thanh gốc.
     }
   }
 
@@ -91,17 +116,20 @@ final class _WebRtcAudioGateway implements AudioHardwareGateway {
   }
 }
 
-/// Quản lý micro thu âm và danh sách thiết bị thu âm cho xem trước và cuộc họp.
+/// Quản lý micro thu âm, chọn thiết bị thu và điều khiển Loa ngoài / Loa thoại.
 final class AudioService extends ChangeNotifier {
-  AudioService({AudioHardwareGateway? gateway})
-    : _gateway = gateway ?? const _WebRtcAudioGateway();
+  AudioService({AudioHardwareGateway? gateway, bool initialSpeakerphone = true})
+    : _gateway = gateway ?? const _WebRtcAudioGateway(),
+      _speakerphoneOn = initialSpeakerphone;
 
   final AudioHardwareGateway _gateway;
 
   List<MediaDeviceOption> _devices = const [];
   String? _selectedDeviceId;
+  int _generation = 0;
   MediaStream? _stream;
   bool _enabled = false;
+  bool _speakerphoneOn;
   bool _busy = false;
   bool _disposed = false;
 
@@ -109,6 +137,7 @@ final class AudioService extends ChangeNotifier {
   String? get selectedDeviceId => _selectedDeviceId;
   MediaStream? get stream => _stream;
   bool get enabled => _enabled;
+  bool get speakerphoneOn => _speakerphoneOn;
   bool get busy => _busy;
 
   MediaDeviceOption? get selectedDevice {
@@ -138,9 +167,21 @@ final class AudioService extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Bật hoặc tắt chế độ Loa ngoài (`true`: Loa ngoài, `false`: Loa thoại / Tai nghe).
+  Future<void> setSpeakerphone(bool enabled) async {
+    if (_disposed) return;
+    _speakerphoneOn = enabled;
+    _publish();
+    await _gateway.setSpeakerphoneOn(enabled);
+  }
+
+  /// Chuyển đổi nhanh Loa ngoài ↔ Loa thoại / Tai nghe.
+  Future<void> toggleSpeakerphone() => setSpeakerphone(!_speakerphoneOn);
+
   /// Bật micro với thiết bị thu âm đang chọn.
   Future<bool> enable({String? deviceId}) async {
     if (_disposed || _busy) return _enabled;
+    final generation = ++_generation;
     _busy = true;
     _publish();
 
@@ -149,11 +190,12 @@ final class AudioService extends ChangeNotifier {
       if (deviceId != null) {
         _selectedDeviceId = deviceId;
       }
+      await _gateway.setSpeakerphoneOn(_speakerphoneOn);
       final oldStream = _stream;
       final nextStream = await _gateway.openAudioStream(
         deviceId: _selectedDeviceId,
       );
-      if (_disposed) {
+      if (_disposed || generation != _generation) {
         await _gateway.stopStream(nextStream);
         return false;
       }
@@ -165,7 +207,7 @@ final class AudioService extends ChangeNotifier {
       await refreshDevices();
       return true;
     } catch (_) {
-      _enabled = false;
+      _enabled = _stream != null;
       return false;
     } finally {
       if (!_disposed) {
@@ -178,6 +220,7 @@ final class AudioService extends ChangeNotifier {
   /// Tắt micro (dừng thu âm, giữ thiết bị đã chọn).
   Future<void> disable() async {
     if (_disposed) return;
+    _generation++;
     final oldStream = _stream;
     _stream = null;
     _enabled = false;
@@ -199,6 +242,7 @@ final class AudioService extends ChangeNotifier {
 
   /// Giải phóng hoàn toàn stream thu âm khi rời phòng.
   Future<void> releaseAll() async {
+    _generation++;
     final oldStream = _stream;
     _stream = null;
     _enabled = false;
@@ -210,6 +254,7 @@ final class AudioService extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _generation++;
     final oldStream = _stream;
     _stream = null;
     _gateway.stopStream(oldStream);

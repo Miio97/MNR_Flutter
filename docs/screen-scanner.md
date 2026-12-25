@@ -6,7 +6,7 @@ Người đang xem và người đang trình bày có thể bấm **Quét nội 
 
 Có thể làm trọn bộ giao diện, bộ đọc và kiểm thử bằng một nguồn khung hình giả lập ngay trong repo Mobile. Tính năng dùng lại luồng chia sẻ đã được cấp cho thành viên. Khi ghép với phòng thật vẫn cần ứng dụng nhận hoặc phát được nguồn `SCREEN`. Không cần viết API Java, gửi ảnh lên SFU hay tải mã nguồn backend.
 
-Ở thời điểm bàn giao, `lib/services/webrtc_service.dart` chuyển `sources['VIDEO']` qua cầu nối camera, còn `lib/services/screen_share_service.dart` mới có mô tả. Kiểm tra lại khi nhận nhánh mới. Phần quét phải lấy đúng hình chia sẻ. Nếu chưa có `SCREEN` thì ẩn nút, kể cả khi camera đã hoạt động. Đối chiếu sơ đồ publication trong [media_webrtc.md](api/media_webrtc.md).
+[WebRtcService](../lib/services/webrtc_service.dart) nhận `SCREEN` độc lập với `VIDEO`. [ScreenService](../lib/services/screen_share_service.dart) quản lý chia sẻ cục bộ Android. Chức năng quét chưa triển khai. Chỉ bật quét khi đã xác định được đúng publication của màn hình cần quét. Xem [giao thức](api/media_webrtc.md).
 
 ## Phân công theo thư mục
 
@@ -43,7 +43,7 @@ abstract interface class ScreenReader {
 ```
 
 * `generation` là số cục bộ tăng khi thay track, đổi nguồn, ngắt rồi nối lại hoặc tạo phiên mới. Với P2P, dùng định danh track hoặc phiên kết nối nếu thiếu publication. Không dùng mỗi mã phòng hay tên người gửi.
-* `ScanFrame` giữ khóa nguồn, chiều rộng, chiều cao và một ảnh đã xoay về đúng chiều. Dùng cùng một hệ tọa độ cho hiển thị và nhận diện. Nếu WebRTC chạy trong WebView, lấy ảnh từ phần tử video của track đã kiểm tra qua canvas trong chính WebView. Có thể chạy luôn bộ đọc trong Web Worker cục bộ và trả văn bản cùng tọa độ về Dart. Tránh đẩy cả video hoặc chuỗi Base64 mỗi khung qua cầu nối.
+* `ScanFrame` giữ khóa nguồn, chiều rộng, chiều cao và ảnh đã xoay đúng chiều. Đề xuất lấy một ảnh từ track `SCREEN` đã xác thực khi có yêu cầu. Hủy ảnh nếu publication thay đổi. Dùng chung hệ tọa độ hiển thị và nhận diện.
 * Nếu dùng trình kết xuất WebRTC native, yêu cầu ảnh tĩnh từ track chia sẻ hoặc gắn bộ nhận một khung rồi tháo ngay. Không dùng ảnh chụp toàn màn hình, quyền ghi màn hình của thiết bị hay `RepaintBoundary` bao quanh texture để thay thế. Với nguồn phát cục bộ, lấy ảnh đang được chia sẻ, bỏ qua khung xem trước của camera.
 * `ScanResult` chứa `text`, `words` và `hits`. Mỗi từ lưu `Rect` theo pixel và vị trí đầu/cuối trong chuỗi Dart theo UTF-16. Mỗi QR có vùng và số thứ tự. Mục OCR có loại, giá trị, khoảng ký tự. Không đưa ảnh và kết quả vào trạng thái được lưu bền.
 
@@ -57,7 +57,7 @@ abstract interface class ScreenReader {
 
 ## Bộ nhận diện và thao tác
 
-Có thể đối chiếu hành vi với ZXing và Tesseract tiếng Việt + Anh của Desktop/Web. Với Mobile, trước khi chốt thư viện, thử trên cả Android và iOS khả năng đọc ảnh trong RAM, trả tọa độ từng từ, hỗ trợ dấu tiếng Việt và chạy khi chặn mạng. Nếu nhúng WebView, đóng gói script và dữ liệu cùng ứng dụng, kiểm tra khả năng dùng Worker và WASM với địa chỉ tài nguyên nội bộ. Nếu chọn native, chuyển sang hàng đợi nền ở plugin, dùng isolate cho xử lý văn bản dài. Không thêm dịch vụ OCR đám mây.
+Đối chiếu với ZXing và Tesseract tiếng Việt, tiếng Anh của Desktop và Web. Ưu tiên thử Android với ảnh trong RAM, tọa độ từng từ và văn bản có dấu khi chặn mạng. Chạy nhận diện ở luồng nền, xử lý văn bản dài bằng isolate. Không thêm dịch vụ OCR đám mây. iOS sẽ đánh giá sau.
 
 * QR nhiều mã đánh số trên ảnh và danh sách. Bấm một bên thì bên kia được đánh dấu. Email, số điện thoại, liên hệ, Wi-Fi, URL và nội dung bất kỳ đều có thể sao chép. Chỉ hiện mật khẩu Wi-Fi sau khi chọn đúng mã. Không tự kết nối, gọi điện, gửi thư hay thêm liên hệ.
 * OCR lấy văn bản Việt và Anh cùng lúc. Nhận diện địa chỉ HTTP(S), `www.`, email, điện thoại, IP kèm cổng, mã lớp/phòng có nhãn và khối mã nguồn. Hiển thị toàn văn, cho sửa trước khi sao chép. Trình bày mã bằng font đơn cách, giữ dòng và ước lượng thụt đầu dòng từ vị trí từ. Không chạy nội dung được quét.

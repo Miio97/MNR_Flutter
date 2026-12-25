@@ -195,19 +195,72 @@ class MeetingApi {
 
   /// Cập nhật trạng thái yêu cầu bật/tắt mic, camera và chia sẻ màn hình (`SET_MEDIA_STATE`).
   /// Phải gửi đủ 3 trường vì server mặc định `false` cho trường bị thiếu.
-  Future<void> setMediaState({
+  Future<Map<String, dynamic>> setMediaState({
     required String roomId,
     required bool mic,
     required bool camera,
     bool share = false,
     int? sinceRevision,
-  }) async {
-    await _signal.request(
+  }) {
+    return _signal.request(
       'SET_MEDIA_STATE',
       <String, dynamic>{
         'mic': mic,
         'camera': camera,
         'share': share,
+        'sinceRevision': ?sinceRevision,
+      },
+      roomId: roomId,
+      expected: 'ROOM_SNAPSHOT',
+    );
+  }
+
+  /// Chủ phòng cấp hoặc thu hồi quyền dùng nhãn dán của thành viên (`SET_STICKERS`).
+  Future<Map<String, dynamic>> setStickers({
+    required String roomId,
+    required String targetParticipantId,
+    required bool allowed,
+    int? sinceRevision,
+  }) {
+    return _signal.request(
+      'SET_STICKERS',
+      <String, dynamic>{
+        'targetParticipantId': targetParticipantId,
+        'allowed': allowed,
+        'sinceRevision': ?sinceRevision,
+      },
+      roomId: roomId,
+      expected: 'ROOM_SNAPSHOT',
+    );
+  }
+
+  /// Chủ phòng chuyển quyền điều phối cho thành viên khác ngay trong cuộc họp (`TRANSFER_HOST`).
+  Future<Map<String, dynamic>> transferHost({
+    required String roomId,
+    required String targetParticipantId,
+    int? sinceRevision,
+  }) {
+    return _signal.request(
+      'TRANSFER_HOST',
+      <String, dynamic>{
+        'targetParticipantId': targetParticipantId,
+        'sinceRevision': ?sinceRevision,
+      },
+      roomId: roomId,
+      expected: 'ROOM_SNAPSHOT',
+    );
+  }
+
+  /// Chủ phòng khóa hoặc mở khóa phòng (`SET_LOCKED`).
+  Future<Map<String, dynamic>> setLocked({
+    required String roomId,
+    required bool locked,
+    int? sinceRevision,
+  }) {
+    return _signal.request(
+      'SET_LOCKED',
+      <String, dynamic>{
+        'locked': locked,
         'sinceRevision': ?sinceRevision,
       },
       roomId: roomId,
@@ -286,31 +339,13 @@ class MeetingApi {
     );
   }
 
-  StreamSubscription<SignalEvent> onRoomEnded(
+  List<StreamSubscription<SignalEvent>> onRoomEnded(
     String roomId,
-    void Function(String eventType) onEnded,
-  ) {
-    final controller = StreamController<SignalEvent>();
-    final s1 = _signal.onEvent(
-      'ROOM_CLOSED',
-      (e) {
-        onEnded('ROOM_CLOSED');
-      },
-      roomId: roomId,
-    );
-    final s2 = _signal.onEvent(
-      'ROOM_LEFT',
-      (e) {
-        onEnded('ROOM_LEFT');
-      },
-      roomId: roomId,
-    );
-    controller.onCancel = () async {
-      await s1.cancel();
-      await s2.cancel();
-    };
-    return controller.stream.listen((_) {});
-  }
+    void Function(SignalEvent) onEnded,
+  ) => [
+    _signal.onEvent('ROOM_CLOSED', onEnded, roomId: roomId),
+    _signal.onEvent('ROOM_LEFT', onEnded, roomId: roomId),
+  ];
 
   StreamSubscription<SignalEvent> onAdmissionDecision(
     String roomId,

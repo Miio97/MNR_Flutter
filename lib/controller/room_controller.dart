@@ -49,7 +49,7 @@ enum EnterRoomOutcome {
 /// Điều khiển form tạo phòng, tham gia phòng và luồng vào/rời phòng.
 final class RoomController extends ChangeNotifier {
   RoomController({
-    required SessionService session,
+    required this.session,
     required this._roomSession,
     RoomApi? roomApi,
     NotificationApi? notificationApi,
@@ -64,6 +64,7 @@ final class RoomController extends ChangeNotifier {
   static final RegExp _pinPattern = RegExp(r'^\d{4,6}$');
   static final RegExp _codeChars = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 
+  final SessionService session;
   final AppConfig _config;
   final RoomSessionService _roomSession;
   final RoomApi _roomApi;

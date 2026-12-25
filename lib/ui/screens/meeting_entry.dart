@@ -1,25 +1,118 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../api/api_exception.dart';
 import '../../controller/mock_join_controller.dart';
 import '../../controller/mock_meeting_controller.dart';
+import '../../controller/room_controller.dart';
 import '../../main.dart';
+import '../../model/room.dart';
 import '../../model/schedule.dart';
+import '../dialogs/create_room_dialog.dart';
+import '../dialogs/join_room_dialog.dart';
 import 'join_room_screen.dart';
 import 'meeting_screen.dart';
-import 'video_room_screen.dart';
+import 'waiting_room_screen.dart';
 
-/// All main-app entry points collect the device choices before opening the room.
+// Các thẻ phòng có thể được chạm nhiều lần khi LOOKUP_ROOM chưa trả về.
+// Giữ một luồng cho mỗi Navigator từ lúc mở biểu mẫu đến khi rời phòng.
+final _roomFlowOpen = Expando<bool>();
+
+Future<void> _openRoomFlow(
+  BuildContext context,
+  Future<RoomWaitingScreen?> Function(RoomController) prepare,
+) async {
+  final navigator = Navigator.of(context);
+  if (_roomFlowOpen[navigator] == true) return;
+  final scope = HomeScope.of(context);
+  final controller = RoomController(
+    session: SessionScope.of(context),
+    roomSession: scope.roomSession,
+  );
+  _roomFlowOpen[navigator] = true;
+  try {
+    scope.effects?.activate();
+    final waiting = await prepare(controller);
+    if (waiting == null || !context.mounted || !navigator.mounted) return;
+    await navigator.push<void>(MaterialPageRoute(builder: (_) => waiting));
+  } finally {
+    _roomFlowOpen[navigator] = null;
+    controller.dispose();
+  }
+  if (context.mounted) await scope.home.refresh();
+}
+
+Future<void> openRealCreateFlow(BuildContext context) => _openRoomFlow(
+  context,
+  (controller) async {
+    final result = await showCreateRoomDialog(context, controller: controller);
+    if (result == null) return null;
+    return RoomWaitingScreen(controller: controller, initialRoom: result.room);
+  },
+);
+
+Future<void> openRealJoinFlow(
+  BuildContext context, {
+  String? initialCode,
+  bool autoLookup = false,
+}) => _openRoomFlow(context, (controller) async {
+  JoinLookupResult? lookup;
+  final trimmed = initialCode?.trim();
+  if (autoLookup && trimmed != null && trimmed.isNotEmpty) {
+    try {
+      lookup = await controller.lookupForJoin(
+        rawCodeOrLink: trimmed,
+        requirePin: false,
+        pin: '',
+      );
+    } on ApiException catch (e) {
+      if (!context.mounted) return null;
+      lookup = await showJoinRoomDialog(
+        context,
+        controller: controller,
+        initialCodeOrLink: trimmed,
+        initialRequirePin: RoomController.isPinError(e),
+        initialError: RoomController.errorMessage(e),
+      );
+    }
+  } else {
+    lookup = await showJoinRoomDialog(
+      context,
+      controller: controller,
+      initialCodeOrLink: trimmed,
+    );
+  }
+
+  if (lookup == null) return null;
+  return RoomWaitingScreen(
+    controller: controller,
+    initialPreview: lookup.preview,
+    isHostFlow: false,
+  );
+});
+
+Future<void> openRealScheduledRoomFlow(
+  BuildContext context, {
+  required Room room,
+  String? pin,
+}) => _openRoomFlow(context, (controller) async {
+  controller.roomSession.attachCreatedRoom(room, pin: pin);
+  return RoomWaitingScreen(controller: controller, initialRoom: room);
+});
+
+/// Điểm vào chung từ thẻ phòng hoặc thẻ lịch trên Trang chủ.
+/// Khi WSS đang kết nối với máy chủ thật, chuyển sang luồng `RoomWaitingScreen -> MeetingScreen`.
+/// Khi chạy ngoại tuyến / mã mẫu, giữ luồng xem trước mô phỏng.
 Future<void> openMeetingLobby(
   BuildContext context, {
   Map<String, JoinRoom> localRooms = const {},
   String? initialCode,
   Schedule? schedule,
 }) async {
+  final session = SessionScope.of(context);
   final scope = HomeScope.of(context);
   final user = scope.account.user;
-  final effects = scope.effects;
-  if (effects != null &&
-      effects.connected() &&
+
+  if (session.signal.connected &&
       schedule == null &&
       initialCode != null &&
       !localRooms.containsKey(MockJoinController.normalize(initialCode)) &&
@@ -27,9 +120,14 @@ Future<void> openMeetingLobby(
         ...scope.home.activeRooms,
         ...scope.home.recentRooms,
       ].any((r) => r.code == initialCode)) {
-    await openVideoRoom(context, effects, initialCode: initialCode);
+    await openRealJoinFlow(
+      context,
+      initialCode: initialCode,
+      autoLookup: true,
+    );
     return;
   }
+
   final home = scope.home;
   final catalog = {...localRooms};
   for (final room in [...home.recentRooms, ...home.activeRooms]) {
