@@ -6,6 +6,8 @@ import '../model/meeting_file.dart';
 import '../model/message.dart';
 import '../model/participant.dart';
 import '../model/room.dart';
+import '../services/room_session_service.dart';
+import 'media_controller.dart';
 
 part 'mock_meeting_samples.dart';
 
@@ -162,69 +164,79 @@ class MockMeetingController extends ChangeNotifier {
     this.customTitle,
     this.customCode,
     String? selfDisplayName,
-  }) {
+    this.roomSession,
+    this.liveMedia,
+  }) : _fallbackHost = host,
+       _fallbackSelfName = selfDisplayName {
     final original = _seed.room.participants.single;
     final admission = AdmissionState.fromJson(_admissionSample);
-    locked = _seed.room.locked;
+    locked = roomSession?.room?.locked ?? _seed.room.locked;
     approval = admission.state.room!.approval;
-    if (host && demo.type != RoomType.personal) {
-      waiting.addAll(admission.state.waiting);
-    }
-    // Keep the one-person JOIN response intact for the host in the solo demo.
-    // Additional people are local layout samples, not returned by ws-join.
-    final first = switch (demo.type) {
-      RoomType.classroom => 6,
-      RoomType.webinar => 7,
-      _ => 0,
-    };
-    final order = <int>{
-      first,
-      if (demo.type == RoomType.webinar) 11,
-      1,
-      2,
-      3,
-      for (int i = 0; i < demo.count; i++) i,
-    };
-    final ids = scenario == Scenario.alone ? [1] : order.take(demo.count);
-    for (final i in ids) {
-      if (i == 1) {
-        final trimmedSelf = selfDisplayName?.trim();
-        members.add(
-          Participant.fromJson({
-            ...original.toJson(),
-            if (trimmedSelf != null && trimmedSelf.isNotEmpty)
-              'displayName': trimmedSelf,
-            if (!host) 'role': 'MEMBER',
-            if (scenario == Scenario.denied)
-              'mediaState': _media(mic: false, camera: false).toJson(),
-          }),
-        );
-        userIds[selfId] = selfUserId;
-        photos[selfId] = i;
-        continue;
+
+    if (roomSession != null) {
+      _syncFromLiveSession(notify: false);
+      roomSession!.addListener(_onLiveChanged);
+      liveMedia?.addListener(_onLiveChanged);
+    } else {
+      if (host && demo.type != RoomType.personal) {
+        waiting.addAll(admission.state.waiting);
       }
-      final name = i == first && scenario == Scenario.longName
-          ? 'Nguyễn Trần Hoàng Minh Khánh Phương Anh'
-          : i < _people.length
-          ? _people[i]
-          : 'Thành viên ${i + 1}';
-      final isHost = !host && i == first;
-      userIds['p_layout_$i'] = 100 + i;
-      members.add(
-        Participant(
-          participantId: 'p_layout_$i',
-          displayName: name,
-          role: isHost ? 'HOST' : 'MEMBER',
-          mediaState: _media(
-            mic:
-                i == first ||
-                demo.type == RoomType.meeting && (i == 2 || i == 4),
-            camera: i < 12 && !(i == first && scenario == Scenario.longName),
+      // Keep the one-person JOIN response intact for the host in the solo demo.
+      // Additional people are local layout samples, not returned by ws-join.
+      final first = switch (demo.type) {
+        RoomType.classroom => 6,
+        RoomType.webinar => 7,
+        _ => 0,
+      };
+      final order = <int>{
+        first,
+        if (demo.type == RoomType.webinar) 11,
+        1,
+        2,
+        3,
+        for (int i = 0; i < demo.count; i++) i,
+      };
+      final ids = scenario == Scenario.alone ? [1] : order.take(demo.count);
+      for (final i in ids) {
+        if (i == 1) {
+          final trimmedSelf = selfDisplayName?.trim();
+          members.add(
+            Participant.fromJson({
+              ...original.toJson(),
+              if (trimmedSelf != null && trimmedSelf.isNotEmpty)
+                'displayName': trimmedSelf,
+              if (!host) 'role': 'MEMBER',
+              if (scenario == Scenario.denied)
+                'mediaState': _media(mic: false, camera: false).toJson(),
+            }),
+          );
+          userIds[selfId] = selfUserId;
+          photos[selfId] = i;
+          continue;
+        }
+        final name = i == first && scenario == Scenario.longName
+            ? 'Nguyễn Trần Hoàng Minh Khánh Phương Anh'
+            : i < _people.length
+            ? _people[i]
+            : 'Thành viên ${i + 1}';
+        final isHost = !host && i == first;
+        userIds['p_layout_$i'] = 100 + i;
+        members.add(
+          Participant(
+            participantId: 'p_layout_$i',
+            displayName: name,
+            role: isHost ? 'HOST' : 'MEMBER',
+            mediaState: _media(
+              mic:
+                  i == first ||
+                  demo.type == RoomType.meeting && (i == 2 || i == 4),
+              camera: i < 12 && !(i == first && scenario == Scenario.longName),
+            ),
           ),
-        ),
-      );
-      if (i < 12 && !(i == first && scenario == Scenario.longName)) {
-        photos['p_layout_$i'] = i;
+        );
+        if (i < 12 && !(i == first && scenario == Scenario.longName)) {
+          photos['p_layout_$i'] = i;
+        }
       }
     }
     if (scenario != Scenario.chatEmpty) {
@@ -239,13 +251,91 @@ class MockMeetingController extends ChangeNotifier {
   final _seed = RoomJoinReply.fromJson(_joinSample);
   final String? customTitle;
   final String? customCode;
-  String get selfId => _seed.selfParticipantId;
-  String get title => (customTitle != null && customTitle!.trim().isNotEmpty)
-      ? customTitle!.trim()
-      : demo.title;
-  String get code => (customCode != null && customCode!.trim().isNotEmpty)
-      ? customCode!.trim()
-      : _seed.room.joinCode;
+  final RoomSessionService? roomSession;
+  final MediaController? liveMedia;
+  final bool _fallbackHost;
+  final String? _fallbackSelfName;
+  String? _liveSelfId;
+
+  bool get isLiveRoom => roomSession != null;
+  String get selfId => _liveSelfId ?? _seed.selfParticipantId;
+  String get title {
+    final liveName = roomSession?.room?.name.trim();
+    if (liveName != null && liveName.isNotEmpty) return liveName;
+    return (customTitle != null && customTitle!.trim().isNotEmpty)
+        ? customTitle!.trim()
+        : demo.title;
+  }
+
+  String get code {
+    final liveCode = roomSession?.room?.joinCode.trim();
+    if (liveCode != null && liveCode.isNotEmpty) return liveCode;
+    return (customCode != null && customCode!.trim().isNotEmpty)
+        ? customCode!.trim()
+        : _seed.room.joinCode;
+  }
+
+  void _onLiveChanged() => _syncFromLiveSession(notify: true);
+
+  void _syncFromLiveSession({required bool notify}) {
+    final rs = roomSession;
+    if (rs == null) return;
+    final room = rs.room;
+    _liveSelfId = rs.selfParticipantId ?? _seed.selfParticipantId;
+    if (room != null) {
+      locked = room.locked;
+    }
+    final liveList = rs.participants;
+    members.clear();
+    if (liveList.isNotEmpty) {
+      for (final p in liveList) {
+        if (p.participantId == _liveSelfId && liveMedia != null) {
+          members.add(
+            Participant(
+              participantId: p.participantId,
+              displayName: p.displayName,
+              role: p.role,
+              stickersAllowed: p.stickersAllowed,
+              mediaState: MediaState(
+                micRequested: liveMedia!.micEnabled,
+                cameraRequested: liveMedia!.cameraEnabled,
+                shareRequested: liveMedia!.sharing,
+                audioPublishing: p.mediaState.audioPublishing,
+                videoPublishing:
+                    liveMedia!.published || p.mediaState.videoPublishing,
+                sharePublishing: p.mediaState.sharePublishing,
+              ),
+            ),
+          );
+        } else {
+          members.add(p);
+        }
+      }
+    }
+    if (!members.any((p) => p.participantId == selfId)) {
+      final fallbackName = _fallbackSelfName?.trim();
+      members.insert(
+        0,
+        Participant(
+          participantId: selfId,
+          displayName: (fallbackName != null && fallbackName.isNotEmpty)
+              ? fallbackName
+              : 'Bạn',
+          role: (rs.isHost || _fallbackHost) ? 'HOST' : 'MEMBER',
+          stickersAllowed: true,
+          mediaState: _media(
+            mic: liveMedia?.micEnabled ?? false,
+            camera: liveMedia?.cameraEnabled ?? false,
+          ),
+        ),
+      );
+    }
+    if (focused != null && !members.any((p) => p.participantId == focused)) {
+      focused = null;
+    }
+    if (notify) notifyListeners();
+  }
+
   RoomInfo get _roomInfo => _seed.room.collaborationRoom!;
   int get selfUserId => _roomInfo.participants.single.userId;
   DateTime get startedAt => _roomInfo.createdAt;
@@ -321,7 +411,7 @@ class MockMeetingController extends ChangeNotifier {
   Iterable<Participant> get others =>
       members.where((p) => p.participantId != selfId);
   bool get isHost => self.isHost;
-  bool get sharing => self.mediaState.shareRequested;
+  bool get sharing => liveMedia?.sharing ?? self.mediaState.shareRequested;
   bool can(Panel p) =>
       isHost ||
       (!p.host &&
@@ -362,6 +452,14 @@ class MockMeetingController extends ChangeNotifier {
     if (scenario == Scenario.denied && (mic == true || camera == true)) return;
     if (!isHost && mic == true && !allowUnmute ||
         share == true && !can(Panel.share)) {
+      return;
+    }
+    if (share != null && liveMedia != null) {
+      unawaited(
+        share
+            ? liveMedia!.startSharing(appOnly: shareAppOnly)
+            : liveMedia!.stopSharing(),
+      );
       return;
     }
     final old = self.mediaState;
@@ -430,6 +528,9 @@ class MockMeetingController extends ChangeNotifier {
 
   void transfer(Participant p) {
     if (!isHost || !others.contains(p)) return;
+    if (roomSession != null) {
+      unawaited(roomSession!.transferHost(p.participantId));
+    }
     _replace(self, role: 'MEMBER');
     _replace(p, role: 'HOST');
     recording = false;
@@ -519,6 +620,8 @@ class MockMeetingController extends ChangeNotifier {
 
   @override
   void dispose() {
+    roomSession?.removeListener(_onLiveChanged);
+    liveMedia?.removeListener(_onLiveChanged);
     _reactionTimer?.cancel();
     _transferTimer?.cancel();
     super.dispose();

@@ -19,6 +19,7 @@ class VideoTile extends StatelessWidget {
     this.effect = 0,
     this.strength = 0,
     this.background = 0,
+    this.liveVideo,
   });
   final Participant person;
   final int? photo;
@@ -27,11 +28,12 @@ class VideoTile extends StatelessWidget {
   final double radius, strength;
   final int effect, background;
   final String? caption;
+  final Widget? liveVideo;
   @override
   Widget build(BuildContext context) {
     final media = person.mediaState;
     final name = person.displayName;
-    final hasVideo = media.cameraRequested && photo != null;
+    final hasMockPhotoVideo = media.cameraRequested && photo != null;
     return Semantics(
       label:
           '$name, mic ${media.micRequested ? "bật" : "tắt"}, camera ${media.cameraRequested ? "bật" : "tắt"}',
@@ -54,7 +56,9 @@ class VideoTile extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (hasVideo) ...[
+              if (liveVideo != null)
+                liveVideo!
+              else if (hasMockPhotoVideo) ...[
                 if (background == 1)
                   ImageFiltered(
                     imageFilter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),

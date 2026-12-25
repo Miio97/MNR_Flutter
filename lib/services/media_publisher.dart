@@ -1,0 +1,247 @@
+import 'dart:async';
+
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+import '../api/media_api.dart';
+
+/// The signaling server expects a single complete description, no trickle ICE.
+Future<String> completeSdp(RTCPeerConnection pc, {bool answer = false}) async {
+  final gathered = Completer<void>();
+  final previous = pc.onIceGatheringState;
+  pc.onIceGatheringState = (state) {
+    previous?.call(state);
+    if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
+        !gathered.isCompleted) {
+      gathered.complete();
+    }
+  };
+  try {
+    final desc = answer ? await pc.createAnswer() : await pc.createOffer();
+    await pc.setLocalDescription(desc);
+    if (pc.iceGatheringState !=
+        RTCIceGatheringState.RTCIceGatheringStateComplete) {
+      await gathered.future.timeout(const Duration(seconds: 12));
+    }
+    final sdp = (await pc.getLocalDescription())?.sdp;
+    if (sdp == null || sdp.isEmpty || sdp.length > 110000) {
+      throw StateError('Invalid local SDP');
+    }
+    return sdp;
+  } finally {
+    pc.onIceGatheringState = previous;
+  }
+}
+
+Future<void> closePeer(RTCPeerConnection pc) async {
+  try {
+    await pc.close();
+  } catch (_) {}
+  try {
+    await pc.dispose();
+  } catch (_) {}
+}
+
+typedef PeerFactory = Future<RTCPeerConnection> Function(
+  Map<String, dynamic> config,
+);
+
+final class _Sender {
+  _Sender(this.stream);
+  final MediaStream stream;
+  RTCPeerConnection? pc;
+  String? id;
+  bool answered = false;
+  Timer? monitor;
+  late Future<bool> ready;
+}
+
+/// One publication per kind. A late answer cannot reactivate a stopped track.
+class MediaPublisher {
+  MediaPublisher(
+    this.api,
+    this.failure, {
+    this.createPeer = createPeerConnection,
+  });
+  final MediaApi api;
+  final void Function(String) failure;
+  final PeerFactory createPeer;
+  final _senders = <String, _Sender>{};
+  final _early = <String, String>{};
+  String? publication(String kind) => _senders[kind]?.id;
+  Future<bool> publish(
+    String kind,
+    MediaStream stream,
+    List<dynamic> ice, {
+    required bool direct,
+    bool relay = false,
+  }) {
+    final old = _senders[kind];
+    if (old != null && old.stream == stream) return old.ready;
+    stop(kind);
+    final sender = _senders[kind] = _Sender(stream);
+    return sender.ready = _start(sender, kind, ice, direct, relay);
+  }
+
+  Future<bool> _start(
+    _Sender sender,
+    String kind,
+    List<dynamic> ice,
+    bool direct,
+    bool relay,
+  ) async {
+    bool current() => _senders[kind] == sender;
+    try {
+      final pc = await createPeer({
+        'iceServers': ice,
+        'sdpSemantics': 'unified-plan',
+        if (relay) 'iceTransportPolicy': 'relay',
+      });
+      if (!current()) {
+        await closePeer(pc);
+        return false;
+      }
+      sender.pc = pc;
+      if (direct) {
+        pc.onSelectedCandidatePairChanged = (pair) {
+          if (current() &&
+              [
+                pair.local,
+                pair.remote,
+              ].any((c) => c.candidate?.contains(' typ relay') == true)) {
+            unawaited(_notice('DIRECT_TURN'));
+          }
+        };
+      }
+      pc.onConnectionState = (state) {
+        if (current() &&
+            state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+          if (direct) unawaited(_notice('DIRECT_FAILED'));
+          stop(kind);
+          failure(kind);
+        }
+      };
+      final track =
+          (kind == 'AUDIO'
+                  ? sender.stream.getAudioTracks()
+                  : sender.stream.getVideoTracks())
+              .first;
+      await pc.addTransceiver(
+        track: track,
+        init: RTCRtpTransceiverInit(
+          direction: TransceiverDirection.SendOnly,
+          streams: [sender.stream],
+        ),
+      );
+      if (!current()) return false;
+      final offer = await completeSdp(pc);
+      if (!current()) return false;
+      final reply = await api.send('${kind}_PUBLISH', {
+        'sdp': offer,
+        if (direct) 'direct': true,
+      });
+      if (!current()) return false;
+      final id = sender.id = reply['transport'] as String;
+      if (kind == 'SCREEN') _watchProjection(sender, pc);
+      final answer = direct ? _early.remove(id) : reply['sdp'] as String?;
+      if (answer != null) {
+        await _answer(sender, answer);
+      } else if (!direct) {
+        throw StateError('Missing SFU answer');
+      }
+      return current();
+    } catch (_) {
+      if (current()) {
+        stop(kind);
+        failure(kind);
+      }
+      return false;
+    }
+  }
+
+  Future<void> _answer(_Sender sender, String answer) async {
+    if (sender.answered) return;
+    sender.answered = true;
+    await sender.pc!.setRemoteDescription(
+      RTCSessionDescription(answer, 'answer'),
+    );
+  }
+
+  Future<void> directAnswer(Map<String, dynamic> body) async {
+    final id = body['publication'], sdp = body['sdp'];
+    if (id is! String || sdp is! String || sdp.isEmpty || sdp.length > 110000) {
+      return;
+    }
+    for (final entry in _senders.entries) {
+      final sender = entry.value;
+      if (sender.id != id) continue;
+      try {
+        await _answer(sender, sdp);
+      } catch (_) {
+        if (_senders[entry.key] == sender) {
+          stop(entry.key);
+          failure(entry.key);
+        }
+      }
+      return;
+    }
+    if (_senders.values.any((s) => s.id == null)) {
+      if (_early.length >= 4) _early.remove(_early.keys.first);
+      _early[id] = sdp;
+    }
+  }
+
+  Future<void> _notice(String type) async {
+    try {
+      await api.send(type);
+    } catch (_) {}
+  }
+
+  // Some Android builds revoke MediaProjection without firing track.onEnded.
+  // Detect a source that stops delivering frames while the peer is connected.
+  void _watchProjection(_Sender sender, RTCPeerConnection pc) {
+    num? previous;
+    int stalled = 0;
+    bool polling = false;
+    sender.monitor = Timer.periodic(const Duration(seconds: 3), (timer) async {
+      if (polling ||
+          pc.connectionState !=
+              RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        return;
+      }
+      polling = true;
+      try {
+        final reports = await pc.getStats();
+        if (_senders['SCREEN'] != sender) return;
+        final count = reports
+            .where((r) => r.type == 'media-source')
+            .map((r) => r.values['frames'])
+            .whereType<num>()
+            .firstOrNull;
+        if (count == null) return;
+        stalled = previous == count ? stalled + 1 : 0;
+        previous = count;
+        if (stalled >= 4) {
+          stop('SCREEN');
+          failure('SCREEN');
+        }
+      } catch (_) {
+        // Stats are unavailable on some WebRTC builds.
+      } finally {
+        polling = false;
+      }
+    });
+  }
+
+  void stop(String kind) {
+    final sender = _senders.remove(kind);
+    sender?.monitor?.cancel();
+    if (sender?.pc case final pc?) unawaited(closePeer(pc));
+  }
+
+  void close() {
+    for (final key in _senders.keys.toList()) {
+      stop(key);
+    }
+    _early.clear();
+  }
+}

@@ -10,6 +10,7 @@ import '../../model/schedule.dart';
 import '../components/app_button.dart';
 import '../components/frosted_action_card.dart';
 import '../components/room_type_selector.dart';
+import '../screens/meeting_entry.dart';
 import '../screens/meeting_screen.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
@@ -136,10 +137,20 @@ class _ScheduleDetailCardState extends State<_ScheduleDetailCard> {
       );
       if (!mounted) return;
 
+      final session = SessionScope.of(context);
       final scope = context.dependOnInheritedWidgetOfExactType<HomeScope>();
       final selfDisplayName = scope?.account.displayName;
       final navigator = Navigator.of(context);
+      final hostContext = navigator.context;
       navigator.pop();
+      if (session.signal.connected && scope != null && hostContext.mounted) {
+        await openRealScheduledRoomFlow(
+          hostContext,
+          room: room,
+          pin: pin.isNotEmpty ? pin : null,
+        );
+        return;
+      }
       await navigator.push(
         MaterialPageRoute<void>(
           builder: (_) => MeetingScreen(

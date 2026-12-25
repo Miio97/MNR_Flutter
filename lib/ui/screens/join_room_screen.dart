@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import '../../controller/mock_join_controller.dart';
 import '../components/join_layout.dart';
 import '../../main.dart';
-import 'video_room_screen.dart';
+import 'meeting_entry.dart';
 
 class JoinRoomScreen extends StatefulWidget {
   const JoinRoomScreen({
@@ -93,7 +93,7 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
               ...HomeScope.of(context).home.recentRooms,
             ].any((r) => r.code == normalized)) &&
         !MockJoinController.rooms.any((r) => r.code == normalized)) {
-      openVideoRoom(context, effects, initialCode: normalized);
+      openRealJoinFlow(context, initialCode: normalized, autoLookup: true);
       return;
     }
     setState(() {
@@ -244,10 +244,10 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
               style: jt(12, FontWeight.w400, mutedJoin),
             )
           else ...[
-            if (HomeScope.maybeOf(context)?.effects case final effects?)
+            if (HomeScope.maybeOf(context) != null)
               OutlinedButton.icon(
                 onPressed: () =>
-                    openVideoRoom(context, effects, initialCode: code.text),
+                    openRealJoinFlow(context, initialCode: code.text),
                 icon: const Icon(Icons.video_call_outlined),
                 label: const Text('Tham gia phòng video'),
               ),

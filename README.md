@@ -2,15 +2,15 @@
 
 **Tích hợp backend** · [Hướng dẫn API và lộ trình thử](docs/api/README.md) · [OpenAPI cho HTTPS](docs/api/openapi.yaml) · [Bản tin WSS](docs/api/signaling.md) · [Dữ liệu mẫu](docs/api/examples/README.md)
 
-Ứng dụng **MNR_Flutter** dùng Dart và Flutter cho Android và iOS. Mục tiêu là thực hiện các nghiệp vụ của Desktop trên điện thoại, dùng chung Backend Java với Flutter Web. Repo Mobile có thể mở, phân tích và kiểm thử độc lập.
+Ứng dụng **MNR_Flutter** tập trung vào Android. Giao diện và logic ứng dụng viết bằng Dart, dùng chung backend Java với Web và Desktop. iOS được hoãn đến sau khi Android ổn định.
 
 **Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, các model nghiệp vụ và khung Android/iOS. Ứng dụng hỗ trợ [đăng ký, đăng nhập, quên mật khẩu và dùng tài khoản đã lưu](docs/api/authentication.md). Mỗi nhóm dùng chung `SessionScope.of(context)`.
 
 Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp.
 
-**[Khám phá và phòng video](docs/EXPLORE.md)** dùng danh mục hiệu ứng do Java công bố. Vào **Khám phá → Xem trước bằng camera**, thử hiệu ứng rồi chọn **Áp dụng → Tham gia phòng video**. Phòng video cần mã do máy chủ cấp. Để kiểm tra đường truyền video trên một thiết bị khi chưa có backend, chạy `flutter run -t tool/video_loopback.dart`.
+**[Khám phá](docs/EXPLORE.md)** dùng danh mục do Java công bố. Thử bộ lọc, nhãn dán và hình nền bằng camera, chọn **Áp dụng** rồi vào phòng bằng mã của máy chủ. Ứng dụng xử lý hình ảnh trên máy trước khi gửi tới người khác.
 
-**[Tham gia cuộc họp](docs/JOIN_MEETING.md)** nằm trong ứng dụng chính. Chạy `flutter run`, đăng nhập, chọn **Trang chủ → Tham gia** rồi chọn mã mẫu `MMR-BCDEFGHJKLMNPQRS` với PIN `1234` để xem trước camera và thử chờ duyệt. Để thử mời thành viên, chọn **Tạo phòng → Tạo phòng và mời thành viên**.
+**[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
 
 ### Xem phòng họp khi chưa có máy chủ
 
@@ -49,12 +49,12 @@ flutter devices
 flutter run
 ```
 
-- Android cần Android SDK và thiết bị hoặc máy ảo khi chạy. Dùng `flutter build apk --debug` để tạo `build/app/outputs/flutter-apk/app-debug.apk`.
-- iOS cần máy macOS có Xcode. Chọn thiết bị hoặc simulator bằng `flutter run -d <device-id>`. Bản bàn giao này chưa được biên dịch trên macOS.
+- Android cần SDK 37 để biên dịch. Mức tối thiểu lấy từ Flutter (API 24 với bộ công cụ đang dùng). Lệnh `flutter build apk --debug` tạo `build/app/outputs/flutter-apk/app-debug.apk`.
+- iOS chỉ còn khung nền tảng. Bộ xử lý camera Android dùng JNI. Chưa có bộ xử lý tương ứng cho iOS.
 - Android dùng `com.minimeeting.mnr_flutter`, iOS dùng `com.minimeeting.mnrFlutter`. Đây là mã định danh khởi tạo để phát triển. Cần thống nhất trước khi ký phát hành hoặc đăng ký dịch vụ thông báo.
 - Repo cha bỏ qua `/mobile_client/`. Khi lấy dự án ở máy mới, clone repo Mobile riêng. Các lệnh kiểm thử trong repo Mobile không cần repo cha. Không đưa vào Git tệp cấu hình máy, khóa ký, token hoặc thư mục build.
 
-**Kiểm tra** — Xem [cách chạy và phạm vi kiểm thử](docs/api/bridge.md#kiem-thu). Bài thử tích hợp với Java cần cấu hình riêng. Đã thử camera giả lập và hai kết nối WebRTC cục bộ trên Android. Cần nghiệm thu trên hai thiết bị kết nối Java và kiểm tra riêng micro, chia sẻ màn hình.
+**Kiểm tra** — Xem [kết nối Java](docs/api/bridge.md#kiem-thu) và [kiểm thử media](docs/MEDIA_TESTING.md). Bài thử trên máy ảo sử dụng hai kết nối cục bộ. Việc nghiệm thu liên thiết bị cần hai tài khoản thử.
 
 <a id="phan-cong"></a>
 ## 2. Phân công đề xuất và điều kiện bàn giao giữa các nhóm
@@ -73,7 +73,7 @@ Các chữ A–G là nhóm việc, có thể gộp tùy nhân lực. Trưởng n
 
 **Mốc đầu tiên nên hoàn thành** là đăng nhập → sảnh → tạo phòng → tham gia từ Web hoặc Desktop → gửi một tin → rời phòng. Dùng [dữ liệu mẫu](test/fixtures/server.json) để phát triển giao diện và model trong lúc nhóm A hoàn thiện kết nối.
 
-Mỗi nhóm phụ trách cả màn hình và các thành phần giao diện thuộc nghiệp vụ của mình. Đề xuất dùng `ChangeNotifier` cho trạng thái và chỉ bổ sung Provider khi triển khai phần quản lý trạng thái. Phòng video dùng WebRTC trong WebView cục bộ và kết nối WSS chung của ứng dụng.
+Mỗi nhóm phụ trách màn hình và các thành phần giao diện thuộc nghiệp vụ của mình. Trạng thái dùng `ChangeNotifier`. Media dùng phiên WSS chung của ứng dụng và các kết nối WebRTC riêng theo loại luồng.
 
 <a id="nen-tang"></a>
 ## 3. Thư mục và file nền tảng
@@ -81,8 +81,8 @@ Mỗi nhóm phụ trách cả màn hình và các thành phần giao diện thu�
 | Vị trí | Trách nhiệm |
 |---|---|
 | [`lib/main.dart`](lib/main.dart) | Tạo một SessionService, cung cấp SessionScope, quản lý vòng đời ứng dụng và màn hình đầu tiên. |
-| [`lib/config.dart`](lib/config.dart) | HTTPS mặc định `https://127.0.0.1:9443`, WSS từ server, Origin, chứng chỉ công khai và tạo ID yêu cầu. |
-| [`android/`](android/) | Vỏ ứng dụng Android, Gradle, cấu hình Kotlin và [AndroidManifest.xml](android/app/src/main/AndroidManifest.xml). |
+| [`lib/config.dart`](lib/config.dart) | HTTPS mặc định `https://192.168.1.37:9443`, WSS từ server, Origin, chứng chỉ công khai và tạo ID yêu cầu. |
+| [`android/`](android/) | Vỏ Flutter Android, Gradle, MediaPipe Tasks và [quyền hệ thống](android/app/src/main/AndroidManifest.xml). |
 | [`ios/`](ios/) | Vỏ ứng dụng iOS, Xcode, Swift và [Info.plist](ios/Runner/Info.plist). |
 | [`assets/images/`](assets/images/), [`icons/`](assets/icons/), [`fonts/`](assets/fonts/) | Tài nguyên ứng dụng đã khai báo theo thư mục. Khi có font, thêm tên họ và biến thể vào pubspec. |
 | [`pubspec.yaml`](pubspec.yaml), [`pubspec.lock`](pubspec.lock) | Khai báo package, SDK, tài nguyên và cố định phiên bản thư viện của ứng dụng. |
@@ -196,10 +196,10 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 |---|---|---|
 | [`camera_service.dart`](lib/services/camera_service.dart) | E | Mở, chuyển và giải phóng camera dùng cho xem trước và phát video. |
 | [`audio_service.dart`](lib/services/audio_service.dart) | E | Quản lý micro, đường phát âm thanh, loa, tai nghe và gián đoạn âm thanh. |
-| [`webrtc_service.dart`](lib/services/webrtc_service.dart) | E | Quản lý PeerConnection, track, SDP, ICE và thống kê WebRTC theo phiên. |
-| [`screen_share_service.dart`](lib/services/screen_share_service.dart) | E | Điều khiển thu màn hình và dừng chia sẻ bằng cơ chế của Android và iOS. |
+| [`webrtc_service.dart`](lib/services/webrtc_service.dart) | E | Điều phối ICE, kết nối nhận và đăng ký theo bố cục. [MediaPublisher](lib/services/media_publisher.dart) quản lý kết nối phát. |
+| [`screen_share_service.dart`](lib/services/screen_share_service.dart) | E | Xin phép MediaProjection và quản lý dịch vụ chạy trước của Android khi chia sẻ màn hình. |
 | [`adaptive_video_service.dart`](lib/services/adaptive_video_service.dart) | E | Đánh giá mẫu mạng, điều chỉnh video tự động và ưu tiên thoại. |
-| [`effect_service.dart`](lib/services/effect_service.dart) | G | Tải tài nguyên cục bộ và xử lý hiệu ứng trên khung hình camera. |
+| [`effect_service.dart`](lib/services/effect_service.dart) | G | Tải và kiểm tra tài nguyên. [Bộ xử lý ảnh](lib/services/effects/) áp dụng hiệu ứng vào video. |
 | [`recording_service.dart`](lib/services/recording_service.dart) | G | Thu và lưu bản ghi trên thiết bị sau khi được cấp quyền. |
 | [`file_service.dart`](lib/services/file_service.dart) | D | Đọc, ghi tệp theo khối, kiểm tra checksum và quản lý tệp tạm. |
 | [`storage_service.dart`](lib/services/storage_service.dart) | A | Đã có kho bảo mật theo server và tùy chọn theo tài khoản. |

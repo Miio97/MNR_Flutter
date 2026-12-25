@@ -16,3 +16,7 @@ Tách danh mục, quyền sử dụng và xử lý ảnh trên máy. `SERVER_WEL
 5. Trong phòng, host gửi `SET_STICKERS {targetParticipantId,allowed}`. Dựa vào role HOST hoặc `ParticipantView.stickersAllowed`. Khi bị thu hồi, tắt sticker trong pipeline cục bộ. Dữ liệu mô tả và ảnh còn cần [effect_service.dart](../../lib/services/effect_service.dart) để áp dụng lên khung hình thực tế.
 
 Kiểm thử phân trang, version đổi giữa lượt, ảnh sai checksum, thiết bị mất mạng và host thu hồi quyền. Nguồn gồm `common/meeting/EffectCatalog.java`, `common/admin/EffectOptions.java`, `server/admin/AdminEffects.java` và `server/signalingapi/MeetingHandler.java`.
+
+## Áp dụng trên Android
+
+[EffectController](../../lib/controller/effect_controller.dart) tách cấu hình nháp và cấu hình đã lưu. Khi có `EFFECTS_CHANGED`, client tải lại danh mục theo phiên đăng nhập. Ảnh được kiểm tra trước khi [chuẩn bị hiệu ứng](../../lib/services/effects/artwork.dart). Các byte ảnh chỉ dùng trong thiết bị. Khi chủ phòng thu hồi quyền nhãn dán, bộ xử lý bỏ nhãn dán trên khung gửi và giữ các hiệu ứng khác. Xem [Khám phá](../EXPLORE.md) và [nghiệm thu đầu nhận](../MEDIA_TESTING.md).

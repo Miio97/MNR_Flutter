@@ -87,6 +87,38 @@ class MeetingHeader extends StatelessWidget {
           ),
           if (session.locked)
             const Icon(Icons.lock_outline, color: gold, size: 16),
+          if (session.liveMedia != null)
+            Tooltip(
+              message: session.liveMedia!.speakerphoneOn
+                  ? 'Đang bật loa ngoài'
+                  : 'Đang dùng loa thoại / tai nghe',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: session.liveMedia!.toggleSpeakerphone,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: minTouchTarget,
+                    minWidth: 38,
+                  ),
+                  child: Center(
+                    child: Container(
+                      decoration: box(surface, 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Icon(
+                        session.liveMedia!.speakerphoneOn
+                            ? Icons.volume_up_rounded
+                            : Icons.hearing_rounded,
+                        size: 15,
+                        color: session.liveMedia!.speakerphoneOn ? mint : ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           chip('306ae245', 'Tốt', Panel.info, mint),
           chip('d07190e9', '${session.members.length}', Panel.members, ink),
         ],

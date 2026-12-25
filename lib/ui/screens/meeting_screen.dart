@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../controller/media_controller.dart';
 import '../../controller/mock_meeting_controller.dart';
 import '../../model/room.dart';
+import '../../services/room_session_service.dart';
 import '../components/meeting_header.dart';
 import '../components/meeting_toolbar.dart';
-import '../components/video_grid.dart';
 import '../components/meeting_widgets.dart';
-import '../overlays/reconnect_overlay.dart';
+import '../components/video_grid.dart';
+import '../dialogs/permission_dialog.dart';
 import '../overlays/reaction_overlay.dart';
+import '../overlays/reconnect_overlay.dart';
 import '../overlays/recording_overlay.dart';
 import '../sheets/meeting_sheet.dart';
 
@@ -22,7 +27,10 @@ class MeetingScreen extends StatefulWidget {
     this.selfDisplayName,
     this.initialMic,
     this.initialCamera,
+    this.roomSession,
+    this.media,
   });
+
   final RoomDemo demo;
   final bool host;
   final Scenario scenario;
@@ -30,6 +38,9 @@ class MeetingScreen extends StatefulWidget {
   final String? joinCode;
   final String? selfDisplayName;
   final bool? initialMic, initialCamera;
+  final RoomSessionService? roomSession;
+  final MediaController? media;
+
   @override
   State<MeetingScreen> createState() => _MeetingScreenState();
 }
@@ -42,11 +53,19 @@ class _MeetingScreenState extends State<MeetingScreen> {
     customTitle: widget.roomTitle,
     customCode: widget.joinCode,
     selfDisplayName: widget.selfDisplayName,
+    roomSession: widget.roomSession,
+    liveMedia: widget.media,
   );
+
+  late final Listenable _listenable = widget.media != null
+      ? Listenable.merge([s, widget.media!])
+      : s;
+
   @override
   void initState() {
     super.initState();
-    if (widget.initialMic != null || widget.initialCamera != null) {
+    if (widget.media == null &&
+        (widget.initialMic != null || widget.initialCamera != null)) {
       s.media(mic: widget.initialMic, camera: widget.initialCamera);
     }
   }
@@ -59,6 +78,14 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
   Future<void> open(Panel panel) async {
     if (!s.can(panel)) return;
+    final live = widget.media;
+    if (live != null &&
+        (panel == Panel.effects ||
+            panel == Panel.background ||
+            panel == Panel.stickers)) {
+      await showCameraEffects(context, live);
+      return;
+    }
     final result = await showModalBottomSheet<MeetingExit>(
       context: context,
       useSafeArea: true,
@@ -70,10 +97,52 @@ class _MeetingScreenState extends State<MeetingScreen> {
         child: MeetingSheet(session: s, initial: panel),
       ),
     );
-    if (mounted && result != null) Navigator.pop(context, result);
+    if (mounted && result != null && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.pop(context, result);
+    }
+  }
+
+  Future<void> _toggleLive(bool mic) async {
+    final live = widget.media!;
+    final outcome = mic ? await live.toggleMic() : await live.toggleCamera();
+    if (!mounted) return;
+    final deviceLabel = mic ? 'micro' : 'camera';
+    switch (outcome) {
+      case MediaToggleOutcome.enabled:
+      case MediaToggleOutcome.disabled:
+        return;
+      case MediaToggleOutcome.permissionDenied:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Bạn chưa cấp quyền truy cập $deviceLabel.'),
+            ),
+          );
+      case MediaToggleOutcome.permissionPermanentlyDenied:
+        await showPermissionSettingsDialog(
+          context,
+          deviceName: deviceLabel,
+          onOpenSettings: live.openAppSettings,
+        );
+      case MediaToggleOutcome.hardwareFailed:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                live.error ?? 'Không thể mở $deviceLabel trên thiết bị này.',
+              ),
+            ),
+          );
+    }
   }
 
   void toggle(bool mic) {
+    if (widget.media != null) {
+      unawaited(_toggleLive(mic));
+      return;
+    }
     if (s.scenario == Scenario.denied ||
         mic && !s.self.mediaState.micRequested && !s.isHost && !s.allowUnmute) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -106,8 +175,12 @@ class _MeetingScreenState extends State<MeetingScreen> {
         resizeToAvoidBottomInset: false,
         body: SafeArea(
           child: ListenableBuilder(
-            listenable: s,
+            listenable: _listenable,
             builder: (_, _) {
+              final livePhase = widget.roomSession?.phase;
+              final liveScenario = livePhase == RoomSessionPhase.reconnecting
+                  ? Scenario.reconnecting
+                  : s.scenario;
               if ([
                 Scenario.loading,
                 Scenario.empty,
@@ -115,9 +188,9 @@ class _MeetingScreenState extends State<MeetingScreen> {
                 Scenario.disconnected,
                 Scenario.reconnecting,
                 Scenario.waiting,
-              ].contains(s.scenario)) {
+              ].contains(liveScenario)) {
                 return ReconnectOverlay(
-                  s.scenario,
+                  liveScenario,
                   onLeave: () => open(Panel.leave),
                   onContinue: s.continuePreview,
                 );
@@ -126,9 +199,15 @@ class _MeetingScreenState extends State<MeetingScreen> {
                   MediaQuery.orientationOf(context) == Orientation.landscape;
               final overlay =
                   wide && s.demo.type == RoomType.meeting && !s.sharing;
+              final micOn = widget.media != null
+                  ? widget.media!.micEnabled
+                  : s.self.mediaState.micRequested;
+              final camOn = widget.media != null
+                  ? widget.media!.cameraEnabled
+                  : s.self.mediaState.cameraRequested;
               final bar = MeetingToolbar(
-                mic: s.self.mediaState.micRequested,
-                camera: s.self.mediaState.cameraRequested,
+                mic: micOn,
+                camera: camOn,
                 onMic: () => toggle(true),
                 onCamera: () => toggle(false),
                 open: open,
@@ -162,7 +241,9 @@ class _MeetingScreenState extends State<MeetingScreen> {
                             ReactionOverlay(s.reaction!, s.stickerIcon),
                           if (s.recording ||
                               s.hand ||
-                              s.scenario == Scenario.denied)
+                              s.scenario == Scenario.denied ||
+                              widget.media?.usingTurn == true ||
+                              widget.media?.error != null)
                             Positioned(
                               top: 50,
                               left: 8,
@@ -178,6 +259,14 @@ class _MeetingScreenState extends State<MeetingScreen> {
                                   if (s.scenario == Scenario.denied)
                                     badge(
                                       'Thiếu quyền micrô, camera',
+                                      color: pink,
+                                      fill: dangerTint,
+                                    ),
+                                  if (widget.media?.usingTurn == true)
+                                    badge('Đang dùng TURN'),
+                                  if (widget.media?.error != null)
+                                    badge(
+                                      widget.media!.error!,
                                       color: pink,
                                       fill: dangerTint,
                                     ),

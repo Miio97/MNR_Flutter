@@ -8,7 +8,7 @@ import '../components/effect_picker.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
-import 'video_room_screen.dart';
+import 'meeting_entry.dart';
 
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key, this.active = true});
@@ -130,7 +130,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               onPressed: () {
                 preview?.dispose();
                 setState(() => preview = null);
-                openVideoRoom(context, effects);
+                openRealJoinFlow(context);
               },
               icon: const Icon(Icons.video_call_outlined),
               label: const Text('Tham gia phòng video'),

@@ -1,6 +1,6 @@
 # Nghe bù trên Flutter Mobile
 
-Tài liệu bàn giao cho nhóm Android và iOS. Mobile chưa có triển khai nghe bù. Nhóm có thể viết và kiểm thử luồng cục bộ bằng một `SignalGateway` giả và các nguồn PCM im lặng, không cần mã nguồn backend. Khi tích hợp với phòng thật, ứng dụng vẫn phải xác thực và đồng bộ quyền với máy chủ đang chạy phiên bản hỗ trợ nghe bù.
+Thiết kế cho Android trước. iOS triển khai sau. Mobile chưa có triển khai nghe bù. Nhóm có thể viết và kiểm thử luồng cục bộ bằng một `SignalGateway` giả và các nguồn PCM im lặng, không cần mã nguồn backend. Khi tích hợp với phòng thật, ứng dụng vẫn phải xác thực và đồng bộ quyền với máy chủ đang chạy phiên bản hỗ trợ nghe bù.
 
 ## Phạm vi và quyền riêng tư
 
@@ -73,7 +73,7 @@ Ví dụ dữ liệu trong `body` của snapshot hoặc sự kiện
 
 ## Đường đi âm thanh
 
-1. Làm mẫu thử trên thiết bị trước khi chọn thư viện. Kiểm tra SDK WebRTC của nhóm có cung cấp PCM nhận riêng từng track và điều khiển âm lượng đầu ra độc lập. Nếu chỉ có MediaStream và không có PCM, cần bổ sung cầu nối native vào sink nhận audio. Không dùng thu mic, ghi toàn hệ thống hoặc gửi ngược âm thanh lên server để thay thế.
+1. [Đường nhận Android](MEDIA_ARCHITECTURE.md) đã tách `AUDIO` và `SCREEN_AUDIO`. WebRTC đang phát trực tiếp. Bước tiếp theo của tính năng nghe bù là kiểm chứng khả năng lấy PCM sau giải mã theo từng track và điều khiển âm lượng độc lập qua API Dart. Không thu micro hay âm thanh toàn hệ thống để thay thế.
 2. Mỗi nguồn có hàng đợi tối đa 200 ms. Callback nhận chỉ sao chép mẫu. Trên worker riêng, chuẩn hóa 48 kHz mono, 20 ms mỗi khối, 960 mẫu. Trộn theo thời gian và giới hạn biên độ. Bỏ khối quá cũ nếu nghẽn, đánh dấu gián đoạn. Không chờ encoder trên luồng audio hay UI.
 3. Mã hóa Opus mono mục tiêu 32.000 bit/s. Gom thành trang khoảng một giây, gắn giờ đơn điệu và cờ im lặng. Giữ tối đa 600 trang và 3.000.000 byte dữ liệu nén. Cắt theo thời gian ngay cả khi tạm dừng. Tính lại hạn ngay khi ứng dụng thức dậy. Dữ liệu thuần 10 phút bằng 32.000 × 600 ÷ 8 = 2.400.000 byte mỗi phòng, chưa tính codec, cấu trúc lưu, PCM, thiết bị âm thanh và WebRTC.
 4. Dùng chung đồng hồ đơn điệu cho mốc câu hỏi, gọi tên, mất kết nối và con trỏ phát. Giữ tối đa 256 mốc mỗi phòng. Chọn mốc thì lùi 10 giây, giới hạn ở đầu dữ liệu còn giữ. Chỉ lưu nhãn và thời điểm.

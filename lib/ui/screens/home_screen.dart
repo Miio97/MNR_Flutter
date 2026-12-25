@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../controller/room_controller.dart';
 import '../../controller/schedule_controller.dart';
 import '../../main.dart';
 import '../../model/schedule.dart';
@@ -11,8 +10,6 @@ import '../components/room_card.dart';
 import '../components/room_type_selector.dart';
 import '../components/schedule_card.dart';
 import '../components/user_avatar.dart';
-import '../dialogs/create_room_dialog.dart';
-import '../dialogs/join_room_dialog.dart';
 import '../dialogs/schedule_detail_dialog.dart';
 import '../dialogs/schedule_form_dialog.dart';
 import '../theme/app_colors.dart';
@@ -23,7 +20,6 @@ import 'meeting_entry.dart';
 import 'recording_screen.dart';
 import 'schedule_screen.dart';
 import 'settings_screen.dart';
-import 'waiting_room_screen.dart';
 
 /// Khung giao diện chính gồm 5 tab với thanh điều hướng đáy Convex dạng viên thuốc nổi.
 class HomeScreen extends StatefulWidget {
@@ -167,66 +163,6 @@ class _HomeDashboardTab extends StatelessWidget {
     );
   }
 
-  Future<void> _openCreateRoomDialog(BuildContext context) async {
-    final session = SessionScope.of(context);
-    final scope = HomeScope.of(context);
-    final controller = RoomController(
-      session: session,
-      roomSession: scope.roomSession,
-    );
-    try {
-      final result = await showCreateRoomDialog(
-        context,
-        controller: controller,
-      );
-      if (!context.mounted || result == null) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => RoomWaitingScreen(
-            controller: controller,
-            initialRoom: result.room,
-            isHostFlow: true,
-          ),
-        ),
-      );
-      if (context.mounted) {
-        scope.home.refresh();
-      }
-    } finally {
-      controller.dispose();
-    }
-  }
-
-  Future<void> _openJoinRoomDialog(BuildContext context) async {
-    final session = SessionScope.of(context);
-    final scope = HomeScope.of(context);
-    final controller = RoomController(
-      session: session,
-      roomSession: scope.roomSession,
-    );
-    try {
-      final lookup = await showJoinRoomDialog(
-        context,
-        controller: controller,
-      );
-      if (!context.mounted || lookup == null) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => RoomWaitingScreen(
-            controller: controller,
-            initialPreview: lookup.preview,
-            isHostFlow: false,
-          ),
-        ),
-      );
-      if (context.mounted) {
-        scope.home.refresh();
-      }
-    } finally {
-      controller.dispose();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = AppColors.of(context);
@@ -318,8 +254,8 @@ class _HomeDashboardTab extends StatelessWidget {
                 const SizedBox(height: AppDimensions.space16),
                 // Banner minh họa vector + thẻ trắng nổi 3 thao tác nhanh
                 _HeroWithQuickActions(
-                  onCreateRoom: () => _openCreateRoomDialog(context),
-                  onJoinRoom: () => _openJoinRoomDialog(context),
+                  onCreateRoom: () => openRealCreateFlow(context),
+                  onJoinRoom: () => openRealJoinFlow(context),
                   onSchedule: () => _openBookSchedule(context, schedule),
                 ),
                 // Thẻ nổi bật Cuộc họp sắp tới: ẩn hoàn toàn khi không có lịch sắp tới

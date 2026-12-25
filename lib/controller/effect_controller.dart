@@ -21,6 +21,16 @@ final class EffectController extends ChangeNotifier {
             session.storage.saveSetting(id, UserSetting.effects, value),
         session: session,
       );
+  EffectController.offline()
+    : this.connect(
+        api: EffectApi.withRequest(
+          (_, _) async => throw const ApiException('CONNECTION_CLOSED'),
+        ),
+        account: () => null,
+        connected: () => false,
+        read: (_) async => null,
+        write: (_, _) async {},
+      );
   EffectController.connect({
     required EffectApi api,
     required this.account,
@@ -363,10 +373,7 @@ final class EffectController extends ChangeNotifier {
     }
   }
 
-  Map<String, dynamic> recipe({
-    bool preview = false,
-    String Function(String, EffectImage)? asset,
-  }) {
+  Map<String, dynamic> recipe({bool preview = false}) {
     final current = preview ? draft : applied;
     return {
       'amount': preview ? amount : _savedAmount,
@@ -375,10 +382,7 @@ final class EffectController extends ChangeNotifier {
         e.key.code: {
           'id': e.value.id,
           'options': e.value.options,
-          if (selectedImages[e.value.hash] case final image?)
-            'src':
-                asset?.call(e.value.hash!, image) ??
-                'data:${image.mime};base64,${base64Encode(image.data)}',
+          if (selectedImages[e.value.hash] case final image?) 'src': image.data,
         },
     };
   }

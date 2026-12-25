@@ -1,20 +1,24 @@
-# Tham gia cuộc họp · Bản mẫu Flutter
+# Tham gia cuộc họp trên Android
 
 [5 màn trong Figma](https://www.figma.com/design/P85VGLg5L8Oii7AgwVzYWN/MMR_Flutter?node-id=2-86) dùng giao diện sáng, kể cả màn xem trước. Ảnh mẫu và biểu tượng nằm trong `assets/images/join_preview.png` và `assets/icons/join_*.png`.
 
-Tài liệu này mô tả luồng mô phỏng. Để thử **camera thật**, dùng [Khám phá và phòng video](EXPLORE.md) hoặc nút **Tham gia phòng video** trong màn hình nhập mã. Nếu chọn thẻ phòng máy chủ đã tải khi WSS đang kết nối, ứng dụng cũng mở luồng video. Các mã mẫu, phòng tạo cục bộ và luồng lịch mô phỏng vẫn dùng giao diện bản mẫu.
+## Phòng thật và phòng mẫu
+
+Từ **Trang chủ → Tham gia**, dùng mã phòng đang mở hoặc liên kết hợp lệ. Mở phòng từ sảnh, thẻ lịch hoặc **Khám phá → Tham gia phòng video** cũng dẫn đến luồng kiểm tra phòng và phòng chờ khi có phiên máy chủ. Xem [kết nối Java](api/bridge.md) và [Khám phá](EXPLORE.md). Các mã bên dưới dành cho bản mẫu.
+
+`RoomWaitingScreen` cho phép cấp quyền riêng cho từng thiết bị. Xem trước không gửi video, âm thanh hay yêu cầu đăng ký nguồn. Sau khi được duyệt, `MeetingScreen` dùng lại `MediaController` và kích hoạt phát, nhận. Khi mất phiên, ứng dụng ngừng thu. Khi quay lại, người dùng chủ động bật thiết bị. Xem [kiểm thử](MEDIA_TESTING.md).
 
 ## Chạy trên Android
 
 Muốn thử ngay giao diện trong phòng mà không đăng nhập, chạy `flutter run -t lib/meeting_preview.dart` rồi chọn loại phòng.
 
-Từ thư mục MNR_Flutter, chạy `flutter run` để mở ứng dụng chính (`lib/main.dart`). Đăng nhập theo [hướng dẫn dự án](../README.md) hoặc dùng phiên đã được xác minh. Chọn **Trang chủ → Tham gia**. Đăng nhập và tải sảnh dùng dịch vụ hiện có. Các bước trong phòng vẫn chạy bằng dữ liệu mẫu.
+Chạy `flutter run` để mở ứng dụng chính (`lib/main.dart`) và đăng nhập theo [hướng dẫn dự án](../README.md). Các tình huống mô phỏng bên dưới áp dụng cho dữ liệu mẫu.
 
 ## Trước khi vào phòng
 
 Tạo nhanh, tạo và mời, mở thẻ phòng, chọn lịch trên Trang chủ hoặc nhập mã đều đến **Xem trước camera** trước khi mở cuộc họp. Tại đây có thể đổi camera, bật/tắt micro và camera hoặc quay lại. Theo [mẫu JOIN_ROOM](api/examples/requests/ws-join.json), mặc định micro tắt, camera bật. Chỉ khi nhấn nút xác nhận mới dùng hai lựa chọn này trong phòng.
 
-**Chờ phê duyệt** là bước riêng sau khi gửi yêu cầu. Chủ phòng và thành viên được vào trực tiếp không phải chờ duyệt. Bản mẫu mô phỏng phản hồi sau 5 giây. Quay lại hoặc rời phòng chờ sẽ hủy bộ đếm. Khi tích hợp thật phải chờ quyết định của máy chủ theo [tài liệu tham gia](api/meeting.md).
+**Chờ phê duyệt** là bước riêng sau khi gửi yêu cầu. Phòng thật đợi [quyết định của máy chủ](api/meeting.md). Bản mẫu mô phỏng phản hồi sau 5 giây và hủy bộ đếm khi người dùng rời màn hình chờ.
 
 ## Dữ liệu thử
 

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/mock_meeting_controller.dart';
@@ -9,16 +10,58 @@ import '../../model/participant.dart';
 import 'video_tile.dart';
 
 class VideoGrid extends StatelessWidget {
-  const VideoGrid(this.s, this.open, {super.key, required this.wide});
+  VideoGrid(this.s, this.open, {super.key, required this.wide});
   final MockMeetingController s;
   final ValueChanged<Panel> open;
   final bool wide;
+  final Set<String> _renderedTileIds = <String>{};
+
+  Widget? _liveVideoFor(Participant p, {required bool mine}) {
+    final live = s.liveMedia;
+    if (live == null) return null;
+    if (mine) {
+      if (!live.cameraEnabled) return null;
+      final view = live.camera.view;
+      if (view != null) {
+        return RTCVideoView(
+          view,
+          mirror: live.camera.isFrontCamera,
+          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+        );
+      }
+      return ColoredBox(
+        key: const ValueKey('self-live-camera-active'),
+        color: Colors.black87,
+        child: Center(
+          child: Icon(Icons.videocam_rounded, color: videoMint, size: 36),
+        ),
+      );
+    }
+    if (!live.hasRemoteVideo(p.participantId)) return null;
+    final renderer = live.rendererFor(p.participantId);
+    if (renderer != null) {
+      return RTCVideoView(
+        renderer,
+        key: ValueKey('remote-rtc-${p.participantId}'),
+        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+      );
+    }
+    return ColoredBox(
+      key: ValueKey('remote-video-${p.participantId}'),
+      color: Colors.black87,
+      child: Center(
+        child: Icon(Icons.videocam_rounded, color: videoMint, size: 36),
+      ),
+    );
+  }
+
   Widget tile(
     Participant p, {
     bool small = false,
     double radius = 20,
     String? caption,
   }) {
+    _renderedTileIds.add(p.participantId);
     final mine = p.participantId == s.selfId;
     return VideoTile(
       p,
@@ -31,6 +74,7 @@ class VideoGrid extends StatelessWidget {
       effect: mine ? s.effect : 0,
       strength: s.intensity,
       background: mine ? s.background : 0,
+      liveVideo: _liveVideoFor(p, mine: mine),
     );
   }
 
@@ -243,6 +287,27 @@ class VideoGrid extends StatelessWidget {
 
   Widget slide(bool talk) {
     final share = s.sharing;
+    final remote = s.liveMedia?.remoteScreen;
+    if (remote != null) {
+      return ColoredBox(
+        color: Colors.black,
+        child: RTCVideoView(
+          remote,
+          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+        ),
+      );
+    }
+    if (share && s.liveMedia != null) {
+      return const ColoredBox(
+        color: Colors.black87,
+        child: Center(
+          child: Text(
+            'Bạn đang chia sẻ màn hình',
+            style: TextStyle(color: Colors.white),
+          ),
+        ),
+      );
+    }
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -406,7 +471,9 @@ class VideoGrid extends StatelessWidget {
       children: [
         if (s.sharing) ...[
           label(
-            '${s.shareAppOnly ? "Một ứng dụng" : "Toàn màn hình"} · ${s.shareAudio ? "Có âm thanh mẫu" : "Không âm thanh"}',
+            s.isLiveRoom
+                ? 'Chia sẻ màn hình qua Android'
+                : '${s.shareAppOnly ? "Một ứng dụng" : "Toàn màn hình"} · ${s.shareAudio ? "Có âm thanh mẫu" : "Không âm thanh"}',
             size: 12,
             color: muted,
           ),
@@ -549,32 +616,66 @@ class VideoGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (s.sharing) return stage(false);
-    return switch (s.demo.type) {
-      RoomType.social => social(context),
-      RoomType.personal => Stack(
-        fit: StackFit.expand,
-        children: [
-          Flex(
-            direction: wide ? Axis.horizontal : Axis.vertical,
-            spacing: 8,
-            children: [
-              for (final p in s.members.take(2))
-                Expanded(
-                  child: tile(
-                    p,
-                    radius: 25,
-                    caption: p == s.self ? '${p.displayName} (Bạn)' : null,
+    _renderedTileIds.clear();
+    final Widget layout;
+    if (s.sharing || s.liveMedia?.remoteScreen != null) {
+      layout = stage(false);
+    } else {
+      layout = switch (s.demo.type) {
+        RoomType.social => social(context),
+        RoomType.personal => Stack(
+          fit: StackFit.expand,
+          children: [
+            Flex(
+              direction: wide ? Axis.horizontal : Axis.vertical,
+              spacing: 8,
+              children: [
+                for (final p in s.members.take(2))
+                  Expanded(
+                    child: tile(
+                      p,
+                      radius: 25,
+                      caption: p == s.self ? '${p.displayName} (Bạn)' : null,
+                    ),
                   ),
-                ),
-            ],
-          ),
-          tag('957ec7e8', 'Cuộc gọi riêng'),
-        ],
-      ),
-      RoomType.classroom => stage(false),
-      RoomType.webinar => stage(true),
-      _ => team(),
-    };
+              ],
+            ),
+            tag('957ec7e8', 'Cuộc gọi riêng'),
+          ],
+        ),
+        RoomType.classroom => stage(false),
+        RoomType.webinar => stage(true),
+        _ => team(),
+      };
+    }
+
+    final live = s.liveMedia;
+    if (live == null) return layout;
+
+    // Đối với các ô thành viên được dựng thông qua LayoutBuilder/GridView.builder (ví dụ SOCIAL),
+    // hoặc các bố cục dựng trực tiếp, tính toán tập thành viên khác đang hiển thị và ô tiêu điểm.
+    final visibleRemotes = s.demo.type == RoomType.social
+        ? {
+            for (final p in s.members.take(12))
+              if (p.participantId != s.selfId) p.participantId,
+          }
+        : {
+            for (final id in _renderedTileIds)
+              if (id != s.selfId) id,
+          };
+    final speakerId = s.speaker.participantId;
+    final highPriorityId = speakerId != s.selfId
+        ? speakerId
+        : (visibleRemotes.length == 1 ? visibleRemotes.first : null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!live.closed) {
+        live.updateViewport(
+          visibleParticipantIds: visibleRemotes,
+          highPriorityParticipantId: highPriorityId,
+        );
+      }
+    });
+
+    return layout;
   }
 }
