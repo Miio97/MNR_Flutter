@@ -81,6 +81,8 @@ class HomeScope extends InheritedWidget {
 }
 
 class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
+  final _navigator = GlobalKey<NavigatorState>();
+  int? _previousUser;
   late final AppConfig config;
   late final SessionService session;
   late final AvatarCacheService avatarCache;
@@ -97,6 +99,8 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     super.initState();
     config = AppConfig();
     session = widget.createSession?.call(config) ?? SessionService(config);
+    _previousUser = session.user?.id;
+    session.addListener(_checkSession);
     avatarCache = AvatarCacheService(config);
     homeController = HomeController(session: session);
     effectController = EffectController(session);
@@ -119,6 +123,18 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     unawaited(session.restore());
   }
 
+  // A pushed profile, form or dialog can outlive the signed-in home widget.
+  void _checkSession() {
+    final previous = _previousUser;
+    _previousUser = session.user?.id;
+    if (previous == null || previous == _previousUser) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && session.user?.id != previous) {
+        _navigator.currentState?.popUntil((route) => route.isFirst);
+      }
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
@@ -130,6 +146,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    session.removeListener(_checkSession);
     roomSessionService.dispose();
     settingsController.dispose();
     notificationController.dispose();
@@ -157,6 +174,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
           listenable: settingsController,
           builder: (context, _) {
             return MaterialApp(
+              navigatorKey: _navigator,
               title: AppConfig.name,
               debugShowCheckedModeBanner: false,
               theme: AppTheme.light,

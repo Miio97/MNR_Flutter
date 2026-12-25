@@ -15,6 +15,7 @@ import '../dialogs/schedule_form_dialog.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
+import 'account_screen.dart';
 import 'explore_screen.dart';
 import 'meeting_entry.dart';
 import 'recording_screen.dart';
@@ -172,6 +173,7 @@ class _HomeDashboardTab extends StatelessWidget {
       scope.home,
       scope.schedule,
       scope.notification,
+      scope.settings,
     ]);
 
     return SafeArea(
@@ -211,10 +213,17 @@ class _HomeDashboardTab extends StatelessWidget {
                 // Thanh chào người dùng + thông báo
                 Row(
                   children: [
-                    UserAvatar(
-                      initials: account.initials,
-                      imageBytes: account.avatarBytes,
-                      size: AppDimensions.avatarMedium,
+                    IconButton(
+                      tooltip: 'Mở hồ sơ',
+                      padding: EdgeInsets.zero,
+                      onPressed: account.signedIn
+                          ? () => AccountScreen.open(context, account)
+                          : null,
+                      icon: UserAvatar(
+                        initials: account.initials,
+                        imageBytes: account.avatarBytes,
+                        size: AppDimensions.avatarMedium,
+                      ),
                     ),
                     const SizedBox(width: AppDimensions.space12),
                     Expanded(
@@ -241,7 +250,9 @@ class _HomeDashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(width: AppDimensions.space8),
                     _NotificationBellButton(
-                      hasUnread: notification.hasUnread,
+                      hasUnread:
+                          scope.settings.showNotificationBadge &&
+                          notification.hasUnread,
                       onTap: () => _showMessage(
                         context,
                         notification.hasUnread
@@ -312,9 +323,8 @@ class _HomeDashboardTab extends StatelessWidget {
                     ScheduleCard(
                       schedule: todayMeetings[i],
                       dayLabel: 'Hôm nay',
-                      icon: RoomTypeMeta.fromCode(
-                        todayMeetings[i].roomType,
-                      ).icon,
+                      icon: RoomTypeMeta.fromCode(todayMeetings[i].roomType)
+                          .icon,
                       onTap: () => _openScheduleDetail(
                         context,
                         schedule,

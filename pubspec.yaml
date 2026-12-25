@@ -21,6 +21,7 @@ dependencies:
   flutter_foreground_task: ^11.0.3
   permission_handler: ^13.1.1
   crypto: ^3.0.8
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

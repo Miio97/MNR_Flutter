@@ -52,6 +52,10 @@ class _AppTextFieldState extends State<AppTextField> {
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 360;
+    final colors = AppColors.of(context);
+    final error = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFFFFA5A1)
+        : AppColors.error;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -61,7 +65,7 @@ class _AppTextFieldState extends State<AppTextField> {
             fontSize: compact ? 13 : 14.5,
             height: 1.35,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: colors.textPrimary,
             letterSpacing: 0,
           ),
         ),
@@ -94,23 +98,23 @@ class _AppTextFieldState extends State<AppTextField> {
             enableSuggestions: !widget.password,
             style: TextStyle(
               fontSize: compact ? 13 : 14.5,
-              color: AppColors.ink,
+              color: colors.textPrimary,
               height: 1.4,
               letterSpacing: 0,
             ),
             decoration: InputDecoration(
               filled: true,
-              fillColor: Colors.white,
+              fillColor: colors.surface,
               hintText: widget.hint,
               helperText: widget.helper,
               helperMaxLines: 4,
-              helperStyle: const TextStyle(
-                color: AppColors.muted,
+              helperStyle: TextStyle(
+                color: colors.textSecondary,
                 fontSize: 12.5,
                 height: 1.4,
               ),
-              hintStyle: const TextStyle(
-                color: AppColors.muted,
+              hintStyle: TextStyle(
+                color: colors.textSecondary,
                 fontWeight: FontWeight.w400,
               ),
               contentPadding: EdgeInsets.symmetric(
@@ -122,17 +126,13 @@ class _AppTextFieldState extends State<AppTextField> {
                 minHeight: 44,
               ),
               isDense: true,
-              border: _border(AppColors.border),
-              enabledBorder: _border(AppColors.border),
-              disabledBorder: _border(AppColors.border),
-              focusedBorder: _border(AppColors.primary),
-              errorBorder: _border(const Color(0xFFE24A51)),
-              focusedErrorBorder: _border(AppColors.error),
-              errorStyle: const TextStyle(
-                color: AppColors.error,
-                fontSize: 12.5,
-                height: 1.35,
-              ),
+              border: _border(colors.border),
+              enabledBorder: _border(colors.border),
+              disabledBorder: _border(colors.border),
+              focusedBorder: _border(colors.primary),
+              errorBorder: _border(error),
+              focusedErrorBorder: _border(error),
+              errorStyle: TextStyle(color: error, fontSize: 12.5, height: 1.35),
               errorMaxLines: 3,
               suffixIcon: widget.password
                   ? IconButton(
@@ -142,7 +142,7 @@ class _AppTextFieldState extends State<AppTextField> {
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
                       ),
-                      color: AppColors.muted,
+                      color: colors.textSecondary,
                       visualDensity: compact
                           ? VisualDensity.compact
                           : VisualDensity.standard,

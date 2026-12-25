@@ -99,11 +99,17 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
     if (widget.mediaController != null) {
       _media = widget.mediaController!;
     } else {
-      final scopeEffects = HomeScope.maybeOf(context)?.effects;
+      final scope = HomeScope.maybeOf(context);
       final effects =
-          scopeEffects ??
+          scope?.effects ??
           (_ownedEffects = EffectController(widget.controller.session));
-      _media = MediaController(effects, roomSession: _roomSession);
+      _media = MediaController(
+        effects,
+        roomSession: _roomSession,
+        initialFrontCamera: scope?.settings.frontCamera ?? true,
+        initialInputId: scope?.settings.inputId,
+        initialOutputId: scope?.settings.outputId,
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) effects.activate();
       });

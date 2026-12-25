@@ -38,7 +38,7 @@ class AppButton extends StatelessWidget {
         backgroundColor: background,
         foregroundColor: foreground,
         disabledBackgroundColor: loading ? background : null,
-        disabledForegroundColor: loading ? foreground : null,
+        disabledForegroundColor: loading ? foreground : tokens.textSecondary,
         elevation: 0,
         textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(
           fontSize: compact ? 13.5 : 14.5,
@@ -62,7 +62,11 @@ class AppButton extends StatelessWidget {
               ),
             )
           else if (icon != null)
-            Icon(icon, color: foreground, size: 19),
+            Icon(
+              icon,
+              color: onPressed == null ? tokens.textSecondary : foreground,
+              size: 19,
+            ),
           if (loading || icon != null) const SizedBox(width: 8),
           Flexible(child: Text(label, textAlign: TextAlign.center)),
         ],

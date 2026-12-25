@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -16,44 +17,77 @@ abstract interface class AudioHardwareGateway {
   Future<void> stopStream(MediaStream? stream);
 }
 
-final class _WebRtcAudioGateway implements AudioHardwareGateway {
+/// Định tuyến riêng từng đầu ra khi nền tảng hỗ trợ.
+abstract interface class AudioRoutingGateway implements AudioHardwareGateway {
+  Future<List<MediaDeviceOption>> enumerateAudioOutputs();
+  Future<void> selectAudioOutput(String deviceId);
+  Stream<void> get deviceChanges;
+}
+
+final class _WebRtcAudioGateway implements AudioRoutingGateway {
   const _WebRtcAudioGateway();
 
-  static String _friendlyMicLabel(String rawLabel, int index) {
-    final trimmed = rawLabel.trim();
-    final lower = trimmed.toLowerCase();
-    if (lower.contains('bluetooth')) return 'Micro Bluetooth';
-    if (lower.contains('wired') || lower.contains('headset')) {
-      return 'Micro tai nghe';
-    }
-    if (lower.contains('speakerphone')) return 'Micro loa ngoài';
-    if (lower.contains('earpiece') ||
-        lower.contains('builtin') ||
-        lower == 'default') {
-      return 'Micro trên máy';
-    }
-    if (trimmed.isNotEmpty) return trimmed;
-    return index == 0 ? 'Micro mặc định' : 'Micro ${index + 1}';
-  }
-
   static bool get _isHeadlessTest => !Platform.isAndroid && !Platform.isIOS;
+
+  // flutter_webrtc chỉ cung cấp một callback cho toàn ứng dụng.
+  static final _changes = StreamController<void>.broadcast(
+    onListen: () => navigator.mediaDevices.ondevicechange = _changed,
+    onCancel: () {
+      if (navigator.mediaDevices.ondevicechange == _changed) {
+        navigator.mediaDevices.ondevicechange = null;
+      }
+    },
+  );
+  static void _changed(dynamic event) => _changes.add(null);
+
+  @override
+  Stream<void> get deviceChanges =>
+      _isHeadlessTest ? const Stream.empty() : _changes.stream;
+
+  Future<List<MediaDeviceOption>> _devices({required bool input}) async {
+    // Chỉ đọc danh sách. Không xin quyền thu hoặc mở luồng trong Cài đặt.
+    final devices = await Helper.enumerateDevices(
+      input ? 'audioinput' : 'audiooutput',
+    );
+    final seen = <String>{};
+    return [
+      for (final d in devices)
+        if (d.deviceId.isNotEmpty && seen.add(d.deviceId))
+          MediaDeviceOption(
+            deviceId: d.deviceId,
+            label: Platform.isIOS && d.label.isNotEmpty
+                ? d.label
+                : input
+                ? AudioService.inputLabel(d.deviceId)
+                : AudioService.outputLabel(d.deviceId),
+          ),
+    ];
+  }
 
   @override
   Future<List<MediaDeviceOption>> enumerateAudioInputs() async {
     if (_isHeadlessTest) {
       return const [
-        MediaDeviceOption(deviceId: 'mic_default', label: 'Micro mặc định'),
+        MediaDeviceOption(deviceId: 'microphone-', label: 'Mic chính'),
       ];
     }
-    final all = await navigator.mediaDevices.enumerateDevices();
-    final audios = all.where((d) => d.kind == 'audioinput').toList();
-    return List.unmodifiable([
-      for (int i = 0; i < audios.length; i++)
-        MediaDeviceOption(
-          deviceId: audios[i].deviceId,
-          label: _friendlyMicLabel(audios[i].label, i),
-        ),
-    ]);
+    return _devices(input: true);
+  }
+
+  @override
+  Future<List<MediaDeviceOption>> enumerateAudioOutputs() async {
+    if (_isHeadlessTest) {
+      return const [
+        MediaDeviceOption(deviceId: 'speaker', label: 'Loa ngoài'),
+        MediaDeviceOption(deviceId: 'earpiece', label: 'Loa thoại'),
+      ];
+    }
+    return _devices(input: false);
+  }
+
+  @override
+  Future<void> selectAudioOutput(String deviceId) async {
+    if (!_isHeadlessTest) await Helper.selectAudioOutput(deviceId);
   }
 
   @override
@@ -118,11 +152,58 @@ final class _WebRtcAudioGateway implements AudioHardwareGateway {
 
 /// Quản lý micro thu âm, chọn thiết bị thu và điều khiển Loa ngoài / Loa thoại.
 final class AudioService extends ChangeNotifier {
-  AudioService({AudioHardwareGateway? gateway, bool initialSpeakerphone = true})
-    : _gateway = gateway ?? const _WebRtcAudioGateway(),
-      _speakerphoneOn = initialSpeakerphone;
+  AudioService({
+    AudioHardwareGateway? gateway,
+    bool initialSpeakerphone = true,
+    String? initialInputId,
+    String? initialOutputId,
+  }) : _gateway = gateway ?? const _WebRtcAudioGateway(),
+       _preferredInputId = initialInputId ?? 'auto',
+       _privateOutputId =
+           initialOutputId == null || initialOutputId == 'speaker'
+           ? 'auto'
+           : initialOutputId,
+       _speakerphoneOn = initialOutputId == null
+           ? initialSpeakerphone
+           : initialOutputId == 'speaker';
+
+  static Future<List<MediaDeviceOption>> loadInputs() =>
+      const _WebRtcAudioGateway().enumerateAudioInputs();
+
+  static Future<List<MediaDeviceOption>> loadOutputs() =>
+      const _WebRtcAudioGateway().enumerateAudioOutputs();
+
+  // Android flutter_webrtc 1.8 dùng microphone-<address> cho mic tích hợp
+  // và dùng cùng mã loại cho đầu thu và đầu phát của tai nghe.
+  static String inputLabel(String id) => switch (id) {
+    'auto' => 'Tự động',
+    'bluetooth' => 'Mic Bluetooth',
+    'wired-headset' => 'Mic tai nghe có dây',
+    'microphone-bottom' => 'Mic dưới',
+    'microphone-top' => 'Mic trên',
+    'microphone-back' => 'Mic sau',
+    'microphone-front' => 'Mic trước',
+    'builtin' => 'Mic trên máy',
+    'microphone-' => 'Mic chính',
+    _ when id.startsWith('microphone-') =>
+      'Mic trên máy (${id.substring('microphone-'.length)})',
+    _ => 'Mic thiết bị',
+  };
+
+  static String outputLabel(String id) => switch (id) {
+    'speaker' => 'Loa ngoài',
+    'earpiece' => 'Loa thoại',
+    'bluetooth' => 'Tai nghe Bluetooth',
+    'wired-headset' => 'Tai nghe có dây',
+    _ => 'Tự động',
+  };
 
   final AudioHardwareGateway _gateway;
+  final String _privateOutputId;
+  String _preferredInputId;
+  StreamSubscription<void>? _deviceChanges;
+  String? _lastRequestedRoute;
+  int _routeGeneration = 0;
 
   List<MediaDeviceOption> _devices = const [];
   String? _selectedDeviceId;
@@ -133,7 +214,22 @@ final class AudioService extends ChangeNotifier {
   bool _busy = false;
   bool _disposed = false;
 
-  List<MediaDeviceOption> get devices => _devices;
+  // Phòng chờ chỉ hiển thị một mic tích hợp. WebRTC vẫn nhận ID phần cứng.
+  List<MediaDeviceOption> get devices {
+    final seen = <String>{};
+    return [
+      for (final device in _devices)
+        if (device.deviceId.startsWith('microphone-')) ...[
+          if (seen.add('builtin'))
+            MediaDeviceOption(
+              deviceId: device.deviceId,
+              label: inputLabel('builtin'),
+            ),
+        ] else if (seen.add(device.deviceId))
+          device,
+    ];
+  }
+
   String? get selectedDeviceId => _selectedDeviceId;
   MediaStream? get stream => _stream;
   bool get enabled => _enabled;
@@ -152,19 +248,83 @@ final class AudioService extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Liệt kê các thiết bị thu âm hiện có.
+  String? _resolveInput() {
+    final ids = _devices.map((d) => d.deviceId);
+    if (ids.contains(_preferredInputId)) return _preferredInputId;
+    final builtIn = ids.where((id) => id.startsWith('microphone-')).firstOrNull;
+    if ((_preferredInputId == 'builtin' ||
+            _preferredInputId.startsWith('microphone-')) &&
+        builtIn != null) {
+      return builtIn;
+    }
+    if (!_speakerphoneOn && _privateOutputId != 'earpiece') {
+      if (ids.contains(_privateOutputId)) return _privateOutputId;
+      if (ids.contains('bluetooth')) return 'bluetooth';
+      if (ids.contains('wired-headset')) return 'wired-headset';
+    }
+    return builtIn ?? ids.firstOrNull;
+  }
+
+  /// Giữ ưu tiên khi tháo tai nghe, chỉ đổi thiết bị đang dùng.
   Future<void> refreshDevices() async {
     if (_disposed) return;
     try {
       final list = await _gateway.enumerateAudioInputs();
       if (_disposed) return;
       _devices = list;
-      if (_devices.isNotEmpty &&
-          !_devices.any((d) => d.deviceId == _selectedDeviceId)) {
-        _selectedDeviceId = _devices.first.deviceId;
-      }
+      final inputId = _resolveInput();
+      final changed = inputId != _selectedDeviceId;
+      _selectedDeviceId = inputId;
       _publish();
+      if (changed && _enabled && inputId != null) {
+        await _gateway.selectAudioInput(inputId);
+      }
     } catch (_) {}
+  }
+
+  Future<void> applyOutput() => _routeOutput(force: true);
+
+  Future<void> _routeOutput({required bool force}) async {
+    if (_disposed) return;
+    final generation = ++_routeGeneration;
+    final gateway = _gateway;
+    var route = _speakerphoneOn ? 'speaker' : 'auto';
+    if (gateway is AudioRoutingGateway) {
+      _deviceChanges ??= gateway.deviceChanges.listen((_) {
+        unawaited(refreshDevices());
+        unawaited(_routeOutput(force: false));
+      });
+      if (!_speakerphoneOn) {
+        try {
+          final ids = (await gateway.enumerateAudioOutputs()).map(
+            (d) => d.deviceId,
+          );
+          route = [
+            _privateOutputId,
+            'bluetooth',
+            'wired-headset',
+            'earpiece',
+          ].firstWhere(ids.contains, orElse: () => 'auto');
+        } catch (_) {
+          // Để hệ thống định tuyến khi chưa đọc được danh sách đầu ra.
+        }
+      }
+    }
+    if (_disposed || generation != _routeGeneration) return;
+    // AudioSwitch cũng báo thay đổi do chính lệnh chọn đầu ra vừa gửi.
+    if (!force && route == _lastRequestedRoute) return;
+    _lastRequestedRoute = route;
+    if (gateway is AudioRoutingGateway &&
+        route != 'auto' &&
+        route != 'speaker') {
+      try {
+        await gateway.selectAudioOutput(route);
+        return;
+      } catch (_) {
+        if (_disposed || generation != _routeGeneration) return;
+      }
+    }
+    await gateway.setSpeakerphoneOn(_speakerphoneOn);
   }
 
   /// Bật hoặc tắt chế độ Loa ngoài (`true`: Loa ngoài, `false`: Loa thoại / Tai nghe).
@@ -172,7 +332,8 @@ final class AudioService extends ChangeNotifier {
     if (_disposed) return;
     _speakerphoneOn = enabled;
     _publish();
-    await _gateway.setSpeakerphoneOn(enabled);
+    await applyOutput();
+    await refreshDevices();
   }
 
   /// Chuyển đổi nhanh Loa ngoài ↔ Loa thoại / Tai nghe.
@@ -186,11 +347,9 @@ final class AudioService extends ChangeNotifier {
     _publish();
 
     try {
+      if (deviceId != null) _preferredInputId = deviceId;
       await refreshDevices();
-      if (deviceId != null) {
-        _selectedDeviceId = deviceId;
-      }
-      await _gateway.setSpeakerphoneOn(_speakerphoneOn);
+      if (_disposed || generation != _generation) return false;
       final oldStream = _stream;
       final nextStream = await _gateway.openAudioStream(
         deviceId: _selectedDeviceId,
@@ -204,8 +363,10 @@ final class AudioService extends ChangeNotifier {
       if (oldStream != null && oldStream != nextStream) {
         await _gateway.stopStream(oldStream);
       }
+      // Android kích hoạt AudioSwitch khi mở luồng âm thanh.
+      await applyOutput();
       await refreshDevices();
-      return true;
+      return !_disposed && generation == _generation && _enabled;
     } catch (_) {
       _enabled = _stream != null;
       return false;
@@ -230,18 +391,21 @@ final class AudioService extends ChangeNotifier {
 
   /// Chuyển sang thiết bị thu âm khác theo [deviceId].
   Future<void> selectDevice(String deviceId) async {
-    if (_disposed || _selectedDeviceId == deviceId) return;
-    _selectedDeviceId = deviceId;
-    _publish();
-    if (_enabled) {
-      await enable(deviceId: deviceId);
-    } else {
-      await _gateway.selectAudioInput(deviceId);
-    }
+    if (_disposed || _preferredInputId == deviceId) return;
+    _preferredInputId = deviceId;
+    await refreshDevices();
+  }
+
+  void _stopRouting() {
+    _routeGeneration++;
+    _lastRequestedRoute = null;
+    unawaited(_deviceChanges?.cancel());
+    _deviceChanges = null;
   }
 
   /// Giải phóng hoàn toàn stream thu âm khi rời phòng.
   Future<void> releaseAll() async {
+    _stopRouting();
     _generation++;
     final oldStream = _stream;
     _stream = null;
@@ -254,6 +418,7 @@ final class AudioService extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _stopRouting();
     _generation++;
     final oldStream = _stream;
     _stream = null;
