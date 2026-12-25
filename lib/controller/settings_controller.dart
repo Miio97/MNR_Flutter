@@ -6,38 +6,74 @@ import '../api/api_exception.dart';
 import '../services/session_service.dart';
 import '../services/storage_service.dart';
 
-/// Quản lý tùy chọn giao diện, ngôn ngữ (lưu theo `userId` qua `StorageService`) và đăng xuất phiên.
+/// Tùy chọn cục bộ của từng tài khoản trên từng máy chủ.
 final class SettingsController extends ChangeNotifier {
   SettingsController({required SessionService session, StorageService? storage})
-    : _session = session,
-      _storage = storage ?? session.storage {
+    : this.withPreferences(
+        session: session,
+        read: (storage ?? session.storage).readSetting,
+        write: (storage ?? session.storage).saveSetting,
+      );
+
+  SettingsController.withPreferences({
+    required this._session,
+    required this._read,
+    required this._write,
+  }) {
     _session.addListener(_onSessionChanged);
     _onSessionChanged();
   }
 
   final SessionService _session;
-  final StorageService _storage;
+  final Future<String?> Function(int, UserSetting) _read;
+  final Future<void> Function(int, UserSetting, String) _write;
+  final _values = <UserSetting, String>{};
+  final _unsaved = <UserSetting>{};
+  Future<void> _writes = Future.value();
+  Future<void> _ready = Future.value();
 
-  ThemeMode _themeMode = ThemeMode.light;
-  String _language = 'vi';
   int? _activeUserId;
   int _generation = 0;
   bool _loggingOut = false;
   bool _disposed = false;
   ApiException? _lastError;
 
-  ThemeMode get themeMode => _themeMode;
-  String get language => _language;
+  Future<void> get ready => _ready;
+  ThemeMode get themeMode => switch (_values[UserSetting.theme]) {
+    'dark' => ThemeMode.dark,
+    'system' => ThemeMode.system,
+    _ => ThemeMode.light,
+  };
+  String get language => _values[UserSetting.language] ?? 'vi';
+  bool get frontCamera => _values[UserSetting.camera] != 'back';
+  // Các bản trước lưu 'auto' hoặc ID của từng mic tích hợp trên máy.
+  static String _micType(String? id) =>
+      id == 'wired-headset' || id == 'bluetooth' ? id! : 'builtin';
+  String get inputId => _micType(_values[UserSetting.microphone]);
+
+  // Giữ khóa cũ để đọc được cả lựa chọn bật/tắt loa ngoài trước đây.
+  String get outputId => switch (_values[UserSetting.speakerphone]) {
+    'false' || 'auto' => 'auto',
+    'earpiece' ||
+    'wired-headset' ||
+    'bluetooth' => _values[UserSetting.speakerphone]!,
+    _ => 'speaker',
+  };
+  bool get speakerphone => outputId == 'speaker';
+  bool get showNotificationBadge =>
+      _values[UserSetting.notificationBadge] != 'false';
   bool get loggingOut => _loggingOut;
   ApiException? get lastError => _lastError;
+  ApiException? get preferenceError =>
+      _unsaved.isEmpty ? null : const ApiException('STORAGE_ERROR');
 
-  String get themeModeLabel => switch (_themeMode) {
+  String get themeModeLabel => switch (themeMode) {
     ThemeMode.light => 'Sáng',
     ThemeMode.dark => 'Tối',
-    ThemeMode.system => 'Sáng, tối hoặc theo hệ thống',
+    ThemeMode.system => 'Theo hệ thống',
   };
 
-  String get languageLabel => switch (_language) {
+  String get languageLabel => switch (language) {
     'en' => 'English',
     _ => 'Tiếng Việt',
   };
@@ -51,61 +87,79 @@ final class SettingsController extends ChangeNotifier {
     if (userId == _activeUserId) return;
     _activeUserId = userId;
     _generation++;
-    if (userId != null) {
-      unawaited(_loadUserPreferences(userId, _generation));
-    } else {
-      _themeMode = ThemeMode.light;
-      _language = 'vi';
-      _publish();
-    }
+    _values.clear();
+    _unsaved.clear();
+    _ready = userId == null
+        ? Future.value()
+        : _loadUserPreferences(userId, _generation);
+    _publish();
   }
 
   Future<void> _loadUserPreferences(int userId, int generation) async {
-    try {
-      final savedTheme = await _storage.readSetting(userId, UserSetting.theme);
-      final savedLanguage = await _storage.readSetting(
-        userId,
-        UserSetting.language,
-      );
-      if (_disposed || generation != _generation) return;
-      if (savedTheme != null) {
-        _themeMode = _parseThemeMode(savedTheme);
-      }
-      if (savedLanguage != null && savedLanguage.isNotEmpty) {
-        _language = savedLanguage;
-      }
-      _publish();
-    } catch (_) {
-      // Giữ cấu hình hiện tại nếu bộ nhớ cục bộ tạm lỗi.
-    }
+    await _writes;
+    if (_disposed || generation != _generation) return;
+    const keys = [
+      UserSetting.theme,
+      UserSetting.language,
+      UserSetting.camera,
+      UserSetting.microphone,
+      UserSetting.speakerphone,
+      UserSetting.notificationBadge,
+    ];
+    await Future.wait(
+      keys.map((key) async {
+        try {
+          final value = await _read(userId, key);
+          if (_disposed ||
+              generation != _generation ||
+              value == null ||
+              value.isEmpty) {
+            return;
+          }
+          // Không ghi đè lựa chọn vừa sửa khi thao tác đọc trả về chậm.
+          _values.putIfAbsent(key, () => value);
+        } catch (_) {
+          // Khi một khóa lỗi, các tùy chọn còn lại vẫn được nạp.
+        }
+      }),
+    );
+    if (!_disposed && generation == _generation) _publish();
   }
 
-  Future<void> setThemeMode(ThemeMode mode) async {
-    if (_disposed) return;
-    _themeMode = mode;
-    _publish();
-    final userId = _session.user?.id;
-    if (userId != null) {
-      try {
-        await _storage.saveSetting(
-          userId,
-          UserSetting.theme,
-          _encodeThemeMode(mode),
-        );
-      } catch (_) {}
-    }
-  }
+  Future<void> setThemeMode(ThemeMode mode) =>
+      _save(UserSetting.theme, mode.name);
+  Future<void> setLanguage(String code) => _save(UserSetting.language, code);
+  Future<void> setFrontCamera(bool front) =>
+      _save(UserSetting.camera, front ? 'front' : 'back');
+  Future<void> setInputId(String id) =>
+      _save(UserSetting.microphone, _micType(id));
+  Future<void> setOutputId(String id) => _save(UserSetting.speakerphone, id);
+  Future<void> setSpeakerphone(bool on) => setOutputId(on ? 'speaker' : 'auto');
+  Future<void> setShowNotificationBadge(bool show) =>
+      _save(UserSetting.notificationBadge, show.toString());
 
-  Future<void> setLanguage(String code) async {
-    if (_disposed || code.isEmpty) return;
-    _language = code;
+  Future<void> _save(UserSetting key, String value) async {
+    if (_disposed || value.isEmpty) return;
+    final userId = _activeUserId;
+    final generation = _generation;
+    _values[key] = value;
     _publish();
-    final userId = _session.user?.id;
-    if (userId != null) {
+    if (userId == null) return;
+    // Ghi theo thứ tự thao tác, kể cả khi người dùng đổi tài khoản ngay sau đó.
+    _writes = _writes.then((_) async {
+      bool saved;
       try {
-        await _storage.saveSetting(userId, UserSetting.language, code);
-      } catch (_) {}
-    }
+        await _write(userId, key, value);
+        saved = true;
+      } catch (_) {
+        saved = false;
+      }
+      if (_disposed || generation != _generation || _values[key] != value) {
+        return;
+      }
+      if (saved ? _unsaved.remove(key) : _unsaved.add(key)) _publish();
+    });
+    await _writes;
   }
 
   /// Đổi tài khoản nhưng vẫn giữ phiên đã lưu trên thiết bị (theo docs/api/bridge.md).
@@ -153,18 +207,6 @@ final class SettingsController extends ChangeNotifier {
       }
     }
   }
-
-  static ThemeMode _parseThemeMode(String value) => switch (value) {
-    'dark' => ThemeMode.dark,
-    'system' => ThemeMode.system,
-    _ => ThemeMode.light,
-  };
-
-  static String _encodeThemeMode(ThemeMode mode) => switch (mode) {
-    ThemeMode.dark => 'dark',
-    ThemeMode.system => 'system',
-    ThemeMode.light => 'light',
-  };
 
   @override
   void dispose() {

@@ -310,6 +310,11 @@ void main() {
         );
         expect(find.text('4'), findsOneWidget);
 
+        await settings.setShowNotificationBadge(false);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('home-notification-badge')), findsNothing);
+        expect(notification.unreadCount, 4);
+
         // Bấm nút chuông mở màn hình Thông báo
         await tester.tap(find.byKey(const Key('home-notification-bell')));
         await tester.pumpAndSettle();
