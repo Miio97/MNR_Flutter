@@ -124,6 +124,10 @@ final class _FakePermissionGateway implements PermissionGateway {
   }
 
   @override
+  Future<DevicePermissionResult> ensureBluetoothConnect() async =>
+      DevicePermissionResult.granted;
+
+  @override
   Future<bool> openSettings() async {
     openedSettings++;
     return true;

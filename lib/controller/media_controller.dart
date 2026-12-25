@@ -31,15 +31,26 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     this.roomSession,
     PermissionService? permission,
     AudioService? audio,
+    bool initialFrontCamera = true,
+    bool initialSpeakerphone = true,
+    String? initialInputId,
+    String? initialOutputId,
     CameraService Function(void Function(CameraMessage))? createCamera,
     MediaApi Function(SignalGateway signal, String roomId)? createMediaApi,
     this._remoteVideoGateway,
     bool activateRoomImmediately = false,
   }) : _ownsEffects = false,
        permission = permission ?? PermissionService(),
-       audio = audio ?? AudioService(),
+       audio =
+           audio ??
+           AudioService(
+             initialSpeakerphone: initialSpeakerphone,
+             initialInputId: initialInputId,
+             initialOutputId: initialOutputId,
+           ),
        _createMediaApi = createMediaApi ?? MediaApi.new,
        _roomMediaActive = activateRoomImmediately {
+    _front = initialFrontCamera;
     _init(createCamera);
   }
 
@@ -146,6 +157,8 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     CameraService Function(void Function(CameraMessage))? createCamera,
   ) {
     camera = (createCamera ?? CameraService.new)(_message);
+    // Chỉ đặt hướng mặc định, không xin quyền hoặc bật camera.
+    if (camera.selectedDeviceId == null) camera.isFrontCamera = _front;
     audio.addListener(_notify);
     _user = session?.user?.id;
     session?.addListener(_identity);
@@ -590,6 +603,10 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         .firstOrNull;
     if (matched != null) {
       _front = matched.isFrontFacing;
+      if (!enabled && !_wantCamera) {
+        camera.selectedDeviceId = matched.deviceId;
+        camera.isFrontCamera = _front;
+      }
     }
     _notify();
     if (enabled || _wantCamera) {
@@ -640,7 +657,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     final changedMode = !_roomMediaActive || _inMeetingView != inMeeting;
     _roomMediaActive = true;
     _inMeetingView = inMeeting;
-    await audio.setSpeakerphone(audio.speakerphoneOn);
+    await audio.applyOutput();
     if (changedMode) {
       _slider?.cancel();
       await camera.configure(effects.recipe(preview: false));

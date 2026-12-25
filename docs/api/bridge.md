@@ -49,6 +49,10 @@ Mở ứng dụng lần đầu sẽ thấy màn hình đăng nhập. Nếu chưa
 
 ## Điện thoại thật, LAN, Radmin và VPS
 
+Khi máy tính và điện thoại dùng chung Wi-Fi, chạy `flutter run --dart-define-from-file=../../config/mobile-wifi.json` từ thư mục chứa `pubspec.yaml`. Nếu dùng bản sao `local.env.json` ở thư mục này, chạy `flutter run --dart-define-from-file=local.env.json`. Khi IP máy chủ đổi, cập nhật cả địa chỉ và chứng chỉ trong bản sao.
+
+Giữ giá trị `TLS_CERT_BASE64` trên **một dòng**. Ký tự xuống dòng (kể cả `\n` trong chuỗi JSON) có thể làm trình biên dịch Dart dừng với lỗi `The Dart compiler exited unexpectedly` hoặc `Target kernel_snapshot_program failed`. Có thể tạo lại giá trị này bằng `[Convert]::ToBase64String($public.RawData)` như ví dụ PowerShell ở trên.
+
 | Biến `--dart-define` | Giá trị |
 |---|---|
 | `API_BASE_URL` | Mặc định `https://192.168.1.37:9443`. Chỉ truyền địa chỉ gốc, bỏ `/api/v1` |

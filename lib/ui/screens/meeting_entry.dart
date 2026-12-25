@@ -32,6 +32,7 @@ Future<void> _openRoomFlow(
   try {
     scope.effects?.activate();
     final waiting = await prepare(controller);
+    if (waiting != null) await scope.settings.ready;
     if (waiting == null || !context.mounted || !navigator.mounted) return;
     await navigator.push<void>(MaterialPageRoute(builder: (_) => waiting));
   } finally {

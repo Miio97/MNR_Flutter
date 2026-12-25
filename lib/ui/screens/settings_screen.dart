@@ -3,452 +3,215 @@ import 'package:material_ui/material_ui.dart';
 import '../../controller/account_controller.dart';
 import '../../controller/settings_controller.dart';
 import '../../main.dart';
-import '../../services/session_service.dart';
-import '../components/app_button.dart';
+import '../components/account_widgets.dart';
+import '../components/device_settings_panel.dart';
 import '../components/user_avatar.dart';
-import '../theme/app_colors.dart';
-import '../theme/app_dimensions.dart';
-import '../theme/app_text_styles.dart';
+import '../theme/app_theme.dart';
+import 'account_screen.dart';
+import 'account_security_screen.dart';
+import 'feedback_screen.dart';
 
-/// Tab Cài đặt: hồ sơ từ `AccountController`, tùy chọn giao diện & đăng xuất qua `SettingsController`.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  void _showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  void _openThemePicker(BuildContext context, SettingsController settings) {
-    final tokens = AppColors.of(context);
-
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppDimensions.screenPadding,
-              AppDimensions.space12,
-              AppDimensions.screenPadding,
-              AppDimensions.space20,
+  Future<void> _theme(BuildContext context, SettingsController settings) async {
+    final mode = await accountSheet<ThemeMode>(context, 'Chọn giao diện', (
+      sheet,
+    ) {
+      final colors = AppColors.of(sheet);
+      return Column(
+        children: [
+          for (final (mode, icon, title) in [
+            (ThemeMode.light, Icons.light_mode_outlined, 'Sáng'),
+            (ThemeMode.dark, Icons.dark_mode_outlined, 'Tối'),
+            (ThemeMode.system, Icons.brightness_auto_outlined, 'Theo hệ thống'),
+          ])
+            ListTile(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              leading: Icon(icon),
+              selected: mode == settings.themeMode,
+              selectedTileColor: colors.mintSoft,
+              title: Text(title),
+              trailing: mode == settings.themeMode
+                  ? const Icon(Icons.check_circle_rounded)
+                  : null,
+              onTap: () => Navigator.pop(sheet, mode),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: tokens.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppDimensions.space16),
-                Text(
-                  'Chọn giao diện',
-                  style: AppTextStyles.sectionTitle.copyWith(
-                    color: tokens.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: AppDimensions.space12),
-                _ThemeModeOptionTile(
-                  icon: Icons.light_mode_outlined,
-                  title: 'Sáng',
-                  subtitle: 'Nền xanh ngọc sáng nhẹ nhàng',
-                  selected: settings.themeMode == ThemeMode.light,
-                  onTap: () {
-                    settings.setThemeMode(ThemeMode.light);
-                    Navigator.of(sheetContext).pop();
-                  },
-                ),
-                const SizedBox(height: AppDimensions.space8),
-                _ThemeModeOptionTile(
-                  icon: Icons.dark_mode_outlined,
-                  title: 'Tối',
-                  subtitle: 'Nền xanh rừng trầm dịu mắt ban đêm',
-                  selected: settings.themeMode == ThemeMode.dark,
-                  onTap: () {
-                    settings.setThemeMode(ThemeMode.dark);
-                    Navigator.of(sheetContext).pop();
-                  },
-                ),
-                const SizedBox(height: AppDimensions.space8),
-                _ThemeModeOptionTile(
-                  icon: Icons.brightness_auto_outlined,
-                  title: 'Theo hệ thống',
-                  subtitle: 'Tự động khớp cài đặt thiết bị',
-                  selected: settings.themeMode == ThemeMode.system,
-                  onTap: () {
-                    settings.setThemeMode(ThemeMode.system);
-                    Navigator.of(sheetContext).pop();
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+        ],
+      );
+    });
+    if (mode != null && context.mounted) await settings.setThemeMode(mode);
   }
 
-  Future<void> _handleSwitchAccount(
+  Future<void> _leave(
     BuildContext context,
-    SettingsController settings,
-  ) async {
-    final ok = await settings.switchAccount();
-    if (!context.mounted || ok) return;
-    final code = settings.lastError?.code ?? 'STORAGE_ERROR';
-    _showMessage(context, 'Chưa thể đổi tài khoản (mã: $code)');
-  }
-
-  void _openAccountSessionSheet(
-    BuildContext context,
-    AccountController account,
-    SettingsController settings,
-    SessionService session,
-  ) {
-    final tokens = AppColors.of(context);
-    final user = account.user;
-    if (user == null) {
-      _showMessage(context, 'Chưa có phiên đăng nhập');
-      return;
+    SettingsController settings, {
+    required bool keep,
+  }) async {
+    if (settings.loggingOut) return;
+    if (!keep) {
+      final confirmed = await confirmAccountAction(
+        context,
+        title: 'Đăng xuất?',
+        detail: 'Phiên hiện tại sẽ kết thúc và tài khoản này sẽ được bỏ lưu trên thiết bị.',
+        action: 'Đăng xuất',
+      );
+      if (!confirmed || !context.mounted) return;
     }
-
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppDimensions.screenPadding,
-              AppDimensions.space12,
-              AppDimensions.screenPadding,
-              AppDimensions.space20,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: tokens.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppDimensions.space16),
-                Text(
-                  'Phiên tài khoản hiện tại',
-                  style: AppTextStyles.sectionTitle.copyWith(
-                    color: tokens.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: AppDimensions.space12),
-                Container(
-                  padding: const EdgeInsets.all(AppDimensions.space14),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceMuted,
-                    borderRadius: BorderRadius.circular(
-                      AppDimensions.radiusMedium,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        account.displayName,
-                        style: AppTextStyles.cardTitle.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: AppDimensions.space4),
-                      Text(
-                        '@${user.username}${account.email.isNotEmpty ? " · ${account.email}" : ""}',
-                        style: AppTextStyles.cardSubtitle.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: AppDimensions.space6),
-                      Text(
-                        session.remembered
-                            ? 'Phiên đã lưu trên thiết bị · Có thể đổi tài khoản để giữ phiên này.'
-                            : 'Phiên tạm thời · Đăng xuất sẽ kết thúc phiên trên máy chủ.',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (session.remembered) ...[
-                  const SizedBox(height: AppDimensions.space16),
-                  AppButton(
-                    label: 'Đổi tài khoản',
-                    icon: Icons.switch_account_outlined,
-                    onPressed: () {
-                      Navigator.of(sheetContext).pop();
-                      _handleSwitchAccount(context, settings);
-                    },
-                  ),
-                ],
-                const SizedBox(height: AppDimensions.space10),
-                AppButton(
-                  label: 'Đăng xuất',
-                  secondary: session.remembered,
-                  onPressed: () {
-                    Navigator.of(sheetContext).pop();
-                    _handleLogout(context, settings);
-                  },
-                ),
-              ],
-            ),
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await (keep ? settings.switchAccount() : settings.logout());
+    if (!ok && messenger.mounted) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            keep ? 'Không thể lưu phiên trên thiết bị.' : 'Đã thoát trên thiết bị. Máy chủ chưa xác nhận thu hồi phiên.',
           ),
-        );
-      },
-    );
-  }
-
-  Future<void> _handleLogout(
-    BuildContext context,
-    SettingsController settings,
-  ) async {
-    final ok = await settings.logout();
-    if (!context.mounted) return;
-    if (ok) {
-      _showMessage(context, 'Đã đăng xuất khỏi phiên hiện tại');
-    } else {
-      final code = settings.lastError?.code ?? 'LOGOUT_FAILED';
-      _showMessage(context, 'Đã xóa phiên cục bộ (mã: $code)');
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = AppColors.of(context);
+    final colors = AppColors.of(context);
     final session = SessionScope.of(context);
     final scope = HomeScope.of(context);
-    final merged = Listenable.merge([session, scope.account, scope.settings]);
+    final account = scope.account;
+    final settings = scope.settings;
+    final muted = colors.textSecondary;
+
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(2, 23, 0, 10),
+      child: Text(text, style: AppTextStyles.overline.copyWith(color: muted)),
+    );
 
     return SafeArea(
       bottom: false,
       child: ListenableBuilder(
-        listenable: merged,
+        listenable: Listenable.merge([account, settings]),
         builder: (context, _) {
-          final account = scope.account;
-          final settings = scope.settings;
-          final subtitle = account.email.isNotEmpty
-              ? account.email
-              : account.signedIn
-              ? '@${account.user!.username}'
-              : 'Chưa đăng nhập';
-
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppDimensions.screenPadding,
-              AppDimensions.space16,
-              AppDimensions.screenPadding,
-              AppDimensions.scrollBottomInset,
-            ),
-            children: [
-              Text(
-                'CÀI ĐẶT TÀI KHOẢN',
-                style: AppTextStyles.overline.copyWith(color: tokens.primary),
-              ),
-              const SizedBox(height: AppDimensions.space8),
-              Text(
-                'Cài đặt',
-                style: AppTextStyles.pageTitle.copyWith(
-                  color: tokens.textPrimary,
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 600),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  20,
+                  14,
+                  20,
+                  AppDimensions.scrollBottomInset,
                 ),
-              ),
-              const SizedBox(height: AppDimensions.space8),
-              Text(
-                'Cá nhân hóa trải nghiệm MiniMeeting.',
-                style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
-              ),
-              const SizedBox(height: AppDimensions.space16),
-              // Thẻ hồ sơ người dùng thật từ AccountController
-              Material(
-                color: tokens.mintSoft,
-                borderRadius: BorderRadius.circular(AppDimensions.radiusCard),
-                child: InkWell(
-                  onTap: () => _openAccountSessionSheet(
-                    context,
-                    account,
-                    settings,
-                    session,
+                children: [
+                  Text(
+                    'Cài đặt',
+                    style: AppTextStyles.pageTitle.copyWith(
+                      color: colors.textPrimary,
+                    ),
                   ),
-                  borderRadius: BorderRadius.circular(AppDimensions.radiusCard),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppDimensions.space16),
-                    child: Row(
-                      children: [
-                        UserAvatar(
-                          initials: account.initials,
-                          imageBytes: account.avatarBytes,
-                          size: AppDimensions.avatarLarge,
-                          backgroundColor: tokens.surface,
-                          foregroundColor: tokens.primary,
-                        ),
-                        const SizedBox(width: AppDimensions.space14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                account.displayName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.sectionTitle.copyWith(
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: AppDimensions.space4),
-                              Text(
-                                subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.cardSubtitle.copyWith(
-                                  color: tokens.textSecondary,
-                                ),
-                              ),
-                            ],
+                  const SizedBox(height: 14),
+                  _ProfileCard(account: account),
+                  heading('THIẾT BỊ CUỘC HỌP'),
+                  DeviceSettingsPanel(settings: settings),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                    child: Text(
+                      'Áp dụng từ lần vào phòng tiếp theo.',
+                      style: AppTextStyles.caption.copyWith(color: muted),
+                    ),
+                  ),
+                  heading('TÙY CHỌN'),
+                  AccountPanel(
+                    children: [
+                      AccountTile(
+                        icon: Icons.contrast_rounded,
+                        title: 'Giao diện',
+                        detail: settings.themeModeLabel,
+                        onTap: () => _theme(context, settings),
+                      ),
+                      AccountTile(
+                        icon: Icons.help_outline_rounded,
+                        title: 'Trợ giúp và phản hồi',
+                        onTap: () => Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => FeedbackScreen(session: session),
                           ),
                         ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: tokens.primary,
-                          size: 22,
+                      ),
+                      AccountTile(
+                        icon: Icons.notifications_none_rounded,
+                        title: 'Chấm thông báo',
+                        detail: 'Báo khi có tin chưa đọc',
+                        trailing: Switch(
+                          value: settings.showNotificationBadge,
+                          onChanged: settings.setShowNotificationBadge,
+                        ),
+                        onTap: () => settings.setShowNotificationBadge(
+                          !settings.showNotificationBadge,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (settings.preferenceError != null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Chưa lưu được tùy chọn. Thay đổi chỉ áp dụng trong lần mở này.',
+                      ),
+                    ),
+                  if (account.user != null) ...[
+                    heading('TÀI KHOẢN VÀ BẢO MẬT'),
+                    AccountPanel(
+                      children: [
+                        AccountTile(
+                          icon: Icons.lock_outline_rounded,
+                          title: 'Đổi mật khẩu',
+                          onTap: () => Navigator.push<void>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  AccountSecurityScreen(account: account),
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppDimensions.space16),
-              // Nhóm cài đặt 1
-              _SettingsGroupCard(
-                children: [
-                  _SettingsRow(
-                    icon: Icons.lock_outline_rounded,
-                    title: 'Quản lý tài khoản',
-                    subtitle: session.remembered
-                        ? 'Phiên đã lưu · Đổi tài khoản hoặc bảo mật'
-                        : 'Bảo mật và phiên đăng nhập',
-                    onTap: () => _openAccountSessionSheet(
-                      context,
-                      account,
-                      settings,
-                      session,
-                    ),
-                  ),
-                  _SettingsRow(
-                    icon: Icons.videocam_outlined,
-                    title: 'Âm thanh và hình ảnh',
-                    subtitle: 'Microphone và camera',
-                    onTap: () => _showMessage(
-                      context,
-                      'Thiết lập âm thanh & hình ảnh (tính năng đang kết nối)',
-                    ),
-                  ),
-                  _SettingsRow(
-                    icon: Icons.dark_mode_outlined,
-                    title: 'Giao diện',
-                    subtitle: settings.themeModeLabel,
-                    onTap: () => _openThemePicker(context, settings),
-                  ),
-                  _SettingsRow(
-                    icon: Icons.notifications_none_rounded,
-                    title: 'Thông báo',
-                    subtitle: 'Lời mời, nhắc lịch và hệ thống',
-                    onTap: () => _showMessage(
-                      context,
-                      'Cài đặt thông báo (tính năng đang kết nối)',
-                    ),
-                  ),
-                  _SettingsRow(
-                    icon: Icons.language_rounded,
-                    title: 'Ngôn ngữ',
-                    subtitle: settings.languageLabel,
-                    showDivider: false,
-                    onTap: () => _showMessage(
-                      context,
-                      'Ngôn ngữ hiện tại: ${settings.languageLabel}',
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppDimensions.space16),
-              // Nhóm cài đặt 2
-              _SettingsGroupCard(
-                children: [
-                  _SettingsRow(
-                    icon: Icons.info_outline_rounded,
-                    title: 'Trợ giúp',
-                    subtitle: 'Câu hỏi thường gặp',
-                    onTap: () => _showMessage(
-                      context,
-                      'Trung tâm trợ giúp (tính năng đang kết nối)',
-                    ),
-                  ),
-                  _SettingsRow(
-                    icon: Icons.info_outline_rounded,
-                    title: 'Giới thiệu ứng dụng',
-                    subtitle: 'Phiên bản 1.0.0',
-                    showDivider: false,
-                    onTap: () => _showMessage(
-                      context,
-                      'Mini Meeting Room Mobile · Phiên bản 1.0.0',
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppDimensions.space16),
-              if (session.remembered && account.signedIn)
-                Center(
-                  child: TextButton.icon(
-                    onPressed: settings.loggingOut
-                        ? null
-                        : () => _handleSwitchAccount(context, settings),
-                    icon: const Icon(Icons.switch_account_outlined, size: 19),
-                    label: const Text('Đổi tài khoản'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: tokens.primary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 10,
+                    const SizedBox(height: 16),
+                    if (session.remembered)
+                      TextButton.icon(
+                        onPressed: settings.loggingOut
+                            ? null
+                            : () => _leave(context, settings, keep: true),
+                        icon: const Icon(
+                          Icons.switch_account_outlined,
+                          size: 20,
+                        ),
+                        label: const Text('Đổi tài khoản'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                        ),
                       ),
-                      textStyle: AppTextStyles.button,
+                    TextButton.icon(
+                      onPressed: settings.loggingOut
+                          ? null
+                          : () => _leave(context, settings, keep: false),
+                      icon: const Icon(Icons.logout_rounded, size: 20),
+                      label: Text(
+                        settings.loggingOut ? 'Vui lòng chờ…' : 'Đăng xuất',
+                      ),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        foregroundColor:
+                            Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFFFFA5A1)
+                            : AppColors.error,
+                      ),
                     ),
-                  ),
-                ),
-              Center(
-                child: TextButton(
-                  onPressed: settings.loggingOut || !account.signedIn
-                      ? null
-                      : () => _handleLogout(context, settings),
-                  style: TextButton.styleFrom(
-                    foregroundColor: tokens.primary,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 12,
-                    ),
-                    textStyle: AppTextStyles.button,
-                  ),
-                  child: Text(
-                    settings.loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất',
-                  ),
-                ),
+                  ],
+                ],
               ),
-            ],
+            ),
           );
         },
       ),
@@ -456,167 +219,111 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-class _SettingsGroupCard extends StatelessWidget {
-  final List<Widget> children;
-
-  const _SettingsGroupCard({required this.children});
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({required this.account});
+  final AccountController account;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = AppColors.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusLarge),
-        border: Border.all(color: tokens.border),
-      ),
+    final colors = AppColors.of(context);
+    final radius = BorderRadius.circular(AppDimensions.radiusLarge);
+    return Material(
+      borderRadius: radius,
       clipBehavior: Clip.antiAlias,
-      child: Column(children: children),
-    );
-  }
-}
-
-class _SettingsRow extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final bool showDivider;
-
-  const _SettingsRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.showDivider = true,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppColors.of(context);
-
-    return Column(
-      children: [
-        InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppDimensions.space16,
-              vertical: AppDimensions.space12,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: tokens.mintSoft,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, color: tokens.primary, size: 21),
-                ),
-                const SizedBox(width: AppDimensions.space14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: AppTextStyles.cardTitle.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: AppTextStyles.cardSubtitle.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: tokens.textSecondary,
-                ),
-              ],
-            ),
+      child: Ink(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [colors.featuredGradientStart, AppColors.primary],
           ),
         ),
-        if (showDivider)
-          Divider(
-            height: 1,
-            indent: 74,
-            endIndent: AppDimensions.space16,
-            color: tokens.border.withValues(alpha: 0.7),
-          ),
-      ],
-    );
-  }
-}
-
-class _ThemeModeOptionTile extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ThemeModeOptionTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppColors.of(context);
-    return Material(
-      color: selected ? tokens.mintSoft : tokens.surfaceMuted,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
-        side: BorderSide(color: selected ? tokens.primary : Colors.transparent),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
-        child: Padding(
-          padding: const EdgeInsets.all(AppDimensions.space14),
-          child: Row(
+        child: InkWell(
+          onTap: account.signedIn
+              ? () => AccountScreen.open(context, account)
+              : null,
+          child: Stack(
+            alignment: Alignment.center,
             children: [
-              Icon(icon, color: tokens.primary, size: 22),
-              const SizedBox(width: AppDimensions.space12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: AppTextStyles.cardTitle.copyWith(
-                        color: tokens.textPrimary,
+              for (final size in [128.0, 160.0, 192.0])
+                Positioned(
+                  right: 14 - size / 2,
+                  top: -8 - size / 2,
+                  child: Container(
+                    width: size,
+                    height: size,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .12),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: AppTextStyles.cardSubtitle.copyWith(
-                        color: tokens.textSecondary,
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 22,
+                ),
+                child: Row(
+                  children: [
+                    UserAvatar(
+                      initials: account.initials,
+                      imageBytes: account.avatarBytes,
+                      size: 62,
+                      borderColor: Colors.white,
+                      borderWidth: 2,
+                      backgroundColor: AppColors.mint,
+                      foregroundColor: AppColors.primaryDark,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            account.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.sectionTitle.copyWith(
+                              color: Colors.white,
+                            ),
+                          ),
+                          if (account.user case final user?) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              '@${user.username}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.cardSubtitle.copyWith(
+                                color: AppColors.mint,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          Text(
+                            'Xem hồ sơ',
+                            style: AppTextStyles.chip.copyWith(
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const CircleAvatar(
+                      backgroundColor: AppColors.badgeGlass,
+                      radius: 17,
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: Colors.white,
                       ),
                     ),
                   ],
                 ),
               ),
-              if (selected)
-                Icon(
-                  Icons.check_circle_rounded,
-                  color: tokens.primary,
-                  size: 22,
-                ),
             ],
           ),
         ),

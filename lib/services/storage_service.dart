@@ -8,7 +8,15 @@ import '../config.dart';
 import '../model/user.dart';
 
 /// Chỉ cho phép lưu các tùy chọn không nhạy cảm ở SharedPreferences.
-enum UserSetting { theme, camera, language, effects }
+enum UserSetting {
+  theme,
+  camera,
+  language,
+  effects,
+  notificationBadge,
+  microphone,
+  speakerphone,
+}
 
 /// Dữ liệu dành cho màn hình chọn tài khoản. Không chứa thông tin xác thực.
 final class SavedAccount {
@@ -159,6 +167,23 @@ final class StorageService {
   Future<void> forgetSaved(int id) async {
     final sessions = await _readSessions();
     sessions.entries.remove(id);
+    await _writeSessions(sessions);
+  }
+
+  /// Chỉ đổi tên trên thẻ đã lưu, giữ nguyên token, hạn và thứ tự tài khoản.
+  Future<void> updateSavedProfile(User user) async {
+    final sessions = await _readSessions();
+    final entry = sessions.entries[user.id];
+    if (entry == null || sessions.active != user.id) return;
+    sessions.entries[user.id] = (
+      account: SavedAccount(
+        user.id,
+        user.username,
+        user.displayName,
+        entry.account.expiresAt,
+      ),
+      token: entry.token,
+    );
     await _writeSessions(sessions);
   }
 

@@ -21,6 +21,8 @@ dependencies:
   flutter_foreground_task: ^11.0.3
   permission_handler: ^13.1.1
   crypto: ^3.0.8
+  
+  image_picker: ^1.2.4
   path: ^1.9.1
   path_provider: ^2.1.7
   video_player: ^2.14.1

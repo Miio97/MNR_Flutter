@@ -8,6 +8,14 @@
 
 Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp.
 
+**[Hồ sơ và bảo mật](docs/api/account.md)** mở từ ảnh đại diện trên Trang chủ hoặc thẻ tên trong Cài đặt. Khi thay đổi tên hiển thị, tên đăng nhập hoặc email, nhấn **Lưu thay đổi**. Xác minh email mới bằng OTP. Ảnh chụp hoặc ảnh từ thư viện được xem trước và lưu riêng. Vào **Cài đặt → Đổi mật khẩu** để dùng mật khẩu hiện tại hoặc chọn **Quên mật khẩu?** để nhận mã qua email. Sau khi đổi, các thiết bị khác cần đăng nhập lại.
+
+**Cài đặt → Thiết bị cuộc họp** cho phép chọn camera trước/sau, mic và loa ưu tiên cho lần vào phòng tiếp theo. Có ba lựa chọn mic gồm **Mic trên máy** (mặc định), **Mic tai nghe có dây** và **Mic Bluetooth**. Chạm **Làm mới danh sách** để kiểm tra thiết bị sau khi kết nối. Khi chọn Bluetooth, hãy cấp quyền **Thiết bị ở gần** nếu Android yêu cầu. Nếu thiếu thiết bị đã chọn, ứng dụng dùng thiết bị khả dụng và giữ lựa chọn cho lần sau. Android có thể ghép mic và loa của cùng tai nghe Bluetooth. Các lựa chọn này, giao diện và chấm thông báo được lưu riêng theo tài khoản và máy chủ trên thiết bị.
+
+**Cài đặt → Trợ giúp và phản hồi** mở thẳng màn hình **Gửi và xem phản hồi** để báo lỗi, góp ý hoặc yêu cầu hỗ trợ bằng văn bản. Xem trạng thái và câu trả lời trong **Phản hồi đã gửi**. Xem [hợp đồng phản hồi qua WebSocket](docs/api/notification.md).
+
+Nếu dùng cấu hình Wi-Fi do backend tạo, chạy `flutter run --dart-define-from-file=../../config/mobile-wifi.json` trong thư mục chứa `pubspec.yaml`. Địa chỉ HTTPS và chứng chỉ công khai phải khớp với máy chủ hiện tại.
+
 **[Khám phá](docs/EXPLORE.md)** dùng danh mục do Java công bố. Thử bộ lọc, nhãn dán và hình nền bằng camera, chọn **Áp dụng** rồi vào phòng bằng mã của máy chủ. Ứng dụng xử lý hình ảnh trên máy trước khi gửi tới người khác.
 
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
