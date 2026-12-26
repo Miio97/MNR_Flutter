@@ -46,6 +46,8 @@ final class _FlutterWebRtcReceiver implements RemoteVideoReceiver {
   final RTCPeerConnection pc;
   @override
   final RTCVideoRenderer? renderer;
+  final List<MediaStream> _retainedStreams = [];
+  MediaStreamTrack? _retainedAudioTrack;
   bool _hasTrack = false;
   bool _disposed = false;
 
@@ -54,7 +56,20 @@ final class _FlutterWebRtcReceiver implements RemoteVideoReceiver {
 
   void markTrack(MediaStream stream) {
     if (_disposed) return;
+    _retainedStreams
+      ..clear()
+      ..add(stream);
     renderer?.srcObject = stream;
+    _hasTrack = true;
+  }
+
+  void markAudioTrack(MediaStreamTrack track, List<MediaStream> streams) {
+    if (_disposed) return;
+    _retainedAudioTrack = track;
+    _retainedStreams
+      ..clear()
+      ..addAll(streams);
+    track.enabled = true;
     _hasTrack = true;
   }
 
@@ -85,6 +100,9 @@ final class _FlutterWebRtcReceiver implements RemoteVideoReceiver {
     if (_disposed) return;
     _disposed = true;
     _hasTrack = false;
+    _retainedAudioTrack?.enabled = false;
+    _retainedAudioTrack = null;
+    _retainedStreams.clear();
     try {
       await pc.close();
     } catch (_) {}
@@ -160,7 +178,7 @@ final class _DefaultRemoteVideoGateway implements RemoteVideoGateway {
       pc.onTrack = (RTCTrackEvent event) {
         if (event.track.kind != (audio ? 'audio' : 'video')) return;
         if (audio) {
-          event.track.enabled = true;
+          receiver.markAudioTrack(event.track, event.streams);
           onTrackReady();
           return;
         }
@@ -206,6 +224,7 @@ final class WebRtcService {
   WebRtcService(
     this.api, {
     this.remoteGateway,
+    this.fetchHttpIce,
     this.onChanged,
     this.onReceiveError,
     required this.onPublishError,
@@ -214,6 +233,7 @@ final class WebRtcService {
   }
   final MediaApi api;
   final RemoteVideoGateway? remoteGateway;
+  final Future<Map<String, dynamic>> Function()? fetchHttpIce;
   final VoidCallback? onChanged;
   final void Function(String)? onReceiveError;
   final void Function(String) onPublishError;
@@ -247,7 +267,20 @@ final class WebRtcService {
   }
 
   Future<void> _ice(int epoch) async {
-    final ice = await api.send('ICE_CONFIG');
+    Map<String, dynamic> ice;
+    try {
+      ice = await api.send('ICE_CONFIG');
+    } catch (_) {
+      if (fetchHttpIce != null) {
+        try {
+          ice = await fetchHttpIce!();
+        } catch (_) {
+          ice = const {'iceServers': <dynamic>[]};
+        }
+      } else {
+        ice = const {'iceServers': <dynamic>[]};
+      }
+    }
     if (epoch != _epoch) return;
     final servers = ice['iceServers'];
     _iceServers = servers is List ? servers : [];
@@ -299,7 +332,38 @@ final class WebRtcService {
     active = true;
     final earlier = _snapshot;
     final rev = watch['revision'] as int? ?? 0;
-    sources(earlier != null && rev <= _revision ? earlier : watch);
+    final initialBody = earlier != null && rev <= _revision ? earlier : watch;
+    if (initialBody['sources'] is Map) {
+      sources(initialBody);
+    } else {
+      // Nếu MEDIA_REPLY chỉ xác nhận đăng ký mà chưa đính kèm sources,
+      // hỏi thêm VIDEO_STATE / AUDIO_STATE để bắt kịp các thành viên đã phát từ trước.
+      unawaited(_probeInitialKindStates(epoch));
+    }
+  }
+
+  Future<void> _probeInitialKindStates(int epoch) async {
+    for (final kind in const ['VIDEO', 'AUDIO', 'SCREEN']) {
+      if (!active || epoch != _epoch) return;
+      try {
+        final state = await api.send('${kind}_STATE');
+        if (!active || epoch != _epoch) return;
+        final rawSources = state['sources'];
+        if (rawSources is Map) {
+          final ch = _channels[kind];
+          if (ch != null && ch._remoteSources.isEmpty) {
+            final wrapped = rawSources.containsKey(kind)
+                ? rawSources
+                : <String, dynamic>{kind: rawSources};
+            ch.sources({
+              'sources': wrapped,
+              if (state['pausedSources'] != null)
+                'pausedSources': state['pausedSources'],
+            });
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   void sources(CameraMessage body) {

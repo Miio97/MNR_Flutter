@@ -3,13 +3,11 @@ import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/mock_meeting_controller.dart';
-import '../components/file_item.dart';
 import '../components/effect_picker.dart';
 import '../../controller/media_controller.dart';
 import '../components/participant_item.dart';
 import '../../model/participant.dart';
 import '../components/chat_input.dart';
-import '../components/message_bubble.dart';
 import '../components/video_tile.dart';
 import '../components/meeting_widgets.dart';
 
@@ -27,9 +25,15 @@ part 'participant_sheet.dart';
 part 'reaction_sheet.dart';
 
 class MeetingSheet extends StatefulWidget {
-  const MeetingSheet({super.key, required this.session, required this.initial});
+  const MeetingSheet({
+    super.key,
+    required this.session,
+    required this.initial,
+    this.onOpenSidePanel,
+  });
   final MockMeetingController session;
   final Panel initial;
+  final ValueChanged<Panel>? onOpenSidePanel;
   @override
   State<MeetingSheet> createState() => _SheetState();
 }
@@ -41,10 +45,6 @@ class _SheetState extends State<MeetingSheet> {
   final input = TextEditingController();
   final search = TextEditingController();
   late final rights = {...s.permissions};
-  late final selectedFiles = {
-    for (final f in s.files)
-      if (s.fileStates[f.catalogKey] != FileStatus.simulated) f.catalogKey,
-  };
   late int effect = s.effect, background = s.background;
   late double intensity = s.intensity;
   late bool unmute = s.allowUnmute;

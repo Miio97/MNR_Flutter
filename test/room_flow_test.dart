@@ -61,6 +61,9 @@ final class _FakeSignalGateway implements SignalGateway {
   @override
   Stream<ServerConnectionState> get states => _states.stream;
 
+  @override
+  JsonMap? get capabilities => null;
+
   void setState(ServerConnectionState next) {
     _state = next;
     _states.add(next);

@@ -52,6 +52,23 @@ class CameraService {
     );
   }
 
+  static bool _looksFrontLabel(String raw, int index) {
+    final lower = raw.toLowerCase();
+    if (lower.contains('front') ||
+        lower.contains('user') ||
+        lower.contains('selfie') ||
+        lower.contains('trước')) {
+      return true;
+    }
+    if (lower.contains('back') ||
+        lower.contains('rear') ||
+        lower.contains('environment') ||
+        lower.contains('sau')) {
+      return false;
+    }
+    return index == 0;
+  }
+
   Future<void> open() async {
     if (_closed) return;
     ready = true;
@@ -60,15 +77,16 @@ class CameraService {
   }
 
   Future<void> refreshDevices() async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       try {
         final inputs = (await navigator.mediaDevices.enumerateDevices())
             .where((d) => d.kind == 'videoinput')
             .toList();
         if (_closed) return;
         final next = <MediaDeviceOption>[];
-        for (final d in inputs) {
-          final front = d.label.toLowerCase().contains('front');
+        for (int i = 0; i < inputs.length; i++) {
+          final d = inputs[i];
+          final front = _looksFrontLabel(d.label, i);
           final n =
               next.where((item) => item.isFrontFacing == front).length + 1;
           final label = front ? 'Camera trước' : 'Camera sau';
@@ -98,6 +116,13 @@ class CameraService {
     );
   }
 
+  bool get _hasConfiguredEffects =>
+      _recipe['FILTER'] != null ||
+      _recipe['BACKGROUND'] != null ||
+      _recipe['STICKER'] != null ||
+      _recipe['scene'] != null ||
+      _recipe['sticker'] != null;
+
   Future<void> _apply() async {
     await _frames?.configure({..._recipe, 'allowed': _allowed});
   }
@@ -108,6 +133,15 @@ class CameraService {
       final prepared = await prepareArtwork(recipe);
       if (_closed || revision != _revision) return;
       _recipe = prepared;
+      if (_frames == null &&
+          _hasConfiguredEffects &&
+          Platform.isAndroid &&
+          stream != null) {
+        final trackId = stream?.getVideoTracks().firstOrNull?.id;
+        if (trackId != null) {
+          await _tryAttachProcessor(trackId, _epoch);
+        }
+      }
       await _apply();
       if (_closed || revision != _revision) return;
       onMessage({'event': 'configured'});
@@ -115,6 +149,74 @@ class CameraService {
       if (!_closed && revision == _revision) {
         onMessage({'event': 'error', 'code': 'RECIPE'});
       }
+    }
+  }
+
+  Future<CameraFrames?> _tryAttachProcessor(String trackId, int epoch) async {
+    if (!Platform.isAndroid) return null;
+    CameraFrames? processor;
+    try {
+      processor = CameraFrames((reason) {
+        if (epoch == _epoch) {
+          onMessage({'event': 'error', 'code': 'VISION', 'details': reason});
+        }
+      });
+      await processor.attach(trackId);
+      if (epoch != _epoch || _closed) {
+        processor.close();
+        return null;
+      }
+      _frames = processor;
+      await _apply();
+      return processor;
+    } catch (_) {
+      // Nếu JNI isolate không gắn được trên thiết bị, giữ luồng camera gốc hoạt động bình thường.
+      processor?.close();
+      if (identical(_frames, processor)) {
+        _frames = null;
+      }
+      return null;
+    }
+  }
+
+  Future<MediaStream> _acquireVideoStream(MediaDeviceOption target) async {
+    final hasRealId =
+        target.deviceId.isNotEmpty &&
+        !const {'front', 'back'}.contains(target.deviceId);
+    final facing = target.isFrontFacing ? 'user' : 'environment';
+
+    if (hasRealId) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          'audio': false,
+          'video': {
+            'facingMode': facing,
+            'width': 640,
+            'height': 480,
+            'frameRate': 20,
+            'optional': [
+              {'sourceId': target.deviceId},
+            ],
+          },
+        });
+      } catch (_) {}
+    }
+
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        'audio': false,
+        'video': {
+          'facingMode': facing,
+          'width': 640,
+          'height': 480,
+          'frameRate': 20,
+        },
+      });
+    } catch (_) {
+      return navigator.mediaDevices.getUserMedia({
+        'audio': false,
+        'video': {'facingMode': facing},
+      });
     }
   }
 
@@ -130,56 +232,58 @@ class CameraService {
         devices.first;
     selectedDeviceId = selected.deviceId;
     isFrontCamera = selected.isFrontFacing;
-    if (!Platform.isAndroid) throw UnsupportedError('Android only');
-    // On Android the plugin waits synchronously for getUserMedia's first
-    // frame. For a two-lens device, use its asynchronous switch for the rear.
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      throw UnsupportedError('Mobile platform required');
+    }
+
     final first = devices.where((d) => d.isFrontFacing).firstOrNull;
-    final switchRear = first != null && !isFrontCamera && devices.length == 2;
+    final switchRear =
+        Platform.isAndroid &&
+        first != null &&
+        !isFrontCamera &&
+        devices.length == 2 &&
+        const {'front', 'back'}.contains(selected.deviceId);
     final initial = switchRear ? first : selected;
-    final input = await navigator.mediaDevices.getUserMedia({
-      'audio': false,
-      'video': {
-        if (!['front', 'back'].contains(initial.deviceId))
-          'deviceId': initial.deviceId,
-        'facingMode': initial.isFrontFacing ? 'user' : 'environment',
-        'width': 640,
-        'height': 480,
-        'frameRate': 20,
-      },
-    });
+    final input = await _acquireVideoStream(initial);
+
     RTCVideoRenderer? renderer;
     CameraFrames? processor;
     try {
       if (epoch != _epoch) return;
       final track = input.getVideoTracks().first;
-      track.enabled = false;
       track.onEnded = () {
         if (epoch == _epoch) onMessage({'event': 'error', 'code': 'CAMERA'});
       };
-      processor = CameraFrames((reason) {
-        if (epoch == _epoch) {
-          onMessage({'event': 'error', 'code': 'VISION', 'details': reason});
-        }
-      });
-      await processor.attach(track.id!);
-      if (epoch != _epoch) return;
+
       renderer = RTCVideoRenderer();
       await renderer.initialize();
       if (epoch != _epoch) return;
-      _frames = processor;
-      await _apply();
-      if (epoch != _epoch) return;
-      if (switchRear) {
-        final facing = await Helper.switchCamera(track)
-            .timeout(const Duration(seconds: 5));
-        if (facing) throw StateError('Rear camera unavailable');
-        await processor.nextFrame();
+
+      // Chỉ gắn bộ lọc JNI khi thực sự có hiệu ứng đang bật; nếu lỗi vẫn giữ camera gốc.
+      if (Platform.isAndroid && _hasConfiguredEffects && track.id != null) {
+        processor = await _tryAttachProcessor(track.id!, epoch);
         if (epoch != _epoch) return;
       }
+
+      if (switchRear) {
+        final facing = await Helper.switchCamera(track).timeout(
+          const Duration(seconds: 5),
+        );
+        if (facing) throw StateError('Rear camera unavailable');
+        if (processor != null) {
+          try {
+            await processor.nextFrame();
+          } catch (_) {}
+        }
+        if (epoch != _epoch) return;
+      }
+
       renderer.srcObject = input;
       track.enabled = true;
       view = renderer;
       stream = input;
+      await refreshDevices();
+      if (epoch != _epoch) return;
       onMessage({'event': 'camera'});
     } finally {
       if (!identical(stream, input)) {
@@ -197,10 +301,15 @@ class CameraService {
     final epoch = _epoch;
     _switching = true;
     try {
-      final facing = await Helper.switchCamera(track)
-          .timeout(const Duration(seconds: 5));
+      final facing = await Helper.switchCamera(track).timeout(
+        const Duration(seconds: 5),
+      );
       if (epoch != _epoch) return false;
-      await _frames!.nextFrame();
+      if (_frames != null) {
+        try {
+          await _frames!.nextFrame();
+        } catch (_) {}
+      }
       if (epoch != _epoch || facing == isFrontCamera) return false;
       isFrontCamera = facing;
       selectedDeviceId = devices
@@ -212,11 +321,16 @@ class CameraService {
     } catch (_) {
       if (epoch == _epoch) {
         try {
-          final facing = await Helper.switchCamera(track)
-              .timeout(const Duration(seconds: 5));
+          final facing = await Helper.switchCamera(track).timeout(
+            const Duration(seconds: 5),
+          );
           if (epoch != _epoch) return false;
           if (facing != isFrontCamera) throw StateError('Camera unavailable');
-          await _frames!.nextFrame();
+          if (_frames != null) {
+            try {
+              await _frames!.nextFrame();
+            } catch (_) {}
+          }
         } catch (_) {
           if (epoch == _epoch) onMessage({'event': 'error', 'code': 'CAMERA'});
         }
