@@ -94,8 +94,27 @@ final class AppConfig {
   HttpClient newHttpClient() =>
       HttpClient(context: _context)..connectionTimeout = connectTimeout;
 
+  /// Chỉ nhận liên kết HTTPS của máy chủ đang dùng, không đọc PIN từ URL.
+  String? inviteCode(Uri uri) {
+    if (uri.scheme != 'https' ||
+        uri.host != base.host ||
+        uri.port != base.port ||
+        uri.userInfo.isNotEmpty ||
+        (uri.path.isNotEmpty && uri.path != '/')) {
+      return null;
+    }
+    try {
+      final code = uri.queryParametersAll['room']?.singleOrNull?.toUpperCase();
+      if (code == null || !RegExp(r'^MMR-[A-Z2-9]{16}$').hasMatch(code)) {
+        return null;
+      }
+      return code;
+    } on FormatException {
+      return null;
+    }
+  }
+
   /// Tạo đường link tham gia phòng từ địa chỉ máy chủ và mã phòng.
-  String roomInviteLink(String joinCode) => base
-      .replace(path: '/', queryParameters: {'room': joinCode})
-      .toString();
+  String roomInviteLink(String joinCode) =>
+      base.replace(path: '/', queryParameters: {'room': joinCode}).toString();
 }

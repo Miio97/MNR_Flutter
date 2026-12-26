@@ -405,10 +405,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         IconButton(
                           tooltip: 'Xem trước camera',
                           icon: const Icon(Icons.videocam_outlined),
-                          onPressed: () => openMeetingLobby(
-                            context,
-                            schedule: daySchedules[i],
-                          ),
+                          onPressed: () =>
+                              openScheduledRoom(context, daySchedules[i]),
                         ),
                       ],
                     ),

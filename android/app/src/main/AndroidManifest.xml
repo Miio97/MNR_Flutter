@@ -43,6 +43,15 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="true"/>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"
+                      android:host="minimeetingroom.duckdns.org"
+                      android:path="/"/>
+            </intent-filter>
         </activity>
         <!-- Giữ lịch nhắc cục bộ hoạt động sau khi khởi động lại thiết bị -->
         <receiver

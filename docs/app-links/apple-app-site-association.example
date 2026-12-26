@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["APP_ID_PREFIX.com.minimeeting.mnrFlutter"],
+        "components": [
+          { "/": "/", "?": { "room": "MMR-*" } }
+        ]
+      }
+    ]
+  }
+}
