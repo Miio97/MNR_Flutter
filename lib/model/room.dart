@@ -265,6 +265,74 @@ final class RoomDelta {
 
   bool follows(Room previous) => revision == previous.revision + 1;
 
+  /// Hai danh sách dùng cùng thứ tự. Nếu không xác định được đúng danh tính
+  /// thì yêu cầu lại GET_ROOM thay vì gắn userId cho nhầm thành viên.
+  Room? applyTo(Room previous) {
+    if (!follows(previous)) return null;
+    final info = previous.collaborationRoom;
+    final people = previous.participants.map((p) => p.toJson()).toList();
+    final identities = info?.participants.map((p) => p.toJson()).toList();
+    if (identities != null && identities.length != people.length) return null;
+
+    if (removed != null) {
+      final index = people.indexWhere((p) => p['participantId'] == removed);
+      if (index < 0) return null;
+      people.removeAt(index);
+      identities?.removeAt(index);
+    }
+    final changed = member;
+    if (changed != null) {
+      final index = people.indexWhere(
+        (p) => p['participantId'] == changed.participantId,
+      );
+      final identity = RoomParticipant(
+        userId: userId!,
+        displayName: changed.displayName,
+        role: changed.isHost ? 'CHU_PHONG' : 'THANH_VIEN',
+      ).toJson();
+      if (index < 0) {
+        if (identities?.any((p) => p['userId'] == userId) ?? false) return null;
+        people.add(changed.toJson());
+        identities?.add(identity);
+      } else {
+        if (identities != null && identities[index]['userId'] != userId) {
+          return null;
+        }
+        people[index] = changed.toJson();
+        identities?[index] = identity;
+      }
+    }
+
+    var hostId = info?.hostId;
+    if (host != null) {
+      final hostIndex = people.indexWhere((p) => p['participantId'] == host);
+      if (hostIndex < 0) return null;
+      hostId = identities?[hostIndex]['userId'] as int?;
+      for (var i = 0; i < people.length; i++) {
+        people[i]['role'] = i == hostIndex ? 'HOST' : 'MEMBER';
+        if (identities != null) {
+          identities[i]['role'] = i == hostIndex ? 'CHU_PHONG' : 'THANH_VIEN';
+        }
+      }
+    }
+    return Room.fromJson({
+      ...previous.toJson(),
+      'revision': revision,
+      'hostParticipantId': host ?? previous.hostParticipantId,
+      'locked': locked ?? previous.locked,
+      'participants': people,
+      if (info != null)
+        'collaborationRoom': {
+          ...info.toJson(),
+          'hostId': hostId,
+          'locked': locked ?? previous.locked,
+          'people': people.length,
+          if (info.participantCount != null) 'participantCount': people.length,
+          'participants': identities,
+        },
+    });
+  }
+
   Map<String, dynamic> toJson() => {
     'revision': revision,
     'member': ?member?.toJson(),

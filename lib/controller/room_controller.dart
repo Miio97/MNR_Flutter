@@ -526,6 +526,12 @@ final class RoomController extends ChangeNotifier {
 
   /// Chuyển mã lỗi API thành thông báo tiếng Việt thân thiện cho người dùng.
   static String errorMessage(ApiException error) => switch (error.code) {
+    'HOST_REQUIRED' ||
+    'NOT_HOST' => 'Chỉ chủ phòng mới có thể thực hiện thao tác này.',
+    'PARTICIPANT_NOT_FOUND' ||
+    'TARGET_NOT_FOUND' => 'Thành viên này đã rời phòng.',
+    'NOT_IN_ROOM' ||
+    'NOT_A_MEMBER' => 'Bạn không còn là thành viên của phòng họp.',
     'RATE_LIMIT' ||
     'HTTP_429' => 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.',
     'PIN_RATE_LIMIT' =>
@@ -534,6 +540,7 @@ final class RoomController extends ChangeNotifier {
     'ROOM_LOCKED' => 'Phòng hiện đang khóa.',
     'ROOM_FULL' => 'Phòng đã đạt giới hạn số người tham gia.',
     'ROOM_CLOSED' => 'Phòng đã đóng.',
+    'BI_MOI_RA' => 'Chủ phòng đã mời bạn rời cuộc họp.',
     'ROOM_NOT_FOUND' ||
     'INVALID_ROOM' => 'Không tìm thấy phòng họp. Kiểm tra lại mã phòng.',
     'ROOM_NOT_STARTED' ||

@@ -119,7 +119,20 @@ class MeetingHeader extends StatelessWidget {
                 ),
               ),
             ),
-          chip('306ae245', 'Tốt', Panel.info, mint),
+          if (session.isLiveRoom &&
+              session.isHost &&
+              session.waiting.isNotEmpty)
+            Tooltip(
+              message: '${session.waiting.length} người đang chờ',
+              child: chip(
+                '4de1aa2d',
+                '${session.waiting.length}',
+                Panel.approve,
+                gold,
+              ),
+            )
+          else
+            chip('306ae245', 'Tốt', Panel.info, mint),
           chip('d07190e9', '${session.members.length}', Panel.members, ink),
         ],
       ),
