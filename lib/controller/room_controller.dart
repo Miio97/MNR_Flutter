@@ -41,10 +41,7 @@ final class JoinLookupResult {
 }
 
 /// Kết quả khi người dùng nhấn 'Vào phòng' từ màn Xem trước camera.
-enum EnterRoomOutcome {
-  entered,
-  waitingApproval,
-}
+enum EnterRoomOutcome { entered, waitingApproval }
 
 /// Điều khiển form tạo phòng, tham gia phòng và luồng vào/rời phòng.
 final class RoomController extends ChangeNotifier {
@@ -54,7 +51,8 @@ final class RoomController extends ChangeNotifier {
     RoomApi? roomApi,
     NotificationApi? notificationApi,
   }) : _config = session.api.config,
-       _roomApi = roomApi ?? RoomApi(api: session.api, signal: session.signal),
+       _roomApi =
+           roomApi ?? RoomApi(api: session.api, signal: _roomSession.signal),
        _notificationApi =
            notificationApi ?? NotificationApi(signal: session.signal);
 
@@ -149,11 +147,8 @@ final class RoomController extends ChangeNotifier {
   }
 
   /// Kiểm tra lỗi máy chủ báo thiếu hoặc sai mã PIN để tự mở ô PIN trên card Tham gia.
-  static bool isPinError(ApiException error) => const {
-    'INVALID_PIN',
-    'WRONG_PIN',
-    'PIN_REQUIRED',
-  }.contains(error.code);
+  static bool isPinError(ApiException error) =>
+      const {'INVALID_PIN', 'WRONG_PIN', 'PIN_REQUIRED'}.contains(error.code);
 
   /// Kiểm tra ô nhập mã hoặc liên kết phòng.
   static String? validateCodeOrLink(String raw) {
@@ -328,6 +323,9 @@ final class RoomController extends ChangeNotifier {
       }
     }
   }
+
+  /// Mở lại bằng mã mời và dùng danh tính phiên mới cho JOIN_ROOM.
+  Future<Room> reopenRoom(String joinCode) => _roomApi.reopenRoom(joinCode);
 
   /// Tra cứu phòng từ card Tham gia (`LOOKUP_ROOM`) trước khi sang màn Xem trước camera.
   Future<JoinLookupResult> lookupForJoin({
@@ -520,32 +518,42 @@ final class RoomController extends ChangeNotifier {
   }
 
   /// Rời phòng hoặc đóng phòng hiện tại.
-  Future<void> leaveRoom({
-    bool? closeRoom,
-    String? successorParticipantId,
-  }) => _roomSession.leaveRoom(
-    closeRoom: closeRoom,
-    successorParticipantId: successorParticipantId,
-  );
+  Future<void> leaveRoom({bool? closeRoom, String? successorParticipantId}) =>
+      _roomSession.leaveRoom(
+        closeRoom: closeRoom,
+        successorParticipantId: successorParticipantId,
+      );
 
   /// Chuyển mã lỗi API thành thông báo tiếng Việt thân thiện cho người dùng.
   static String errorMessage(ApiException error) => switch (error.code) {
+    'HOST_REQUIRED' ||
+    'NOT_HOST' => 'Chỉ chủ phòng mới có thể thực hiện thao tác này.',
+    'PARTICIPANT_NOT_FOUND' ||
+    'TARGET_NOT_FOUND' => 'Thành viên này đã rời phòng.',
+    'NOT_IN_ROOM' ||
+    'NOT_A_MEMBER' => 'Bạn không còn là thành viên của phòng họp.',
     'RATE_LIMIT' ||
     'HTTP_429' => 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.',
-    'PIN_RATE_LIMIT' => 'Bạn đã thử PIN quá nhiều lần. Vui lòng chờ rồi thử lại.',
+    'PIN_RATE_LIMIT' =>
+      'Bạn đã thử PIN quá nhiều lần. Vui lòng chờ rồi thử lại.',
     'VALIDATION_ERROR' => 'Thông tin phòng chưa hợp lệ. Vui lòng kiểm tra lại.',
     'ROOM_LOCKED' => 'Phòng hiện đang khóa.',
     'ROOM_FULL' => 'Phòng đã đạt giới hạn số người tham gia.',
     'ROOM_CLOSED' => 'Phòng đã đóng.',
-    'ROOM_NOT_FOUND' || 'INVALID_ROOM' => 'Không tìm thấy phòng họp. Kiểm tra lại mã phòng.',
-    'ROOM_NOT_STARTED' || 'ROOM_NOT_ACTIVE' => 'Phòng họp hiện chưa bắt đầu hoặc đã kết thúc.',
-    'ROOM_CLEANING' => 'Phòng đang được dọn dẹp. Vui lòng thử lại sau giây lát.',
+    'BI_MOI_RA' => 'Chủ phòng đã mời bạn rời cuộc họp.',
+    'ROOM_NOT_FOUND' ||
+    'INVALID_ROOM' => 'Không tìm thấy phòng họp. Kiểm tra lại mã phòng.',
+    'ROOM_NOT_STARTED' ||
+    'ROOM_NOT_ACTIVE' => 'Phòng họp hiện chưa bắt đầu hoặc đã kết thúc.',
+    'ROOM_CLEANING' =>
+      'Phòng đang được dọn dẹp. Vui lòng thử lại sau giây lát.',
     'ROOM_TAB_LIMIT' => 'Bạn đã mở tối đa số phòng cho phép cùng lúc.',
     'QUEUE_FULL' => 'Hàng chờ duyệt của phòng đã đầy. Vui lòng thử lại sau.',
     'ADMISSION_REJECTED' => 'Chủ phòng đã từ chối yêu cầu tham gia của bạn.',
     'ADMISSION_EXPIRED' => 'Yêu cầu chờ duyệt đã hết hạn.',
     'INVITATION_EXPIRED' => 'Lời mời tham gia phòng đã hết hạn.',
-    'INVALID_PIN' || 'WRONG_PIN' => 'Mã PIN chưa chính xác hoặc phòng yêu cầu mã PIN.',
+    'INVALID_PIN' ||
+    'WRONG_PIN' => 'Mã PIN chưa chính xác hoặc phòng yêu cầu mã PIN.',
     'PIN_REQUIRED' => 'Phòng này yêu cầu mã PIN để tham gia.',
     'SERVER_CAPACITY' => 'Máy chủ đang quá tải. Vui lòng thử lại sau.',
     'MAINTENANCE' => 'Hệ thống đang bảo trì. Vui lòng thử lại sau.',

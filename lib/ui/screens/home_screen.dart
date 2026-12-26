@@ -4,8 +4,8 @@ import '../../controller/schedule_controller.dart';
 import '../../main.dart';
 import '../../model/schedule.dart';
 import '../components/app_button.dart';
-import '../components/convex_floating_nav_bar.dart';
 import '../components/home_hero_illustration.dart';
+import '../components/home_nav_bar.dart';
 import '../components/room_card.dart';
 import '../components/room_type_selector.dart';
 import '../components/schedule_card.dart';
@@ -23,74 +23,20 @@ import 'recording_screen.dart';
 import 'schedule_screen.dart';
 import 'settings_screen.dart';
 
-/// Khung giao diện chính gồm 5 tab với thanh điều hướng đáy Convex dạng viên thuốc nổi.
+/// Khung giao diện chính giữ trạng thái của cả 5 tab.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
-
-  static const List<ConvexNavDestination> destinations = [
-    ConvexNavDestination(
-      label: 'Trang chủ',
-      icon: Icons.home_outlined,
-      activeIcon: Icons.home_rounded,
-    ),
-    ConvexNavDestination(
-      label: 'Bản ghi',
-      icon: Icons.smart_display_outlined,
-      activeIcon: Icons.smart_display_rounded,
-    ),
-    ConvexNavDestination(
-      label: 'Khám phá',
-      icon: Icons.auto_awesome_outlined,
-      activeIcon: Icons.auto_awesome_rounded,
-    ),
-    ConvexNavDestination(
-      label: 'Lịch',
-      icon: Icons.calendar_today_outlined,
-      activeIcon: Icons.calendar_month_rounded,
-    ),
-    ConvexNavDestination(
-      label: 'Cài đặt',
-      icon: Icons.tune_rounded,
-      activeIcon: Icons.tune_rounded,
-    ),
-  ];
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(
-      length: HomeScreen.destinations.length,
-      vsync: this,
-    );
-    _tabController.addListener(_handleTabChange);
-  }
-
-  void _handleTabChange() {
-    if (_tabController.index != _currentIndex && mounted) {
-      setState(() => _currentIndex = _tabController.index);
-    }
-  }
 
   void _selectTab(int index) {
     if (index == _currentIndex) return;
-    _tabController.animateTo(index);
     setState(() => _currentIndex = index);
-  }
-
-  @override
-  void dispose() {
-    _tabController.removeListener(_handleTabChange);
-    _tabController.dispose();
-    super.dispose();
   }
 
   @override
@@ -110,10 +56,8 @@ class _HomeScreenState extends State<HomeScreen>
           const SettingsScreen(),
         ],
       ),
-      bottomNavigationBar: ConvexFloatingNavBar(
-        controller: _tabController,
+      bottomNavigationBar: HomeNavBar(
         currentIndex: _currentIndex,
-        destinations: HomeScreen.destinations,
         onTap: _selectTab,
       ),
     );
@@ -276,8 +220,7 @@ class _HomeDashboardTab extends StatelessWidget {
                     statusLabel: schedule.statusLabelFor(upcoming),
                     onTapCard: () =>
                         _openScheduleDetail(context, schedule, upcoming),
-                    onEnterRoom: () =>
-                        openMeetingLobby(context, schedule: upcoming),
+                    onEnterRoom: () => openScheduledRoom(context, upcoming),
                   ),
                 ],
                 const SizedBox(height: AppDimensions.space24),
@@ -297,10 +240,7 @@ class _HomeDashboardTab extends StatelessWidget {
                     RoomCard(
                       room: activeRooms[i],
                       isCleaning: home.isCleaning(activeRooms[i].id),
-                      onTap: () => openMeetingLobby(
-                        context,
-                        initialCode: activeRooms[i].code,
-                      ),
+                      onTap: () => openCatalogRoom(context, activeRooms[i]),
                     ),
                     if (i < activeRooms.length - 1)
                       const SizedBox(height: AppDimensions.cardGap),
@@ -351,10 +291,7 @@ class _HomeDashboardTab extends StatelessWidget {
                     RoomCard(
                       room: recentRooms[i],
                       isCleaning: home.isCleaning(recentRooms[i].id),
-                      onTap: () => openMeetingLobby(
-                        context,
-                        initialCode: recentRooms[i].code,
-                      ),
+                      onTap: () => openCatalogRoom(context, recentRooms[i]),
                     ),
                     if (i < recentRooms.length - 1)
                       const SizedBox(height: AppDimensions.cardGap),

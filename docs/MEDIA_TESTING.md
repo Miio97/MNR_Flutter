@@ -2,6 +2,15 @@
 
 [Kiến trúc](MEDIA_ARCHITECTURE.md) · [Kết nối máy chủ](api/bridge.md) · [Giao thức](api/media_webrtc.md)
 
+## Ghi hình trong phòng trên Android
+
+1. Dùng hai tài khoản thử nghiệm vào cùng phòng. Thành viên chọn **Thêm → Ghi hình → Xin quyền ghi hình**. Kiểm tra từ chối, xin lại và cấp quyền trên máy chủ phòng.
+2. Bắt đầu ghi trên máy thành viên. Kiểm tra cả hai thiết bị thấy chỉ báo. Lần lượt nói từ mỗi máy, tắt mic, bật camera, chia sẻ rồi dừng chia sẻ màn hình.
+3. Chạm chỉ báo để tạm dừng vài giây, tiếp tục rồi **Dừng và lưu bản ghi**. Mở **Bản ghi** trên máy vừa ghi, kiểm tra hình, tiếng, đoạn tắt mic, thời lượng trừ lúc tạm dừng, tua và phát lại sau khi mở lại ứng dụng.
+4. Thử từng trường hợp thu hồi quyền, rời phòng, mất kết nối và đưa ứng dụng vào nền khi đang ghi. Kiểm tra video kết thúc và không tự bắt đầu lại. Đổi tài khoản để kiểm tra thư viện riêng.
+
+Các bài [live_recording_controller_test.dart](../test/live_recording_controller_test.dart) và [recording_feature_test.dart](../test/recording_feature_test.dart) kiểm tra trạng thái ghi, quyền và vòng đời tệp.
+
 ## Kiểm tra trong repo Flutter
 
 ```powershell

@@ -10,10 +10,7 @@ final class AdmissionDecision {
   final String decisionId;
   final bool approved;
 
-  const AdmissionDecision({
-    required this.decisionId,
-    required this.approved,
-  });
+  const AdmissionDecision({required this.decisionId, required this.approved});
 
   factory AdmissionDecision.fromJson(Map<String, dynamic> json) =>
       AdmissionDecision(
@@ -55,10 +52,7 @@ class MeetingApi {
     : _session = session,
       _signal = session.signal;
 
-  MeetingApi.fromSignal({
-    required this._signal,
-    this._session,
-  });
+  MeetingApi.fromSignal({required this._signal, this._session});
 
   final SessionService? _session;
   final SignalGateway _signal;
@@ -139,7 +133,7 @@ class MeetingApi {
       roomId: roomId,
       expected: 'ROOM_JOINED',
     );
-    return _parseJoin(body);
+    return _parseJoin(body, roomId);
   }
 
   /// Khôi phục lần tham gia sau khi WSS nối lại (`RESUME_ROOM` -> `ROOM_RESUMED`).
@@ -153,7 +147,11 @@ class MeetingApi {
       roomId: roomId,
       expected: 'ROOM_RESUMED',
     );
-    return _parseJoin(body);
+    final reply = _parseJoin(body, roomId);
+    if (reply.selfParticipantId != participantId) {
+      throw const ApiException('INVALID_RESPONSE');
+    }
+    return reply;
   }
 
   /// Rời phòng hoặc đóng phòng (`LEAVE_ROOM` -> `ROOM_LEFT`).
@@ -189,7 +187,9 @@ class MeetingApi {
       if (raw is! Map<String, dynamic>) {
         throw const FormatException('Missing room snapshot');
       }
-      return Room.fromJson(raw);
+      final room = Room.fromJson(raw);
+      if (room.roomId != roomId) throw const ApiException('INVALID_RESPONSE');
+      return room;
     });
   }
 
@@ -259,25 +259,78 @@ class MeetingApi {
   }) {
     return _signal.request(
       'SET_LOCKED',
-      <String, dynamic>{
-        'locked': locked,
-        'sinceRevision': ?sinceRevision,
-      },
+      <String, dynamic>{'locked': locked, 'sinceRevision': ?sinceRevision},
       roomId: roomId,
       expected: 'ROOM_SNAPSHOT',
     );
   }
+
+  Future<Map<String, dynamic>> kick({
+    required String roomId,
+    required String targetParticipantId,
+    required int sinceRevision,
+  }) async {
+    final body = await request(roomId, 'KICK', {
+      'targetParticipantId': targetParticipantId,
+      'sinceRevision': sinceRevision,
+    }, 'PARTICIPANT_KICKED');
+    if (body['ok'] != true) throw const ApiException('INVALID_RESPONSE');
+    return body;
+  }
+
+  Future<Map<String, dynamic>> mute({
+    required String roomId,
+    required String targetParticipantId,
+    required int sinceRevision,
+  }) => request(roomId, 'STOP_PUBLISH', {
+    'targetParticipantId': targetParticipantId,
+    'kind': 'AUDIO',
+    'sinceRevision': sinceRevision,
+  }, 'ROOM_SNAPSHOT');
+
+  Future<AdmissionState> getAdmissionView(String roomId) async {
+    final body = await request(
+      roomId,
+      'GET_ADMISSION_VIEW',
+      const {},
+      'ADMISSION_VIEW',
+    );
+    return _parseAdmission(roomId, body);
+  }
+
+  StreamSubscription<SignalEvent> onAdmissionChanged(
+    String roomId,
+    void Function(AdmissionState) onChanged, {
+    required void Function(ApiException) onParseError,
+  }) => _signal.onEvent('ADMISSION_CHANGED', (event) {
+    try {
+      onChanged(_parseAdmission(roomId, event.body));
+    } on ApiException catch (error) {
+      onParseError(error);
+    }
+  }, roomId: roomId);
+
+  static AdmissionState _parseAdmission(
+    String roomId,
+    Map<String, dynamic> body,
+  ) => _parse(() {
+    final view = AdmissionState.fromJson(
+      body['admission'] as Map<String, dynamic>,
+    );
+    if (view.roomId != roomId) throw const ApiException('INVALID_RESPONSE');
+    if (!view.state.success) throw ApiException(view.state.code);
+    if (view.state.room == null) throw const ApiException('INVALID_RESPONSE');
+    return view;
+  });
 
   /// Xác nhận đã nhận quyết định duyệt (`ADMISSION_ACK`).
   Future<void> ackAdmission({
     required String roomId,
     required String decisionId,
   }) async {
-    await _signal.request(
-      'ADMISSION_ACK',
-      {'decisionId': decisionId},
-      roomId: roomId,
-    );
+    await _signal.request('ADMISSION_ACK', {
+      'decisionId': decisionId,
+    }, roomId: roomId);
   }
 
   /// Truy vấn lại trạng thái chờ duyệt (`ADMISSION_STATUS {}`).
@@ -304,20 +357,17 @@ class MeetingApi {
     ];
     return [
       for (final type in types)
-        _signal.onEvent(
-          type,
-          (event) {
-            try {
-              final raw = event.body['delta'];
-              if (raw is Map<String, dynamic>) {
-                onDelta(RoomDelta.fromJson(raw));
-              }
-            } catch (e) {
-              onParseError?.call(e);
+        _signal.onEvent(type, (event) {
+          try {
+            final raw = event.body['delta'];
+            if (raw is! Map<String, dynamic>) {
+              throw const FormatException('Missing room delta');
             }
-          },
-          roomId: roomId,
-        ),
+            onDelta(RoomDelta.fromJson(raw));
+          } catch (e) {
+            onParseError?.call(e);
+          }
+        }, roomId: roomId),
     ];
   }
 
@@ -326,17 +376,13 @@ class MeetingApi {
     void Function(RoomJoinReply reply) onJoined, {
     void Function(Object error)? onParseError,
   }) {
-    return _signal.onEvent(
-      'ROOM_JOINED',
-      (event) {
-        try {
-          onJoined(_parseJoin(event.body));
-        } catch (e) {
-          onParseError?.call(e);
-        }
-      },
-      roomId: roomId,
-    );
+    return _signal.onEvent('ROOM_JOINED', (event) {
+      try {
+        onJoined(_parseJoin(event.body, roomId));
+      } catch (e) {
+        onParseError?.call(e);
+      }
+    }, roomId: roomId);
   }
 
   List<StreamSubscription<SignalEvent>> onRoomEnded(
@@ -352,17 +398,13 @@ class MeetingApi {
     void Function(AdmissionDecision decision) onDecision, {
     void Function(Object error)? onParseError,
   }) {
-    return _signal.onEvent(
-      'ADMISSION_DECISION',
-      (event) {
-        try {
-          onDecision(AdmissionDecision.fromJson(event.body));
-        } catch (e) {
-          onParseError?.call(e);
-        }
-      },
-      roomId: roomId,
-    );
+    return _signal.onEvent('ADMISSION_DECISION', (event) {
+      try {
+        onDecision(AdmissionDecision.fromJson(event.body));
+      } catch (e) {
+        onParseError?.call(e);
+      }
+    }, roomId: roomId);
   }
 
   StreamSubscription<SignalEvent> onAdmissionRejected(
@@ -379,13 +421,17 @@ class MeetingApi {
     void Function() onExpired,
   ) => _signal.onEvent('ADMISSION_EXPIRED', (_) => onExpired(), roomId: roomId);
 
-  static RoomJoinReply _parseJoin(Map<String, dynamic> body) {
+  static RoomJoinReply _parseJoin(Map<String, dynamic> body, String roomId) {
     return _parse(() {
       final raw = body['join'];
       if (raw is! Map<String, dynamic>) {
         throw const FormatException('Missing join object');
       }
-      return RoomJoinReply.fromJson(raw);
+      final reply = RoomJoinReply.fromJson(raw);
+      if (reply.room.roomId != roomId) {
+        throw const ApiException('INVALID_RESPONSE');
+      }
+      return reply;
     });
   }
 

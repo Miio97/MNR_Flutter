@@ -6,7 +6,9 @@
 
 **Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, các model nghiệp vụ và khung Android/iOS. Ứng dụng hỗ trợ [đăng ký, đăng nhập, quên mật khẩu và dùng tài khoản đã lưu](docs/api/authentication.md). Mỗi nhóm dùng chung `SessionScope.of(context)`.
 
-Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp.
+Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch họp, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp. Trên [thanh điều hướng đáy](lib/ui/components/home_nav_bar.dart), tab đang chọn mở rộng để hiện tên bên cạnh biểu tượng.
+
+**[Ghi hình cuộc họp trên Android](docs/MEDIA_ARCHITECTURE.md#ghi-hình-cuộc-họp)** · Trong phòng, chọn **Thêm → Ghi hình → Bắt đầu ghi hình**. Thành viên cần xin quyền chủ phòng. Chạm chỉ báo ghi hình để tạm dừng, tiếp tục hoặc **Dừng và lưu bản ghi**. File MP4 xuất hiện trong tab **Bản ghi** của tài khoản trên thiết bị đã ghi. Ứng dụng tự dừng ghi khi vào nền, rời phòng, mất kết nối hoặc bị thu hồi quyền.
 
 **[Hồ sơ và bảo mật](docs/api/account.md)** mở từ ảnh đại diện trên Trang chủ hoặc thẻ tên trong Cài đặt. Khi thay đổi tên hiển thị, tên đăng nhập hoặc email, nhấn **Lưu thay đổi**. Xác minh email mới bằng OTP. Ảnh chụp hoặc ảnh từ thư viện được xem trước và lưu riêng. Vào **Cài đặt → Đổi mật khẩu** để dùng mật khẩu hiện tại hoặc chọn **Quên mật khẩu?** để nhận mã qua email. Sau khi đổi, các thiết bị khác cần đăng nhập lại.
 
@@ -18,7 +20,15 @@ Chạy `flutter run` để kết nối [máy chủ AWS](https://minimeetingroom.
 
 **[Khám phá](docs/EXPLORE.md)** dùng danh mục do Java công bố. Thử bộ lọc, nhãn dán và hình nền bằng camera, chọn **Áp dụng** rồi vào phòng bằng mã của máy chủ. Ứng dụng xử lý hình ảnh trên máy trước khi gửi tới người khác.
 
+Trên Trang chủ, **Vào phòng** mở lịch qua máy chủ. Trong **Phòng gần đây**, chủ phòng có thể chạm phòng đã đóng để mở lại sau khi máy chủ dọn xong. Nếu mất WSS, ứng dụng báo lỗi kết nối. Android và iOS đã có cấu hình nhận [liên kết mời](docs/JOIN_MEETING.md#lien-ket-moi). Cần xác minh tên miền cho từng bản ký phát hành.
+
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
+
+Trong phòng thật, mở **Thêm → Cài đặt** để bật duyệt, khóa phòng, tắt micro, cấp quyền nhãn dán, chuyển quyền chủ phòng hoặc mời thành viên rời phòng. Vào **Thành viên → Quản lý phòng chờ** để duyệt hoặc từ chối yêu cầu. Thành viên có thể bật lại micro sau khi bị tắt. Chạm tên phòng để sao chép mã. Chủ phòng có thể chọn **Mời thành viên** để gửi thông báo trong ứng dụng theo địa chỉ email.
+
+Mở **Thêm → Mini Game** để xem [trò chơi trong phòng](docs/api/game.md). Chủ phòng chọn Vòng quay, Đua vịt hoặc Roulette, thời lượng từ 1 đến 60 giây và ít nhất hai người chơi. Máy chủ quyết định kết quả. Khi vào muộn hoặc kết nối lại, ứng dụng phát tiếp theo thời gian máy chủ.
+
+[Trợ lý cuộc họp và Vosk tiếng Việt](docs/meeting-assistant.md) mô tả cách đóng gói mô hình và kiểm thử nhận diện cục bộ. Đây là kế hoạch cho Android. Bản Mobile hiện chưa tích hợp Vosk.
 
 Khi chủ phòng kết thúc cuộc họp, Android tự dừng media và trở về sảnh. Xem [cách kiểm tra khi đóng phòng và kết nối lại](docs/JOIN_MEETING.md#khi-cuộc-họp-kết-thúc). Chạy `flutter test test/room_flow_test.dart test/join_meeting_test.dart` để kiểm tra luồng này bằng dữ liệu mô phỏng.
 
@@ -33,7 +43,7 @@ flutter run -t lib/meeting_preview.dart
 
 Chọn **Họp nhóm** để vào thẳng phòng mẫu. Không cần đăng nhập, chứng chỉ hoặc cấu hình API. Nếu trước đó đang chạy `lib/main.dart`, dừng ứng dụng rồi chạy lại bằng lệnh trên. Hot reload không đổi điểm khởi chạy.
 
-Lệnh `flutter run` mở ứng dụng chính và cần đăng nhập với [máy chủ đã cấu hình](docs/api/bridge.md). Chọn **Trang chủ → Tham gia**, nhập `MMR-ABCDEFGHJKLMNPQR`, chọn **Tiếp tục → Tham gia**. Đây là phòng mẫu không cần PIN. Các phòng mẫu vẫn dùng ảnh và dữ liệu cục bộ.
+Lệnh `flutter run` mở ứng dụng chính và cần đăng nhập với [máy chủ đã cấu hình](docs/api/bridge.md). Chọn **Trang chủ → Tham gia** và nhập mã hoặc liên kết do chủ phòng cung cấp.
 
 - [Khởi chạy và kiểm tra](#khoi-chay)
 - [Phân công và tiêu chí nghiệm thu](#phan-cong)
@@ -122,6 +132,7 @@ Mỗi model đọc **đúng đối tượng JSON bên trong phản hồi**. Vớ
 
 | File | Kiểu dữ liệu và cách sử dụng |
 |---|---|
+| [`game.dart`](lib/model/game.dart) | `GameState` giữ phiên, thứ tự người chơi, thời điểm bắt đầu và chỉ số người thắng. Phiên bản trò chơi độc lập với phiên bản phòng. |
 | [`user.dart`](lib/model/user.dart) | `AuthResponse` nhận kết quả auth hoặc danh sách phòng. `User` nhận thông tin công khai trong `user`. Có thể thiếu email hoặc người dùng khi xác thực thất bại. Token và mã xác nhận nằm ngoài User. |
 | [`room.dart`](lib/model/room.dart) | `CreateRoomRequest` tạo body gửi đi. `RoomPreview` đọc `preview`. `Room` đọc snapshot trong `room`. `RoomJoinReply` đọc `body.join`. `RoomType.fromCode` nhận cả mã loại phòng cũ. |
 | [`room.dart`](lib/model/room.dart) | `RoomInfo` cho sảnh và `collaborationRoom`. `RoomCatalog` cho danh sách hoặc thay đổi. `RoomDelta` đọc `body.delta`. `AdmissionState` đọc `body.admission` gồm `RoomResponse` và `RoomView` phục vụ quản lý phòng. |
@@ -194,7 +205,8 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`media_controller.dart`](lib/controller/media_controller.dart) | E | Điều phối trạng thái camera, micro, chia sẻ và video cần nhận theo phòng. |
 | [`schedule_controller.dart`](lib/controller/schedule_controller.dart) | F | Quản lý ngày được chọn, khung giờ và trạng thái đặt hoặc mở lịch hẹn. |
 | [`notification_controller.dart`](lib/controller/notification_controller.dart) | F | Cập nhật hộp thư, lời mời và số thông báo chưa đọc. |
-| [`recording_controller.dart`](lib/controller/recording_controller.dart) | G | Quản lý quyền ghi hình, trạng thái ghi và thư viện bản ghi. |
+| [`live_recording_controller.dart`](lib/controller/live_recording_controller.dart) | G | Đồng bộ quyền và trạng thái ghi trong phòng, điều khiển bộ ghi Android. |
+| [`recording_controller.dart`](lib/controller/recording_controller.dart) | G | Quản lý thư viện bản ghi theo tài khoản. |
 | [`effect_controller.dart`](lib/controller/effect_controller.dart) | G | Quản lý lựa chọn sticker, bộ lọc và nền theo quyền của thành viên. |
 | [`collaboration_controller.dart`](lib/controller/collaboration_controller.dart) | G | Quản lý phiên bản và trạng thái bảng trắng, tài liệu, ghi chú, nét vẽ. |
 | [`game_controller.dart`](lib/controller/game_controller.dart) | G | Quản lý lượt chơi, đồng hồ và kết quả đã được máy chủ đồng bộ. |
@@ -210,7 +222,8 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`screen_share_service.dart`](lib/services/screen_share_service.dart) | E | Xin phép MediaProjection và quản lý dịch vụ chạy trước của Android khi chia sẻ màn hình. |
 | [`adaptive_video_service.dart`](lib/services/adaptive_video_service.dart) | E | Đánh giá mẫu mạng, điều chỉnh video tự động và ưu tiên thoại. |
 | [`effect_service.dart`](lib/services/effect_service.dart) | G | Tải và kiểm tra tài nguyên. [Bộ xử lý ảnh](lib/services/effects/) áp dụng hiệu ứng vào video. |
-| [`recording_service.dart`](lib/services/recording_service.dart) | G | Thu và lưu bản ghi trên thiết bị sau khi được cấp quyền. |
+| [`recording_capture.dart`](lib/services/recording_capture.dart) | G | Cập nhật các nguồn WebRTC cho bộ ghi Android. |
+| [`recording_service.dart`](lib/services/recording_service.dart) | G | Tạo tệp tạm, kiểm tra MP4 và cập nhật thư viện trên thiết bị. |
 | [`file_service.dart`](lib/services/file_service.dart) | D | Đọc, ghi tệp theo khối, kiểm tra checksum và quản lý tệp tạm. |
 | [`storage_service.dart`](lib/services/storage_service.dart) | A | Đã có kho bảo mật theo server và tùy chọn theo tài khoản. |
 | [`session_service.dart`](lib/services/session_service.dart) | A | Nhận phiên đăng nhập, khôi phục, kết nối WSS, hết hạn và đăng xuất. |

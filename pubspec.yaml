@@ -9,7 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  convex_navigation_bar: ^4.0.0
   flutter_local_notifications: ^23.0.2
   flutter_secure_storage: ^11.2.0
   http: ^1.7.0

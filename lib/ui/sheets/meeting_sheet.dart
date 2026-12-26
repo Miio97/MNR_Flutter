@@ -1,8 +1,12 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
+import '../../api/api_exception.dart';
 import '../../controller/mock_meeting_controller.dart';
+import '../../controller/room_controller.dart';
+import '../../services/room_session_service.dart';
 import '../components/effect_picker.dart';
 import '../../controller/media_controller.dart';
 import '../components/participant_item.dart';
@@ -10,6 +14,7 @@ import '../../model/participant.dart';
 import '../components/chat_input.dart';
 import '../components/video_tile.dart';
 import '../components/meeting_widgets.dart';
+import '../overlays/recording_overlay.dart';
 
 part '../dialogs/leave_room_dialog.dart';
 part '../dialogs/transfer_host_dialog.dart';
@@ -19,6 +24,7 @@ part 'chat_sheet.dart';
 part 'effect_sheet.dart';
 part 'file_sheet.dart';
 part 'invite_sheet.dart';
+part 'live_recording_sheet.dart';
 part 'meeting_settings_sheet.dart';
 part 'meeting_tools.dart';
 part 'participant_sheet.dart';
@@ -30,10 +36,12 @@ class MeetingSheet extends StatefulWidget {
     required this.session,
     required this.initial,
     this.onOpenSidePanel,
+    this.onOpenGame,
   });
   final MockMeetingController session;
   final Panel initial;
   final ValueChanged<Panel>? onOpenSidePanel;
+  final VoidCallback? onOpenGame;
   @override
   State<MeetingSheet> createState() => _SheetState();
 }
@@ -48,23 +56,125 @@ class _SheetState extends State<MeetingSheet> {
   late int effect = s.effect, background = s.background;
   late double intensity = s.intensity;
   late bool unmute = s.allowUnmute;
-  Participant? target;
+  String? targetId;
   bool block = false;
   late bool audio = s.shareAudio, appOnly = s.shareAppOnly;
   int category = 0;
   final invited = <int>{};
   String? notice;
+  bool busy = false, failed = false;
   final marks = <Offset>[];
   void change(VoidCallback edit) => setState(edit);
   void close() => Navigator.pop(context);
-  void show(String message) => change(() => notice = message);
+  void show(String message, {bool error = false}) {
+    if (!mounted) return;
+    change(() {
+      notice = message;
+      failed = error;
+    });
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
+
+  Future<void> runAction(
+    Future<void> Function() action, {
+    bool dismiss = false,
+  }) async {
+    if (busy) return;
+    change(() {
+      busy = true;
+      notice = null;
+    });
+    try {
+      await action();
+      if (mounted && dismiss && ModalRoute.of(context)?.isCurrent == true) {
+        close();
+      }
+    } on ApiException catch (e) {
+      show(RoomController.errorMessage(e), error: true);
+    } catch (_) {
+      show('Không thể hoàn tất thao tác. Vui lòng thử lại.', error: true);
+    } finally {
+      if (mounted) change(() => busy = false);
+    }
+  }
+
+  // Mỗi lệnh chỉ có một đích. Giữ nguyên danh sách đã xác nhận, kể cả
+  // khi có người mới vào hoặc rời phòng trong lúc máy chủ phản hồi.
+  void runGroup<T>(
+    List<T> targets,
+    Future<void> Function(T) send,
+    String label,
+  ) {
+    final session = s.roomSession!;
+    final roomId = session.room?.roomId;
+    runAction(() async {
+      var done = 0;
+      ApiException? error;
+      for (final target in targets) {
+        if (session.phase != RoomSessionPhase.joined ||
+            session.room?.roomId != roomId) {
+          error = const ApiException('CONNECTION_CLOSED');
+          break;
+        }
+        if (!session.isHost) {
+          error = const ApiException('HOST_REQUIRED');
+          break;
+        }
+        try {
+          await send(target);
+          done++;
+        } on ApiException catch (e) {
+          error = e;
+          if (const {
+            'RATE_LIMIT',
+            'TIMEOUT',
+            'CONNECTION_CLOSED',
+            'ROOM_LOCKED',
+            'ROOM_FULL',
+            'HOST_REQUIRED',
+          }.contains(e.code)) {
+            break;
+          }
+        }
+      }
+      final result = '$label $done/${targets.length} người.';
+      show(
+        error == null
+            ? result
+            : '$result ${RoomController.errorMessage(error)}',
+        error: error != null,
+      );
+    });
+  }
+
+  void copyRoomCode() {
+    final code = s.code;
+    if (!s.isLiveRoom) {
+      show('Mã mẫu $code · Không sao chép vào thiết bị.');
+      return;
+    }
+    if (code.isEmpty) return;
+    runAction(() async {
+      await Clipboard.setData(ClipboardData(text: code));
+      show('Đã sao chép mã phòng.');
+    });
+  }
+
+  void setStickers(Participant p, bool allowed) => runAction(
+    () => s.roomSession!.setStickers(
+      targetParticipantId: p.participantId,
+      allowed: allowed,
+    ),
+  );
+
   void go(Panel p) {
-    if (!s.can(p)) return;
+    if (busy || !s.can(p)) return;
     FocusScope.of(context).unfocus();
     if (scroll.hasClients) scroll.jumpTo(0);
     change(() {
       page = p;
       notice = null;
+      targetId = null;
       search.clear();
     });
   }
@@ -90,7 +200,7 @@ class _SheetState extends State<MeetingSheet> {
             builder: (_, c) {
               final compact = c.maxHeight < 520 || bottom > 0;
               final subtitle = page == Panel.members
-                  ? '${s.members.length} người trong cuộc họp${s.isHost ? " · ${s.waiting.length} người đang chờ" : ""}'
+                  ? '${s.members.length} người trong cuộc họp${s.isHost && s.hasAdmissionView ? " · ${s.waiting.length} người đang chờ" : ""}'
                   : page.subtitle;
               final (content, footer) = switch (page) {
                 Panel.chat => chat(),
@@ -110,7 +220,7 @@ class _SheetState extends State<MeetingSheet> {
               final title = page == Panel.lock && s.locked
                   ? 'Mở khóa phòng'
                   : page.title;
-              final host = page.host && page != Panel.waiting;
+              final host = s.isHost && page.host && page != Panel.waiting;
               return ClipRRect(
                 borderRadius: BorderRadius.circular(28),
                 child: BackdropFilter(
@@ -176,32 +286,44 @@ class _SheetState extends State<MeetingSheet> {
                               ),
                             ],
                           ),
+                        if (busy)
+                          const LinearProgressIndicator(
+                            minHeight: 2,
+                            color: mint,
+                          ),
                         Flexible(
                           child: SingleChildScrollView(
                             controller: scroll,
                             key: ValueKey(page),
                             padding: const EdgeInsets.only(bottom: 2),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: 12,
-                              children: [
-                                if (!compact) ...[
-                                  label(title, size: 24, bold: true),
-                                  label(subtitle, color: muted),
+                            child: AbsorbPointer(
+                              absorbing: busy,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 12,
+                                children: [
+                                  if (!compact) ...[
+                                    label(title, size: 24, bold: true),
+                                    label(subtitle, color: muted),
+                                  ],
+                                  if (notice != null)
+                                    label(
+                                      notice!,
+                                      color: failed ? pink : mint,
+                                      size: 13,
+                                    ),
+                                  ...content,
+                                  if (footer != null &&
+                                      compact &&
+                                      page != Panel.chat)
+                                    footer,
                                 ],
-                                if (notice != null)
-                                  label(notice!, color: mint, size: 13),
-                                ...content,
-                                if (footer != null &&
-                                    compact &&
-                                    page != Panel.chat)
-                                  footer,
-                              ],
+                              ),
                             ),
                           ),
                         ),
                         if (footer != null && (!compact || page == Panel.chat))
-                          footer,
+                          AbsorbPointer(absorbing: busy, child: footer),
                       ],
                     ),
                   ),
@@ -311,9 +433,13 @@ class _SheetState extends State<MeetingSheet> {
   );
   Widget waitingRow() => row(
     'Quản lý phòng chờ',
-    'Có ${s.waiting.length} người đang chờ',
+    s.hasAdmissionView
+        ? 'Có ${s.waiting.length} người đang chờ'
+        : s.roomSession?.admissionLoading == true
+        ? 'Đang cập nhật…'
+        : 'Chưa tải được danh sách',
     icon: '4de1aa2d',
-    end: badge('${s.waiting.length}'),
+    end: s.hasAdmissionView ? badge('${s.waiting.length}') : null,
     tap: () => go(Panel.waiting),
   );
   Widget? inviteButton({bool secondary = false}) => !s.can(Panel.invite)

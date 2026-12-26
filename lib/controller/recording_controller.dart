@@ -262,6 +262,35 @@ final class RecordingController extends ChangeNotifier {
     _publish();
   }
 
+  /// Chốt chủ sở hữu trước khi mở bộ ghi. Thư viện tự cập nhật qua onLibraryChanged.
+  Future<RecordingDraft> prepareCapture({
+    required String meetingName,
+    required String meetingId,
+    DateTime? recordedAt,
+  }) async {
+    final userId = _activeUserId;
+    if (_disposed || userId == null || userId <= 0) {
+      throw const RecordingException(
+        RecordingErrorCode.unauthenticated,
+        'Cần đăng nhập tài khoản để ghi hình cuộc họp.',
+      );
+    }
+    final draft = await _service.prepareCapture(
+      userId: userId,
+      meetingName: meetingName,
+      meetingId: meetingId,
+      recordedAt: recordedAt ?? _clock(),
+    );
+    if (_disposed || _activeUserId != userId) {
+      await draft.discard();
+      throw const RecordingException(
+        RecordingErrorCode.unauthorizedAccount,
+        'Tài khoản đã thay đổi. Vui lòng bắt đầu ghi hình lại.',
+      );
+    }
+    return draft;
+  }
+
   /// Đăng ký bản ghi cuộc họp đã hoàn tất cho tài khoản hiện tại.
   Future<RecordingModel> registerCompletedRecording({
     required String sourceFilePath,

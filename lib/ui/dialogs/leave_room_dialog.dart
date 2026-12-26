@@ -7,6 +7,11 @@ extension _LeaveRoom on _SheetState {
     if (page == Panel.leave) {
       return (
         [
+          if (s.liveRecording?.recording == true)
+            label(
+              'Video sẽ được lưu vào Bản ghi trước khi bạn rời phòng.',
+              color: mint,
+            ),
           if (s.isHost) ...[
             hint(
               'Bạn đang là chủ phòng',
@@ -53,11 +58,17 @@ extension _LeaveRoom on _SheetState {
             ],
           ),
         ),
-        hint(
-          'Phiên họp mẫu',
-          'Không lưu ghi chú hoặc bản ghi sau khi thoát.',
-          '4ff40aa8',
-        ),
+        if (!s.isLiveRoom)
+          hint(
+            'Phiên họp mẫu',
+            'Không lưu ghi chú hoặc bản ghi sau khi thoát.',
+            '4ff40aa8',
+          )
+        else if (s.liveRecording?.recording == true)
+          label(
+            'Video sẽ được lưu vào Bản ghi trước khi cuộc họp kết thúc.',
+            color: mint,
+          ),
       ],
       pair(
         primaryButton(

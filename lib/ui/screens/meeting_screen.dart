@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../controller/chat_controller.dart';
 import '../../controller/file_controller.dart';
 import '../../controller/media_controller.dart';
+import '../../controller/live_recording_controller.dart';
+import '../../controller/recording_controller.dart';
+import '../../services/recording_capture.dart';
 import '../../controller/mock_meeting_controller.dart';
 import '../../model/room.dart';
 import '../../services/room_session_service.dart';
@@ -14,9 +17,11 @@ import '../components/meeting_widgets.dart';
 import '../components/video_grid.dart';
 import '../dialogs/permission_dialog.dart';
 import '../overlays/chat_file_drawer.dart';
+import '../overlays/game_overlay.dart';
 import '../overlays/reaction_overlay.dart';
 import '../overlays/reconnect_overlay.dart';
 import '../overlays/recording_overlay.dart';
+import '../sheets/game_sheet.dart';
 import '../sheets/meeting_sheet.dart';
 
 class MeetingScreen extends StatefulWidget {
@@ -34,6 +39,7 @@ class MeetingScreen extends StatefulWidget {
     this.media,
     this.chatController,
     this.fileController,
+    this.recordingLibrary,
   });
 
   final RoomDemo demo;
@@ -47,12 +53,32 @@ class MeetingScreen extends StatefulWidget {
   final MediaController? media;
   final ChatController? chatController;
   final FileController? fileController;
+  final RecordingController? recordingLibrary;
 
   @override
   State<MeetingScreen> createState() => _MeetingScreenState();
 }
 
 class _MeetingScreenState extends State<MeetingScreen> {
+  LiveRecordingController? _recording;
+  bool _wasRecording = false;
+
+  void _onRecordingChanged() {
+    final recorder = _recording!;
+    if (recorder.recording) {
+      _wasRecording = true;
+    } else if (_wasRecording && !recorder.busy) {
+      _wasRecording = false;
+      final feedback = [recorder.error, recorder.message].nonNulls.join(' ');
+      if (feedback.isNotEmpty &&
+          mounted &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(feedback)));
+      }
+    }
+  }
+
   late final s = MockMeetingController(
     widget.demo,
     host: widget.host,
@@ -62,6 +88,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
     selfDisplayName: widget.selfDisplayName,
     roomSession: widget.roomSession,
     liveMedia: widget.media,
+    liveRecording: _recording,
   );
 
   late final ChatController _chat;
@@ -73,6 +100,17 @@ class _MeetingScreenState extends State<MeetingScreen> {
   @override
   void initState() {
     super.initState();
+    final room = widget.roomSession;
+    final media = widget.media;
+    final library = widget.recordingLibrary;
+    if (room != null && media != null && library != null) {
+      _recording = LiveRecordingController(
+        room,
+        capture: AndroidRoomCapture(media),
+        library: library,
+      )..addListener(_onRecordingChanged);
+    }
+
     _ownsChat = widget.chatController == null;
     _chat =
         widget.chatController ?? ChatController(roomSession: widget.roomSession);
@@ -86,7 +124,6 @@ class _MeetingScreenState extends State<MeetingScreen> {
       _files,
       ?widget.media,
     ]);
-
     if (widget.media == null &&
         (widget.initialMic != null || widget.initialCamera != null)) {
       s.media(mic: widget.initialMic, camera: widget.initialCamera);
@@ -98,6 +135,8 @@ class _MeetingScreenState extends State<MeetingScreen> {
     if (_ownsChat) _chat.dispose();
     if (_ownsFiles) _files.dispose();
     s.dispose();
+    _recording?.removeListener(_onRecordingChanged);
+    _recording?.dispose();
     super.dispose();
   }
 
@@ -108,6 +147,22 @@ class _MeetingScreenState extends State<MeetingScreen> {
       fileController: _files,
       initialTab: tab,
       canChat: s.can(Panel.chat),
+    );
+  }
+
+  void _openGame() {
+    final game = s.game;
+    if (game == null || !mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x660f2427),
+      builder: (_) => Theme(
+        data: meetingTheme(),
+        child: GameSheet(controller: game),
+      ),
     );
   }
 
@@ -140,6 +195,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
         child: MeetingSheet(
           session: s,
           initial: panel,
+          onOpenGame: _openGame,
           onOpenSidePanel: (sidePanel) {
             unawaited(
               _openSideDrawer(
@@ -155,6 +211,8 @@ class _MeetingScreenState extends State<MeetingScreen> {
     if (mounted &&
         result != null &&
         ModalRoute.of(context)?.isCurrent == true) {
+      await _recording?.finish();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       Navigator.pop(context, result);
     }
   }
@@ -299,8 +357,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
                             ),
                           if (s.reaction != null)
                             ReactionOverlay(s.reaction!, s.stickerIcon),
-                          if (s.recording ||
-                              s.hand ||
+                          if (s.hand ||
                               s.scenario == Scenario.denied ||
                               widget.media?.usingTurn == true ||
                               widget.media?.error != null)
@@ -311,10 +368,6 @@ class _MeetingScreenState extends State<MeetingScreen> {
                               child: Wrap(
                                 spacing: 4,
                                 children: [
-                                  if (s.recording)
-                                    RecordingOverlay(
-                                      onTap: () => open(Panel.record),
-                                    ),
                                   if (s.hand) badge('✋ Giơ tay'),
                                   if (s.scenario == Scenario.denied)
                                     badge(
@@ -331,6 +384,25 @@ class _MeetingScreenState extends State<MeetingScreen> {
                                       fill: dangerTint,
                                     ),
                                 ],
+                              ),
+                            ),
+                          if (s.game case final game?)
+                            Padding(
+                              padding: EdgeInsets.only(
+                                bottom: overlay ? 62 : 0,
+                              ),
+                              child: GameOverlay(
+                                controller: game,
+                                onManage: _openGame,
+                              ),
+                            ),
+                          if (_recording case final recorder?)
+                            Positioned(
+                              top: 0,
+                              left: 4,
+                              child: LiveRecordingOverlay(
+                                controller: recorder,
+                                onTap: () => open(Panel.record),
                               ),
                             ),
                         ],

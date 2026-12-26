@@ -19,6 +19,7 @@ import 'package:mnr_flutter/main.dart';
 import 'package:mnr_flutter/services/avatar_cache_service.dart';
 import 'package:mnr_flutter/services/room_session_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
+import 'package:mnr_flutter/ui/components/home_nav_bar.dart';
 import 'package:mnr_flutter/ui/components/video_grid.dart';
 import 'package:mnr_flutter/ui/screens/home_screen.dart';
 import 'package:mnr_flutter/ui/screens/login_screen.dart';
@@ -466,8 +467,51 @@ void main() {
     },
   );
 
+  testWidgets('Đổi tab liên tục trên màn hình hẹp với cỡ chữ lớn', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    var currentIndex = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 640),
+            textScaler: TextScaler.linear(1.6),
+          ),
+          child: StatefulBuilder(
+            builder: (context, setState) => Scaffold(
+              bottomNavigationBar: HomeNavBar(
+                currentIndex: currentIndex,
+                onTap: (value) => setState(() => currentIndex = value),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (final label in ['Cài đặt', 'Bản ghi', 'Khám phá']) {
+      await tester.tap(find.bySemanticsLabel(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+    }
+    await tester.pumpAndSettle();
+    expect(currentIndex, 2);
+    expect(find.text('Khám phá'), findsOneWidget);
+    expect(find.byType(Text), findsOneWidget);
+    final active = tester.getSize(find.bySemanticsLabel('Khám phá'));
+    final inactive = tester.getSize(find.bySemanticsLabel('Trang chủ'));
+    expect(active.width, greaterThan(inactive.width));
+    expect(inactive.shortestSide, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
-    'Giao diện Trang chủ 5 tab Convex Bottom Bar và đổi giao diện Sáng/Tối',
+    'Thanh điều hướng 5 tab mở rộng tab đang chọn và đổi giao diện Sáng/Tối',
     (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(390, 844);
@@ -543,9 +587,17 @@ void main() {
       await tester.tap(find.byTooltip('Đóng'));
       await tester.pumpAndSettle();
 
-      // Chuyển sang tab Lịch qua Convex Bottom Bar
-      await tester.tap(find.byIcon(Icons.calendar_today_outlined).last);
-      await tester.pumpAndSettle();
+      Future<void> selectTab(String label) async {
+        final bar = find.byType(HomeNavBar);
+        await tester.tap(
+          find.descendant(of: bar, matching: find.bySemanticsLabel(label)),
+        );
+        await tester.pumpAndSettle();
+        final text = find.descendant(of: bar, matching: find.byType(Text));
+        expect(tester.widget<Text>(text).data, label);
+      }
+
+      await selectTab('Lịch họp');
       expect(find.text('LỊCH HỌP'), findsOneWidget);
       expect(find.byKey(const Key('schedule-top-book-button')), findsOneWidget);
       await tester.scrollUntilVisible(
@@ -561,21 +613,18 @@ void main() {
       expect(find.text('Đặt lịch họp'), findsOneWidget);
 
       // 3. Chuyển sang tab Bản ghi
-      await tester.tap(find.byIcon(Icons.smart_display_outlined));
-      await tester.pumpAndSettle();
+      await selectTab('Bản ghi');
       expect(find.text('Danh sách bản ghi'), findsOneWidget);
       expect(find.text('Chưa có bản ghi nào'), findsOneWidget);
 
       // 4. Chuyển sang tab Khám phá
-      await tester.tap(find.byIcon(Icons.auto_awesome_outlined));
-      await tester.pumpAndSettle();
+      await selectTab('Khám phá');
       expect(find.text('Bộ lọc'), findsOneWidget);
       expect(find.text('Hình nền'), findsOneWidget);
       expect(find.text('Nhãn dán'), findsOneWidget);
 
       // 5. Chuyển sang tab Cài đặt và đổi sang chế độ Tối
-      await tester.tap(find.byIcon(Icons.tune_rounded));
-      await tester.pumpAndSettle();
+      await selectTab('Cài đặt');
       await tester.tap(find.text('Giao diện'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tối'));
@@ -583,6 +632,8 @@ void main() {
 
       final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(app.themeMode, ThemeMode.dark);
+      await selectTab('Trang chủ');
+      expect(find.text('Phòng đang hoạt động'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+// flutter_webrtc 1.8.0 exposes the peer ID only on its native track class.
+// ignore: implementation_imports
+import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart'
+    show MediaStreamTrackNative;
 
 import 'dart:io';
 
@@ -9,6 +13,13 @@ import 'media_publisher.dart';
 
 import '../api/media_api.dart';
 import 'camera_service.dart';
+
+typedef ReceivedTrack = ({
+  String participantId,
+  String kind,
+  String id,
+  String peer,
+});
 
 /// Một kết nối nhận video từ xa (`recvonly`) của một thành viên khác qua `flutter_webrtc`.
 abstract interface class RemoteVideoReceiver {
@@ -44,6 +55,7 @@ final class _FlutterWebRtcReceiver implements RemoteVideoReceiver {
 
   final bool audio;
   final RTCPeerConnection pc;
+  MediaStreamTrackNative? source;
   @override
   final RTCVideoRenderer? renderer;
   final List<MediaStream> _retainedStreams = [];
@@ -99,6 +111,7 @@ final class _FlutterWebRtcReceiver implements RemoteVideoReceiver {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    source = null;
     _hasTrack = false;
     _retainedAudioTrack?.enabled = false;
     _retainedAudioTrack = null;
@@ -177,6 +190,9 @@ final class _DefaultRemoteVideoGateway implements RemoteVideoGateway {
       );
       pc.onTrack = (RTCTrackEvent event) {
         if (event.track.kind != (audio ? 'audio' : 'video')) return;
+        if (event.track case final MediaStreamTrackNative track) {
+          receiver.source = track;
+        }
         if (audio) {
           receiver.markAudioTrack(event.track, event.streams);
           onTrackReady();
@@ -250,6 +266,32 @@ final class WebRtcService {
   RTCVideoRenderer? rendererFor(String participantId) =>
       _video?.rendererFor(participantId);
   RTCVideoRenderer? get screen => _channels['SCREEN']?.firstRenderer;
+
+  /// Only tracks already received by this room. No new subscriptions for capture.
+  Iterable<ReceivedTrack> get receivedTracks sync* {
+    for (final channel in _channels.values) {
+      if (!active || !channel.active) continue;
+      for (final sub in channel._subscriptions.values) {
+        if (sub.closed ||
+            channel._pausedPublications.contains(sub.publication)) {
+          continue;
+        }
+        final receiver = sub.receiver;
+        if (receiver is! _FlutterWebRtcReceiver) continue;
+        final track = receiver.source;
+        if (track == null || !track.enabled || track.peerConnectionId.isEmpty) {
+          continue;
+        }
+        yield (
+          participantId: sub.participantId,
+          kind: channel.kind,
+          id: track.id,
+          peer: track.peerConnectionId,
+        );
+      }
+    }
+  }
+
   bool hasRemoteVideo(String participantId) =>
       _video?.hasRemoteVideo(participantId) ?? false;
   Set<String> get subscribedParticipants =>
@@ -528,8 +570,10 @@ class _Channel {
           if (item is String) paused.add(item);
         }
       }
-      if (!setEquals(_pausedPublications, paused)) onChanged?.call();
-      _pausedPublications = Set.unmodifiable(paused);
+      if (!setEquals(_pausedPublications, paused)) {
+        _pausedPublications = Set.unmodifiable(paused);
+        onChanged?.call();
+      }
     }
 
     if (active) {

@@ -34,7 +34,8 @@ final class RoomSessionService extends ChangeNotifier {
   }) : _session = session,
        _signal = signal ?? session.signal,
        _roomApi =
-           roomApi ?? RoomApi(api: session.api, signal: signal ?? session.signal),
+           roomApi ??
+           RoomApi(api: session.api, signal: signal ?? session.signal),
        _meetingApi =
            meetingApi ??
            MeetingApi.fromSignal(
@@ -54,6 +55,7 @@ final class RoomSessionService extends ChangeNotifier {
   final MeetingApi _meetingApi;
   late final StreamSubscription<ServerConnectionState> _signalSub;
   final List<StreamSubscription<SignalEvent>> _roomSubs = [];
+  StreamSubscription<SignalEvent>? _admissionSub;
 
   RoomSessionPhase _phase = RoomSessionPhase.idle;
   Room? _room;
@@ -65,12 +67,19 @@ final class RoomSessionService extends ChangeNotifier {
   bool _closedByHost = false;
   bool _disposed = false;
   int _generation = 0;
-  bool _syncingSnapshot = false;
+  Future<void>? _syncingSnapshot;
+  AdmissionState? _admission;
+  ApiException? _admissionError;
+  int _admissionRequest = 0;
+  bool _admissionLoading = false;
 
   RoomSessionPhase get phase => _phase;
   Room? get room => _room;
   RoomPreview? get pendingPreview => _pendingPreview;
   String? get selfParticipantId => _selfParticipantId;
+  AdmissionState? get admission => _admission;
+  ApiException? get admissionError => _admissionError;
+  bool get admissionLoading => _admissionLoading;
 
   /// PIN chỉ giữ trong bộ nhớ của phiên này để host xem/sao chép ở Phòng chờ.
   String? get activePin => _activePin;
@@ -89,13 +98,15 @@ final class RoomSessionService extends ChangeNotifier {
       _selfParticipantId != null &&
       _room?.hostParticipantId == _selfParticipantId;
 
+  bool get _live =>
+      !_disposed && _phase == RoomSessionPhase.joined && _signal.connected;
+
   List<Participant> get participants =>
       List.unmodifiable(_room?.participants ?? const []);
 
-  Participant? get selfParticipant =>
-      (_room?.participants ?? const [])
-          .where((p) => p.participantId == _selfParticipantId)
-          .firstOrNull;
+  Participant? get selfParticipant => (_room?.participants ?? const [])
+      .where((p) => p.participantId == _selfParticipantId)
+      .firstOrNull;
 
   /// Danh sách thành viên khác (không bao gồm bản thân) để chuyển chủ phòng.
   List<Participant> get otherParticipants => List.unmodifiable(
@@ -123,6 +134,7 @@ final class RoomSessionService extends ChangeNotifier {
           _room != null &&
           _selfParticipantId != null) {
         _phase = RoomSessionPhase.reconnecting;
+        _resetAdmission();
         _publish();
       }
       return;
@@ -193,6 +205,7 @@ final class RoomSessionService extends ChangeNotifier {
   }) async {
     if (_disposed) throw const ApiException('CONNECTION_CLOSED');
     final gen = ++_generation;
+    _clearSubscriptions();
     _pendingRoomId = roomId;
     if (pin.isNotEmpty) _activePin = pin;
     _lastError = null;
@@ -236,6 +249,7 @@ final class RoomSessionService extends ChangeNotifier {
 
     final gen = _generation;
     _phase = RoomSessionPhase.reconnecting;
+    _resetAdmission();
     _publish();
 
     try {
@@ -266,7 +280,9 @@ final class RoomSessionService extends ChangeNotifier {
   /// Hỏi lại trạng thái chờ duyệt (`ADMISSION_STATUS`).
   Future<AdmissionStatusReply?> checkAdmissionStatus() async {
     final roomId = _pendingRoomId;
-    if (_disposed || roomId == null || _phase != RoomSessionPhase.waitingApproval) {
+    if (_disposed ||
+        roomId == null ||
+        _phase != RoomSessionPhase.waitingApproval) {
       return null;
     }
     final gen = _generation;
@@ -290,7 +306,7 @@ final class RoomSessionService extends ChangeNotifier {
     bool share = false,
   }) async {
     final current = _room;
-    if (_disposed || !inRoom || current == null || !_signal.connected) return;
+    if (!_live || current == null) return;
     final gen = _generation;
     final body = await _meetingApi.setMediaState(
       roomId: current.roomId,
@@ -302,15 +318,151 @@ final class RoomSessionService extends ChangeNotifier {
     _applySnapshotReply(body, gen);
   }
 
+  Room _requireHost([String? targetParticipantId]) {
+    final current = _room;
+    if (!_live) throw const ApiException('CONNECTION_CLOSED');
+    if (current == null || current.isClosed) {
+      throw const ApiException('ROOM_CLOSED');
+    }
+    if (!isHost) throw const ApiException('HOST_REQUIRED');
+    if (targetParticipantId != null &&
+        (targetParticipantId == _selfParticipantId ||
+            !current.participants.any(
+              (p) => p.participantId == targetParticipantId,
+            ))) {
+      throw const ApiException('PARTICIPANT_NOT_FOUND');
+    }
+    return current;
+  }
+
+  /// Đọc lại danh sách chờ khi vào phòng, nối lại hoặc vừa nhận quyền chủ phòng.
+  Future<void> refreshAdmission() async {
+    if (!_live || !isHost) return;
+    final request = ++_admissionRequest;
+    final before = _admission?.version;
+    final roomId = _room!.roomId;
+    _admissionLoading = true;
+    _admissionError = null;
+    _publish();
+    try {
+      final view = await _meetingApi.getAdmissionView(roomId);
+      if (request == _admissionRequest) _acceptAdmission(view);
+    } catch (error) {
+      if (request == _admissionRequest && _admission?.version == before) {
+        _admissionError = ApiException.transport(error);
+      }
+    } finally {
+      if (request == _admissionRequest) {
+        _admissionLoading = false;
+        _publish();
+      }
+    }
+  }
+
+  void _acceptAdmission(AdmissionState view) {
+    if (!_live ||
+        !isHost ||
+        view.roomId != _room?.roomId ||
+        view.version < (_admission?.version ?? -1)) {
+      return;
+    }
+    final databaseId = _room?.databaseRoomId;
+    if (databaseId != null && view.state.room?.id != databaseId) {
+      throw const ApiException('INVALID_RESPONSE');
+    }
+    _admission = view;
+    _admissionError = null;
+  }
+
+  void _watchAdmission() {
+    final gen = _generation;
+    _admissionSub = _meetingApi.onAdmissionChanged(
+      _room!.roomId,
+      (view) {
+        if (gen != _generation) return;
+        _acceptAdmission(view);
+        _publish();
+      },
+      onParseError: (error) {
+        if (gen != _generation || !_live || !isHost) return;
+        _admissionError = error;
+        _publish();
+      },
+    );
+    unawaited(refreshAdmission());
+  }
+
+  void _resetAdmission() {
+    unawaited(_admissionSub?.cancel());
+    _admissionSub = null;
+    _admissionRequest++;
+    _admission = null;
+    _admissionError = null;
+    _admissionLoading = false;
+  }
+
+  Future<void> setApproval(bool value) => _controlAdmission(
+    (roomId, ticket) =>
+        _roomApi.setApproval(roomId: roomId, ticket: ticket, approval: value),
+  );
+
+  Future<void> decideAdmission(int userId, {required bool approve}) =>
+      _controlAdmission((roomId, ticket) {
+        if (approve && _room!.locked) throw const ApiException('ROOM_LOCKED');
+        if (_admission?.state.waiting.any((p) => p.userId == userId) != true) {
+          throw const ApiException('PARTICIPANT_NOT_FOUND');
+        }
+        return _roomApi.decideAdmission(
+          roomId: roomId,
+          ticket: ticket,
+          userId: userId,
+          approve: approve,
+        );
+      });
+
+  Future<void> _controlAdmission(
+    Future<void> Function(int roomId, String ticket) command,
+  ) async {
+    final roomId = _requireHost().databaseRoomId;
+    if (roomId == null) throw const ApiException('INVALID_RESPONSE');
+    final gen = _generation;
+    final previous = _admission?.version;
+    await command(roomId, _selfParticipantId!);
+    // ROOM_SETTINGS và quyết định duyệt đều đẩy ADMISSION_CHANGED.
+    // Hỏi lại nếu sau ACK chưa nhận bản mới, không ghép ACK vào danh sách.
+    if (gen == _generation && _admission?.version == previous) {
+      await refreshAdmission();
+    }
+  }
+
+  Future<void> kick(String targetParticipantId) async {
+    final current = _requireHost(targetParticipantId);
+    final gen = _generation;
+    final body = await _meetingApi.kick(
+      roomId: current.roomId,
+      targetParticipantId: targetParticipantId,
+      sinceRevision: current.revision,
+    );
+    _applySnapshotReply(body, gen);
+  }
+
+  Future<void> mute(String targetParticipantId) async {
+    final current = _requireHost(targetParticipantId);
+    final gen = _generation;
+    final body = await _meetingApi.mute(
+      roomId: current.roomId,
+      targetParticipantId: targetParticipantId,
+      sinceRevision: current.revision,
+    );
+    _applySnapshotReply(body, gen);
+  }
+
   /// Chủ phòng bật hoặc tắt quyền nhãn dán của một thành viên (`SET_STICKERS`).
   Future<void> setStickers({
     required String targetParticipantId,
     required bool allowed,
   }) async {
-    final current = _room;
-    if (_disposed || !inRoom || !isHost || current == null || !_signal.connected) {
-      return;
-    }
+    final current = _requireHost(targetParticipantId);
     final gen = _generation;
     final body = await _meetingApi.setStickers(
       roomId: current.roomId,
@@ -323,10 +475,7 @@ final class RoomSessionService extends ChangeNotifier {
 
   /// Chủ phòng chuyển quyền host cho một thành viên khác (`TRANSFER_HOST`).
   Future<void> transferHost(String targetParticipantId) async {
-    final current = _room;
-    if (_disposed || !inRoom || !isHost || current == null || !_signal.connected) {
-      return;
-    }
+    final current = _requireHost(targetParticipantId);
     final gen = _generation;
     final body = await _meetingApi.transferHost(
       roomId: current.roomId,
@@ -338,10 +487,7 @@ final class RoomSessionService extends ChangeNotifier {
 
   /// Chủ phòng khóa hoặc mở khóa phòng (`SET_LOCKED`).
   Future<void> setLocked(bool locked) async {
-    final current = _room;
-    if (_disposed || !inRoom || !isHost || current == null || !_signal.connected) {
-      return;
-    }
+    final current = _requireHost();
     final gen = _generation;
     final body = await _meetingApi.setLocked(
       roomId: current.roomId,
@@ -352,19 +498,50 @@ final class RoomSessionService extends ChangeNotifier {
   }
 
   void _applySnapshotReply(Map<String, dynamic> body, int gen) {
-    if (_disposed || gen != _generation) return;
-    final rawRoom = body['room'];
-    if (rawRoom is Map<String, dynamic>) {
-      final next = Room.fromJson(rawRoom);
-      if (_room == null || next.revision >= _room!.revision) {
-        _room = next;
-        _publish();
+    if (!_live || gen != _generation) return;
+    try {
+      final rawRoom = body['room'];
+      if (rawRoom is Map<String, dynamic>) {
+        _replaceRoom(Room.fromJson(rawRoom));
+        return;
       }
+      final rawDelta = body['delta'];
+      if (rawDelta is Map<String, dynamic>) {
+        _applyDelta(RoomDelta.fromJson(rawDelta));
+        return;
+      }
+      final revision = body['revision'];
+      if (revision is int && revision <= _room!.revision) return;
+    } on FormatException {
+      // Thiếu dữ liệu cho delta. Đồng bộ bằng GET_ROOM bên dưới.
+    } on TypeError {
+      // Phản hồi không đủ trường cho snapshot.
+    }
+    unawaited(refreshRoom());
+  }
+
+  void _replaceRoom(Room next) {
+    final current = _room;
+    if (!_live ||
+        current == null ||
+        current.roomId != next.roomId ||
+        next.revision < current.revision) {
       return;
     }
-    final rawDelta = body['delta'];
-    if (rawDelta is Map<String, dynamic>) {
-      _applyDelta(RoomDelta.fromJson(rawDelta), gen);
+    if (next.isClosed) {
+      _endSession(
+        RoomSessionPhase.closed,
+        error: const ApiException('ROOM_CLOSED'),
+      );
+      return;
+    }
+    final wasHost = isHost;
+    _room = next;
+    if (wasHost && !isHost) _resetAdmission();
+    if (!wasHost && isHost) {
+      _watchAdmission();
+    } else {
+      _publish();
     }
   }
 
@@ -381,7 +558,7 @@ final class RoomSessionService extends ChangeNotifier {
             _phase == RoomSessionPhase.reconnecting ||
             _phase == RoomSessionPhase.waitingApproval);
 
-    _generation++;
+    final gen = ++_generation;
     _clearSubscriptions();
     _phase = RoomSessionPhase.leaving;
     _lastError = null;
@@ -396,7 +573,7 @@ final class RoomSessionService extends ChangeNotifier {
         );
       }
     } finally {
-      if (!_disposed) {
+      if (!_disposed && gen == _generation) {
         clear();
       }
     }
@@ -406,6 +583,7 @@ final class RoomSessionService extends ChangeNotifier {
   void clear() => _endSession(RoomSessionPhase.idle);
 
   void _activateJoined(RoomJoinReply reply) {
+    _generation++;
     _clearSubscriptions();
     _room = reply.room;
     _pendingPreview = null;
@@ -414,15 +592,24 @@ final class RoomSessionService extends ChangeNotifier {
     _lastError = null;
     _phase = RoomSessionPhase.joined;
     _subscribeActiveRoom(reply.room.roomId, _generation);
-    _publish();
+    if (isHost) {
+      _watchAdmission();
+    } else {
+      _publish();
+    }
   }
 
   void _subscribeActiveRoom(String roomId, int gen) {
     _roomSubs.addAll(
-      _meetingApi.onRoomDeltas(roomId, (delta) {
-        if (_disposed || gen != _generation) return;
-        _applyDelta(delta, gen);
-      }),
+      _meetingApi.onRoomDeltas(
+        roomId,
+        (delta) {
+          if (_live && gen == _generation) _applyDelta(delta);
+        },
+        onParseError: (_) {
+          if (gen == _generation) unawaited(refreshRoom());
+        },
+      ),
     );
     _roomSubs.add(
       _signal.onEvent('ROOM_SNAPSHOT', (event) {
@@ -440,7 +627,11 @@ final class RoomSessionService extends ChangeNotifier {
         final closed = event.type == 'ROOM_CLOSED';
         _endSession(
           RoomSessionPhase.closed,
-          error: closed ? const ApiException('ROOM_CLOSED') : null,
+          error: closed
+              ? const ApiException('ROOM_CLOSED')
+              : event.body['reason'] == 'BI_MOI_RA'
+              ? const ApiException('BI_MOI_RA')
+              : null,
           closedByHost: closed && event.body['reason'] == 'PHONG_DONG',
         );
       }),
@@ -510,52 +701,35 @@ final class RoomSessionService extends ChangeNotifier {
     }
   }
 
-  void _applyDelta(RoomDelta delta, int gen) {
+  void _applyDelta(RoomDelta delta) {
     final current = _room;
-    if (current == null) return;
-    if (delta.revision <= current.revision) return;
-    if (!delta.follows(current)) {
-      unawaited(_refreshRoomSnapshot(current.roomId, gen));
-      return;
+    if (current == null || delta.revision <= current.revision) return;
+    final next = delta.applyTo(current);
+    if (next == null) {
+      unawaited(refreshRoom());
+    } else {
+      _replaceRoom(next);
     }
+  }
 
-    final updated = List<Participant>.from(current.participants);
-    if (delta.removed != null) {
-      updated.removeWhere((p) => p.participantId == delta.removed);
-    }
-    if (delta.member != null) {
-      final index = updated.indexWhere(
-        (p) => p.participantId == delta.member!.participantId,
-      );
-      if (index >= 0) {
-        updated[index] = delta.member!;
-      } else {
-        updated.add(delta.member!);
-      }
-    }
-
-    _room = Room.fromJson({
-      ...current.toJson(),
-      'revision': delta.revision,
-      'hostParticipantId': delta.host ?? current.hostParticipantId,
-      'locked': delta.locked ?? current.locked,
-      'participants': updated.map((p) => p.toJson()).toList(),
-    });
-    _publish();
+  /// Đồng bộ lại cả hai danh sách thành viên khi mất delta hoặc lệch danh tính.
+  Future<void> refreshRoom() {
+    final current = _room;
+    if (!_live || current == null) return Future.value();
+    return _syncingSnapshot ??= _refreshRoomSnapshot(
+      current.roomId,
+      _generation,
+    );
   }
 
   Future<void> _refreshRoomSnapshot(String roomId, int gen) async {
-    if (_syncingSnapshot) return;
-    _syncingSnapshot = true;
     try {
       final snapshot = await _meetingApi.getRoom(roomId);
-      if (_disposed || gen != _generation) return;
-      _room = snapshot;
-      _publish();
+      if (gen == _generation) _replaceRoom(snapshot);
     } catch (_) {
       // Giữ trạng thái hiện tại, lần delta tiếp theo hoặc thao tác người dùng sẽ đồng bộ lại.
     } finally {
-      _syncingSnapshot = false;
+      if (gen == _generation) _syncingSnapshot = null;
     }
   }
 
@@ -579,6 +753,8 @@ final class RoomSessionService extends ChangeNotifier {
   }
 
   void _clearSubscriptions() {
+    _syncingSnapshot = null;
+    _resetAdmission();
     for (final sub in _roomSubs) {
       unawaited(sub.cancel());
     }

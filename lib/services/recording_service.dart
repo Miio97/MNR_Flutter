@@ -208,6 +208,46 @@ typedef TrashFileMover = Future<void> Function(
   File destinationTrashFile,
 );
 
+/// Chỉ tệp tạm này được gửi tới bộ mã hoá. Tài khoản được chốt lúc bắt đầu,
+/// kể cả khi người dùng đăng xuất trong lúc Android hoàn tất MP4.
+final class RecordingDraft {
+  RecordingDraft._(
+    this._service,
+    this._file,
+    this._ownerId,
+    this._meetingName,
+    this._meetingId,
+    this._recordedAt,
+  );
+
+  final RecordingService _service;
+  final File _file;
+  final int _ownerId;
+  final String _meetingName, _meetingId;
+  final DateTime _recordedAt;
+  Future<RecordingModel>? _completion;
+  bool _discarded = false;
+
+  String get path => _file.path;
+
+  /// Chỉ gọi sau khi bộ mã hoá đã đóng MP4. Hai tín hiệu dừng dùng cùng kết quả.
+  Future<RecordingModel> complete() async {
+    if (_discarded) {
+      throw const RecordingException(
+        RecordingErrorCode.fileMissing,
+        'Bản ghi đã bị hủy.',
+      );
+    }
+    return _completion ??= _service._publishCapture(this);
+  }
+
+  Future<void> discard() async {
+    if (_completion != null || _discarded) return;
+    _discarded = true;
+    await RecordingService._deleteTemporaryFile(_file);
+  }
+}
+
 /// Quản lý lưu trữ cục bộ, đồng bộ metadata, chọn video, chia sẻ và xóa an toàn theo tài khoản.
 final class RecordingService {
   RecordingService(
@@ -298,6 +338,112 @@ final class RecordingService {
   void unmarkRecordingInProgress(String filePath) {
     _inProgressPaths.remove(_normalizePath(filePath));
   }
+
+  /// Tên ẩn giúp cả lần quét sau khi khởi động lại bỏ qua video chưa đóng.
+  Future<RecordingDraft> prepareCapture({
+    required int userId,
+    required String meetingName,
+    required String meetingId,
+    DateTime? recordedAt,
+  }) async {
+    _requireValidUser(userId);
+    final start = (recordedAt ?? DateTime.now()).toUtc();
+    try {
+      final dir = await _videosDirectory(userId, create: true);
+      final file = File(p.join(dir.path, '.capture_${newId()}.mp4'));
+      await file.create(exclusive: true);
+      return RecordingDraft._(
+        this,
+        file,
+        userId,
+        RecordingFileName.sanitizeMeetingName(meetingName),
+        meetingId,
+        start,
+      );
+    } on FileSystemException {
+      throw const RecordingException(
+        RecordingErrorCode.storageWriteFailed,
+        'Không thể tạo tệp ghi hình. Hãy kiểm tra dung lượng trống.',
+      );
+    }
+  }
+
+  static Future<void> _deleteTemporaryFile(File file) async {
+    try {
+      await file.delete();
+    } on FileSystemException {
+      // Bộ mã hoá cũng có thể đã dọn tệp khi dừng không thành công.
+    }
+  }
+
+  Future<RecordingModel> _publishCapture(RecordingDraft draft) =>
+      _synchronized(() async {
+        final userId = draft._ownerId;
+        final file = draft._file;
+        final id = 'rec_${newId()}';
+        var published = false;
+        try {
+          if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+            throw const RecordingException(
+              RecordingErrorCode.fileMissing,
+              'Không tìm thấy tệp ghi hình.',
+            );
+          }
+          final built = await _buildManagedModelFromDisk(
+            userId: userId,
+            id: id,
+            file: file,
+            fileSize: await file.length(),
+            meetingName: draft._meetingName,
+            meetingId: draft._meetingId,
+            recordedAt: draft._recordedAt,
+          );
+          if (built.isCorrupted ||
+              built.duration <= Duration.zero ||
+              (built.width ?? 0) <= 0 ||
+              (built.height ?? 0) <= 0) {
+            throw const RecordingException(
+              RecordingErrorCode.corruptedVideo,
+              'Video chưa hoàn tất hoặc không có khung hình hợp lệ.',
+            );
+          }
+          // Đổi tên trong cùng thư mục sau khi kiểm tra. Không sao chép cả
+          // video lớn và không để trình phát đọc được một phần tệp.
+          final destination = _resolveUniqueVideoFileSync(
+            videosDir: file.parent,
+            meetingName: built.meetingName,
+            recordedAt: built.recordedAt,
+          );
+          await file.rename(destination.path);
+          published = true;
+          final saved = built.copyWith(
+            filePath: destination.path,
+            fileName: p.basename(destination.path),
+          );
+          final existing = _readMetadataEntriesSync(
+            await _metadataFile(userId),
+            expectedUserId: userId,
+            allowRecoverIfVideoDirExists: true,
+          );
+          await _indexRecording(existing, saved);
+          return saved;
+        } on FileSystemException {
+          throw RecordingException(
+            RecordingErrorCode.storageWriteFailed,
+            published
+                ? 'Đã lưu video. Hãy tải lại thư viện để cập nhật bản ghi.'
+                : 'Không thể lưu video. Hãy kiểm tra dung lượng trống.',
+          );
+        } finally {
+          if (!published) {
+            await _deleteTemporaryFile(file);
+            await _deleteTemporaryFile(
+              File(p.join(file.parent.parent.path, 'thumbnails', '$id.jpg')),
+            );
+          }
+        }
+      });
 
   /// Cấp trước đường dẫn đích theo quy ước `TenCuocHop_yyyyMMdd_HHmmss_SSS.mp4` không trùng tên.
   Future<File> allocateRecordingOutputFile({
@@ -678,18 +824,23 @@ final class RecordingService {
         knownDuration: duration,
       );
 
-      final updated = <RecordingModel>[
-        for (var i = 0; i < existing.length; i++)
-          if (i != duplicateIndex) existing[i],
-        built,
-      ]..sort(_compareNewestFirst);
-
-      await _writeMetadataEntries(userId, updated);
-      if (!_libraryChanges.isClosed) {
-        _libraryChanges.add(userId);
-      }
+      await _indexRecording(existing, built);
       return built;
     });
+  }
+
+  Future<void> _indexRecording(
+    List<RecordingModel> existing,
+    RecordingModel built,
+  ) async {
+    final path = _normalizePath(built.filePath);
+    final updated = <RecordingModel>[
+      for (final item in existing)
+        if (_normalizePath(item.filePath) != path) item,
+      built,
+    ]..sort(_compareNewestFirst);
+    await _writeMetadataEntries(built.ownerId, updated);
+    if (!_libraryChanges.isClosed) _libraryChanges.add(built.ownerId);
   }
 
   Future<RecordingModel> _buildManagedModelFromDisk({
