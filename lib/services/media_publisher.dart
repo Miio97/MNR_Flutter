@@ -106,18 +106,27 @@ class MediaPublisher {
   final _senders = <String, _Sender>{};
   final _early = <String, String>{};
   String? publication(String kind) => _senders[kind]?.id;
+  bool isPublishing(String kind) => _senders.containsKey(kind);
   Future<bool> publish(
     String kind,
     MediaStream stream,
     List<dynamic> ice, {
     required bool direct,
     bool relay = false,
+    String? screenPublication,
   }) {
     final old = _senders[kind];
     if (old != null && old.stream == stream) return old.ready;
     stop(kind);
     final sender = _senders[kind] = _Sender(stream);
-    return sender.ready = _start(sender, kind, ice, direct, relay);
+    return sender.ready = _start(
+      sender,
+      kind,
+      ice,
+      direct,
+      relay,
+      screenPublication: screenPublication,
+    );
   }
 
   Future<bool> _start(
@@ -125,8 +134,9 @@ class MediaPublisher {
     String kind,
     List<dynamic> ice,
     bool direct,
-    bool relay,
-  ) async {
+    bool relay, {
+    String? screenPublication,
+  }) async {
     bool current() => _senders[kind] == sender;
     try {
       final pc = await createPeer({
@@ -158,11 +168,14 @@ class MediaPublisher {
           failure(kind);
         }
       };
-      final track =
-          (kind == 'AUDIO'
-                  ? sender.stream.getAudioTracks()
-                  : sender.stream.getVideoTracks())
-              .first;
+      final isAudioKind = kind == 'AUDIO' || kind == 'SCREEN_AUDIO';
+      final tracks = isAudioKind
+          ? sender.stream.getAudioTracks()
+          : sender.stream.getVideoTracks();
+      if (tracks.isEmpty) {
+        throw StateError('Missing $kind track');
+      }
+      final track = tracks.first;
       await pc.addTransceiver(
         track: track,
         init: RTCRtpTransceiverInit(
@@ -176,6 +189,10 @@ class MediaPublisher {
       final reply = await api.send('${kind}_PUBLISH', {
         'sdp': offer,
         if (direct) 'direct': true,
+        if (kind == 'SCREEN_AUDIO' &&
+            screenPublication != null &&
+            screenPublication.isNotEmpty)
+          'publication': screenPublication,
       });
       if (!current()) return false;
       final id = sender.id = reply['transport'] as String;

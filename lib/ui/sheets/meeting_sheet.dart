@@ -14,6 +14,8 @@ import '../../model/participant.dart';
 import '../components/chat_input.dart';
 import '../components/video_tile.dart';
 import '../components/meeting_widgets.dart';
+import '../dialogs/permission_dialog.dart';
+import '../dialogs/screen_share_permission_dialog.dart';
 import '../overlays/recording_overlay.dart';
 
 part '../dialogs/leave_room_dialog.dart';

@@ -67,8 +67,51 @@ extension _Tools on _SheetState {
       case Panel.stickers:
         return reactions();
       case Panel.share:
+        final presenter = s.remoteScreenSharer;
+        if (s.sharing) {
+          return (
+            [
+              hint(
+                'Đang chia sẻ màn hình',
+                '${s.sharingAppOnly ? "Chỉ một ứng dụng" : "Toàn bộ màn hình"} · ${s.sharingAudio ? "Có âm thanh hệ thống" : "Không chia sẻ âm thanh"}',
+                '757d9308',
+              ),
+              if (s.sharingAudio)
+                action('Tắt âm thanh chia sẻ', () async {
+                  await s.stopLiveScreenAudio();
+                  if (mounted) {
+                    show(
+                      'Đã tắt âm thanh chia sẻ. Hình ảnh màn hình vẫn đang phát.',
+                    );
+                  }
+                }, icon: 'd804ab58')
+              else if (s.isLiveRoom)
+                hint(
+                  'Âm thanh chia sẻ đang tắt',
+                  'Để bật âm thanh hệ thống, hãy dừng chia sẻ rồi bắt đầu lại để cấp quyền mới.',
+                  '5121705',
+                ),
+            ],
+            primaryButton(
+              'Dừng chia sẻ',
+              () {
+                s.media(share: false);
+                close();
+              },
+              icon: '8ff379e6',
+              danger: true,
+            ),
+          );
+        }
         return (
           [
+            if (presenter != null)
+              hint(
+                '${presenter.displayName} đang chia sẻ màn hình',
+                'Phòng hiện đã có người trình chiếu. Nếu tiếp tục, máy chủ có thể từ chối hoặc thay thế phiên chia sẻ hiện tại.',
+                '5121705',
+                warn: true,
+              ),
             row(
               'Toàn bộ màn hình',
               'Chia sẻ cả ứng dụng bạn đang mở',
@@ -77,7 +120,7 @@ extension _Tools on _SheetState {
               end: !appOnly ? badge('Đã chọn') : const SizedBox.shrink(),
             ),
             row(
-              s.isLiveRoom ? 'Chọn trong Android' : 'Chỉ một ứng dụng',
+              s.isLiveRoom ? 'Chỉ một ứng dụng' : 'Chỉ một ứng dụng',
               s.isLiveRoom
                   ? 'Chọn một ứng dụng nếu Android hỗ trợ. Kiểm tra phạm vi trước khi đồng ý.'
                   : 'Giữ các ứng dụng khác ở chế độ riêng tư',
@@ -85,28 +128,89 @@ extension _Tools on _SheetState {
               tap: () => change(() => appOnly = true),
               end: appOnly ? badge('Đã chọn') : const SizedBox.shrink(),
             ),
-            if (!s.isLiveRoom)
-              toggle(
-                'Chia sẻ âm thanh',
-                'Phát âm thanh thiết bị trong cuộc họp',
-                'd804ab58',
-                audio,
-                (v) => change(() => audio = v),
-              ),
+            toggle(
+              'Chia sẻ âm thanh',
+              s.isLiveRoom
+                  ? 'Phát âm thanh hệ thống trong cuộc họp (Android 10+)'
+                  : 'Phát âm thanh thiết bị trong cuộc họp',
+              'd804ab58',
+              audio,
+              (v) => change(() => audio = v),
+            ),
             hint(
               'Bảo vệ quyền riêng tư',
               s.isLiveRoom
-                  ? 'Chỉ chia sẻ hình ảnh. Micro được bật và tắt riêng. Không chia sẻ âm thanh hệ thống.'
+                  ? 'Ứng dụng sẽ hỏi xác nhận và xin quyền hệ thống trước mỗi lần chia sẻ. Micro được điều khiển độc lập.'
                   : 'Chỉ trình chiếu slide mẫu, không thu màn hình hoặc âm thanh.',
               '5121705',
             ),
           ],
-          primaryButton(s.sharing ? 'Dừng chia sẻ' : 'Bắt đầu chia sẻ', () {
-            s.shareAppOnly = appOnly;
-            s.shareAudio = !s.isLiveRoom && audio;
-            s.media(share: !s.sharing);
-            close();
-          }, icon: '8ff379e6'),
+          primaryButton(
+            s.liveMedia?.shareStarting == true
+                ? 'Đang mở quyền chia sẻ…'
+                : 'Bắt đầu chia sẻ',
+            s.liveMedia?.shareStarting == true
+                ? null
+                : () async {
+                    if (!s.isLiveRoom) {
+                      s.shareAppOnly = appOnly;
+                      s.shareAudio = audio;
+                      s.media(share: true);
+                      close();
+                      return;
+                    }
+                    final live = s.liveMedia;
+                    if (live != null && !live.isScreenShareSupported) {
+                      show(
+                        'Thiết bị hiện tại chưa hỗ trợ chia sẻ màn hình (hiện hỗ trợ Android).',
+                      );
+                      return;
+                    }
+                    final confirmed = await showScreenSharePermissionDialog(
+                      context,
+                      appOnly: appOnly,
+                      shareAudio: audio,
+                      activePresenterName: presenter?.displayName,
+                    );
+                    if (!confirmed || !mounted) return;
+
+                    final messenger = ScaffoldMessenger.maybeOf(context);
+                    final outcome = await s.startLiveShare(
+                      appOnly: appOnly,
+                      shareAudio: audio,
+                    );
+                    if (!mounted) return;
+                    switch (outcome) {
+                      case ScreenShareOutcome.started:
+                        close();
+                      case ScreenShareOutcome.startedWithoutAudio:
+                        final msg =
+                            live?.screenShareNotice ??
+                            'Đang chia sẻ hình ảnh màn hình (không có âm thanh hệ thống).';
+                        close();
+                        messenger
+                          ?..hideCurrentSnackBar()
+                          ..showSnackBar(SnackBar(content: Text(msg)));
+                      case ScreenShareOutcome.audioPermissionPermanentlyDenied:
+                        if (live != null) {
+                          await showPermissionSettingsDialog(
+                            context,
+                            deviceName: 'thu âm hệ thống',
+                            onOpenSettings: live.openAppSettings,
+                          );
+                        }
+                      case ScreenShareOutcome.audioPermissionDenied:
+                      case ScreenShareOutcome.unsupportedPlatform:
+                      case ScreenShareOutcome.failed:
+                        show(
+                          live?.error ?? 'Không thể bắt đầu chia sẻ màn hình. Vui lòng thử lại.',
+                        );
+                      case ScreenShareOutcome.cancelled:
+                        break;
+                    }
+                  },
+            icon: '8ff379e6',
+          ),
         );
       case Panel.board:
         return board();

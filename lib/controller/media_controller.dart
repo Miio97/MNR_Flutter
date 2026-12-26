@@ -8,6 +8,7 @@ import '../api/signaling_client.dart';
 import '../model/participant.dart';
 import '../services/audio_service.dart';
 import '../services/camera_service.dart';
+import '../services/media_publisher.dart';
 import '../services/permission_service.dart';
 import '../services/room_session_service.dart';
 import '../services/session_service.dart';
@@ -24,6 +25,17 @@ enum MediaToggleOutcome {
   hardwareFailed,
 }
 
+/// Kết quả khi người dùng bấm bắt đầu chia sẻ màn hình và âm thanh.
+enum ScreenShareOutcome {
+  started,
+  startedWithoutAudio,
+  cancelled,
+  unsupportedPlatform,
+  audioPermissionDenied,
+  audioPermissionPermanentlyDenied,
+  failed,
+}
+
 /// Owns the preview and publishes only after the room is activated.
 final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   MediaController(
@@ -31,6 +43,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     this.roomSession,
     PermissionService? permission,
     AudioService? audio,
+    ScreenService? screen,
     bool initialFrontCamera = true,
     bool initialSpeakerphone = true,
     String? initialInputId,
@@ -38,6 +51,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     CameraService Function(void Function(CameraMessage))? createCamera,
     MediaApi Function(SignalGateway signal, String roomId)? createMediaApi,
     this._remoteVideoGateway,
+    this._createPeer,
     bool activateRoomImmediately = false,
   }) : _ownsEffects = false,
        permission = permission ?? PermissionService(),
@@ -48,6 +62,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
              initialInputId: initialInputId,
              initialOutputId: initialOutputId,
            ),
+       screen = screen ?? ScreenService(),
        _createMediaApi = createMediaApi ?? MediaApi.new,
        _roomMediaActive = activateRoomImmediately {
     _front = initialFrontCamera;
@@ -58,14 +73,17 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     this.roomSession,
     PermissionService? permission,
     AudioService? audio,
+    ScreenService? screen,
     CameraService Function(void Function(CameraMessage))? createCamera,
     MediaApi Function(SignalGateway signal, String roomId)? createMediaApi,
     this._remoteVideoGateway,
+    this._createPeer,
     bool activateRoomImmediately = false,
   }) : effects = EffectController.offline(),
        _ownsEffects = true,
        permission = permission ?? PermissionService(),
        audio = audio ?? AudioService(),
+       screen = screen ?? ScreenService(),
        _createMediaApi = createMediaApi ?? MediaApi.new,
        _roomMediaActive = activateRoomImmediately {
     _init(createCamera);
@@ -76,10 +94,21 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   final RoomSessionService? roomSession;
   final PermissionService permission;
   final AudioService audio;
-  final screen = ScreenService();
+  final ScreenService screen;
+  bool _screenAudioPublished = false;
+  String? _screenShareNotice;
+
   bool get sharing => screen.active;
+  bool get sharingAudio => screen.active && _screenAudioPublished;
+  bool get sharingAppOnly => screen.appOnly;
+  bool get shareStarting => screen.starting;
+  bool get isScreenShareSupported => screen.isSupportedPlatform;
+  String? get screenShareNotice => _screenShareNotice;
   bool usingTurn = false;
   RTCVideoRenderer? get remoteScreen => _rtc?.screen;
+  String? get remoteScreenSharerId => _rtc?.screenSharerParticipantId;
+  bool get hasRemoteScreen => _rtc?.hasRemoteScreen ?? false;
+  bool get hasRemoteScreenAudio => _rtc?.hasRemoteScreenAudio ?? false;
   Iterable<ReceivedTrack> get receivedTracks =>
       _rtc?.receivedTracks ?? const [];
   Future<void>? _joiningMedia;
@@ -89,6 +118,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void>? _cameraClosing;
   final MediaApi Function(SignalGateway signal, String roomId) _createMediaApi;
   final RemoteVideoGateway? _remoteVideoGateway;
+  final PeerFactory? _createPeer;
 
   SessionService? get session => effects.session ?? roomSession?.session;
   SignalGateway? get _signal => roomSession?.signal ?? session?.signal;
@@ -360,60 +390,150 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  Future<void> startSharing({required bool appOnly}) async {
+  /// Bắt đầu chia sẻ màn hình (và âm thanh hệ thống nếu [shareAudio] bật).
+  ///
+  /// Phát `SCREEN_PUBLISH` trước, sau khi có `publication` mới phát `SCREEN_AUDIO_PUBLISH`
+  /// kèm `publication` của `SCREEN` theo đúng `docs/api/media_webrtc.md`.
+  Future<ScreenShareOutcome> startSharing({
+    required bool appOnly,
+    bool shareAudio = false,
+  }) async {
+    if (!screen.isSupportedPlatform) {
+      _fail(
+        'Thiết bị hiện tại chưa hỗ trợ chia sẻ màn hình (hiện hỗ trợ Android).',
+      );
+      return ScreenShareOutcome.unsupportedPlatform;
+    }
     if (_closed || !joined || !_roomMediaActive || screen.starting || sharing) {
-      return;
+      return ScreenShareOutcome.cancelled;
     }
     final epoch = _deviceEpoch;
+    error = null;
+    _screenShareNotice = null;
     try {
-      final input = await screen.start(
+      if (shareAudio) {
+        final perm = await permission.requestMicrophone();
+        if (epoch != _deviceEpoch || _closed || !joined) {
+          return ScreenShareOutcome.cancelled;
+        }
+        if (perm == DevicePermissionResult.permanentlyDenied) {
+          _fail(
+            'Quyền thu âm đang bị chặn. Hãy mở Cài đặt hoặc tắt chia sẻ âm thanh.',
+          );
+          return ScreenShareOutcome.audioPermissionPermanentlyDenied;
+        }
+        if (perm != DevicePermissionResult.granted) {
+          _fail('Bạn chưa cấp quyền thu âm để chia sẻ âm thanh hệ thống.');
+          return ScreenShareOutcome.audioPermissionDenied;
+        }
+      }
+
+      final capture = await screen.start(
         fullScreenOnly: !appOnly,
+        shareAudio: shareAudio,
         onEnded: () => unawaited(stopSharing()),
       );
-      if (input == null) return;
+      if (capture == null) return ScreenShareOutcome.cancelled;
       if (epoch != _deviceEpoch || _closed || !joined) {
         await screen.stop();
-        return;
+        return ScreenShareOutcome.cancelled;
       }
       _notify();
       await _syncServerMediaState();
       await _ensureRtcJoined();
       if (_rtc?.active != true) throw StateError('Media inactive');
-      await _publish('SCREEN');
+
+      final screenOk = await _publish('SCREEN');
+      if (!screenOk || epoch != _deviceEpoch || !sharing) {
+        await stopSharing();
+        return ScreenShareOutcome.failed;
+      }
+
+      if (capture.hasAudio) {
+        final screenPubId = _rtc?.publicationOf('SCREEN');
+        final audioOk = await _publish(
+          'SCREEN_AUDIO',
+          screenPublication: screenPubId,
+        );
+        if (audioOk && epoch == _deviceEpoch && sharing) {
+          _screenAudioPublished = true;
+          _notify();
+          return ScreenShareOutcome.started;
+        }
+        await screen.stopAudioTrack();
+        _screenAudioPublished = false;
+        _screenShareNotice = 'Không phát được âm thanh chia sẻ. Đang tiếp tục chia sẻ hình ảnh màn hình.';
+        _notify();
+        return ScreenShareOutcome.startedWithoutAudio;
+      }
+
+      if (capture.audioNotice != null) {
+        _screenShareNotice = capture.audioNotice;
+        _notify();
+        return ScreenShareOutcome.startedWithoutAudio;
+      }
+      return ScreenShareOutcome.started;
     } catch (_) {
       await stopSharing();
       _fail(
         'Không thể chia sẻ màn hình. Hãy kiểm tra quyền chia sẻ của phòng.',
       );
+      return ScreenShareOutcome.failed;
     } finally {
       _notify();
     }
   }
 
+  /// Tắt riêng kênh âm thanh chia sẻ (`SCREEN_AUDIO_STOP`) mà không làm gián đoạn hình ảnh.
+  Future<void> stopScreenAudio({bool server = true}) async {
+    if (!sharing || (!_screenAudioPublished && !screen.audioActive)) return;
+    final wasPublished = _screenAudioPublished;
+    _screenAudioPublished = false;
+    _rtc?.stop('SCREEN_AUDIO');
+    await screen.stopAudioTrack();
+    if (server && wasPublished && joined && _roomMediaActive) {
+      await _stopSignal('SCREEN_AUDIO');
+    }
+    _notify();
+  }
+
+  /// Dừng toàn bộ phiên chia sẻ màn hình (`SCREEN_AUDIO_STOP` + `SCREEN_STOP`) và dịch vụ nền.
   Future<void> stopSharing({bool server = true}) async {
     final wasOn = sharing;
+    final wasAudioOn = _screenAudioPublished || screen.audioActive;
+    _screenAudioPublished = false;
+    _screenShareNotice = null;
+    _rtc?.stop('SCREEN_AUDIO');
     _rtc?.stop('SCREEN');
     await screen.stop();
     if (wasOn && server && joined && _roomMediaActive) {
+      if (wasAudioOn) {
+        await _stopSignal('SCREEN_AUDIO');
+      }
       await _stopSignal('SCREEN');
       await _syncServerMediaState();
     }
     _notify();
   }
 
-  Future<void> _publish(String kind) async {
+  Future<bool> _publish(String kind, {String? screenPublication}) async {
     final rtc = _rtc;
     if (_closed || !_roomMediaActive || !joined || rtc == null || !rtc.active) {
-      return;
+      return false;
     }
     final stream = switch (kind) {
       'VIDEO' => enabled && _wantCamera ? camera.stream : null,
       'AUDIO' => audio.enabled ? audio.stream : null,
       'SCREEN' => screen.stream,
+      'SCREEN_AUDIO' => screen.audioActive ? screen.stream : null,
       _ => null,
     };
-    if (stream == null) return;
-    final ok = await rtc.publish(kind, stream);
+    if (stream == null) return false;
+    final ok = await rtc.publish(
+      kind,
+      stream,
+      screenPublication: screenPublication,
+    );
     if (kind == 'VIDEO' &&
         ok &&
         rtc == _rtc &&
@@ -422,6 +542,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       published = true;
       _notify();
     }
+    return ok;
   }
 
   void _publishError(String kind) {
@@ -435,6 +556,10 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         _fail(
           'Không chia sẻ được màn hình. Kiểm tra quyền chia sẻ hoặc người đang trình chiếu.',
         );
+      case 'SCREEN_AUDIO':
+        unawaited(stopScreenAudio());
+        _screenShareNotice = 'Không phát được âm thanh chia sẻ. Đang tiếp tục chia sẻ hình ảnh màn hình.';
+        _notify();
       case 'VIDEO':
         unawaited(stop());
         _fail('Không phát được video. Kiểm tra kết nối rồi bật lại camera.');
@@ -734,6 +859,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         fetchHttpIce: session != null ? () => session!.api.get('ice') : null,
         onPublishError: _publishError,
         remoteGateway: _remoteVideoGateway,
+        createPeer: _createPeer,
         onChanged: () {
           unawaited(audio.applyOutput());
           _notify();
@@ -753,6 +879,19 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         _publish('AUDIO'),
         _publish('SCREEN'),
       ]);
+      if (!_closed &&
+          joinEpoch == _rtcJoinEpoch &&
+          screen.audioActive &&
+          _rtc?.publicationOf('SCREEN') != null) {
+        final audioOk = await _publish(
+          'SCREEN_AUDIO',
+          screenPublication: _rtc?.publicationOf('SCREEN'),
+        );
+        if (audioOk && !_closed && joinEpoch == _rtcJoinEpoch) {
+          _screenAudioPublished = true;
+          _notify();
+        }
+      }
     } catch (_) {
       if (!_closed && joinEpoch == _rtcJoinEpoch) {
         error = 'Kết nối media gặp sự cố. Hãy thử bật lại camera.';
@@ -831,6 +970,9 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         unawaited(stopSharing(server: false));
         unawaited(_syncServerMediaState());
         _fail('Chủ phòng đã dừng chia sẻ màn hình của bạn.');
+      } else if (kind == 'SCREEN_AUDIO') {
+        unawaited(stopScreenAudio(server: false));
+        _fail('Chủ phòng đã tắt âm thanh chia sẻ của bạn.');
       } else if (kind == 'AUDIO') {
         _deviceEpoch++;
         unawaited(_disableMic(server: false));

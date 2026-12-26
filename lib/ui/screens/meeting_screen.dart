@@ -359,6 +359,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
                             ReactionOverlay(s.reaction!, s.stickerIcon),
                           if (s.hand ||
                               s.scenario == Scenario.denied ||
+                              widget.media?.sharing == true ||
                               widget.media?.usingTurn == true ||
                               widget.media?.error != null)
                             Positioned(
@@ -367,7 +368,14 @@ class _MeetingScreenState extends State<MeetingScreen> {
                               right: 8,
                               child: Wrap(
                                 spacing: 4,
+                                runSpacing: 4,
                                 children: [
+                                  if (widget.media?.sharing == true)
+                                    badge(
+                                      widget.media!.sharingAudio
+                                          ? 'Đang chia sẻ · Có âm thanh'
+                                          : 'Đang chia sẻ màn hình',
+                                    ),
                                   if (s.hand) badge('✋ Giơ tay'),
                                   if (s.scenario == Scenario.denied)
                                     badge(

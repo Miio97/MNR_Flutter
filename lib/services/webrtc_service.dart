@@ -244,8 +244,13 @@ final class WebRtcService {
     this.onChanged,
     this.onReceiveError,
     required this.onPublishError,
+    PeerFactory? createPeer,
   }) {
-    publisher = MediaPublisher(api, onPublishError);
+    publisher = MediaPublisher(
+      api,
+      onPublishError,
+      createPeer: createPeer ?? createPeerConnection,
+    );
   }
   final MediaApi api;
   final RemoteVideoGateway? remoteGateway;
@@ -266,6 +271,12 @@ final class WebRtcService {
   RTCVideoRenderer? rendererFor(String participantId) =>
       _video?.rendererFor(participantId);
   RTCVideoRenderer? get screen => _channels['SCREEN']?.firstRenderer;
+  String? get screenSharerParticipantId =>
+      _channels['SCREEN']?.firstParticipantId;
+  bool get hasRemoteScreen => _channels['SCREEN']?.hasAnyActiveTrack ?? false;
+  bool get hasRemoteScreenAudio =>
+      _channels['SCREEN_AUDIO']?.hasAnyActiveTrack ?? false;
+  String? publicationOf(String kind) => publisher.publication(kind);
 
   /// Only tracks already received by this room. No new subscriptions for capture.
   Iterable<ReceivedTrack> get receivedTracks sync* {
@@ -291,7 +302,6 @@ final class WebRtcService {
       }
     }
   }
-
   bool hasRemoteVideo(String participantId) =>
       _video?.hasRemoteVideo(participantId) ?? false;
   Set<String> get subscribedParticipants =>
@@ -423,7 +433,11 @@ final class WebRtcService {
     }
   }
 
-  Future<bool> publish(String kind, MediaStream input) async {
+  Future<bool> publish(
+    String kind,
+    MediaStream input, {
+    String? screenPublication,
+  }) async {
     if (!active) return false;
     return publisher.publish(
       kind,
@@ -431,6 +445,7 @@ final class WebRtcService {
       _iceServers,
       direct: _direct,
       relay: relay,
+      screenPublication: screenPublication,
     );
   }
 
@@ -498,6 +513,26 @@ class _Channel {
       .firstOrNull
       ?.receiver
       ?.renderer;
+
+  String? get firstParticipantId {
+    final activeSub = _subscriptions.values
+        .where((s) => !s.closed && !_pausedPublications.contains(s.publication))
+        .firstOrNull;
+    if (activeSub != null) return activeSub.participantId;
+    for (final entry in _remoteSources.entries) {
+      if (entry.key != _self && !_pausedPublications.contains(entry.value)) {
+        return entry.key;
+      }
+    }
+    return null;
+  }
+
+  bool get hasAnyActiveTrack => _subscriptions.values.any(
+    (s) =>
+        !s.closed &&
+        s.receiver?.hasVideoTrack == true &&
+        !_pausedPublications.contains(s.publication),
+  );
 
   /// Trả về `RTCVideoRenderer` của thành viên khác nếu đã nhận được luồng video.
   RTCVideoRenderer? rendererFor(String participantId) {

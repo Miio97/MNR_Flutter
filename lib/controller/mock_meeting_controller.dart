@@ -409,6 +409,27 @@ class MockMeetingController extends ChangeNotifier {
     (p) => p.mediaState.micRequested || p.mediaState.audioPublishing,
   );
   bool get sharing => liveMedia?.sharing ?? self.mediaState.shareRequested;
+  bool get sharingAudio =>
+      liveMedia != null ? liveMedia!.sharingAudio : (sharing && shareAudio);
+  bool get sharingAppOnly =>
+      liveMedia != null ? liveMedia!.sharingAppOnly : shareAppOnly;
+  bool get hasRemoteScreen => liveMedia?.remoteScreen != null;
+  bool get hasRemoteScreenAudio => liveMedia?.hasRemoteScreenAudio ?? false;
+  Participant? get remoteScreenSharer {
+    final sharerId = liveMedia?.remoteScreenSharerId;
+    if (sharerId != null) {
+      for (final p in others) {
+        if (p.participantId == sharerId) return p;
+      }
+    }
+    for (final p in others) {
+      if (p.mediaState.sharePublishing || p.mediaState.shareRequested) {
+        return p;
+      }
+    }
+    return null;
+  }
+
   bool can(Panel p) {
     if (p == Panel.record) return isLiveRoom;
     return isHost ||
@@ -421,7 +442,6 @@ class MockMeetingController extends ChangeNotifier {
               _ => true,
             });
   }
-
   static MediaState _media({
     required bool mic,
     required bool camera,
@@ -457,7 +477,10 @@ class MockMeetingController extends ChangeNotifier {
     if (share != null && liveMedia != null) {
       unawaited(
         share
-            ? liveMedia!.startSharing(appOnly: shareAppOnly)
+            ? liveMedia!.startSharing(
+                appOnly: shareAppOnly,
+                shareAudio: shareAudio,
+              )
             : liveMedia!.stopSharing(),
       );
       return;
@@ -473,6 +496,30 @@ class MockMeetingController extends ChangeNotifier {
         ),
       ),
     );
+  }
+
+  Future<ScreenShareOutcome> startLiveShare({
+    required bool appOnly,
+    required bool shareAudio,
+  }) async {
+    if (!can(Panel.share)) return ScreenShareOutcome.cancelled;
+    shareAppOnly = appOnly;
+    this.shareAudio = shareAudio;
+    final live = liveMedia;
+    if (live == null) {
+      media(share: true);
+      return ScreenShareOutcome.started;
+    }
+    return live.startSharing(appOnly: appOnly, shareAudio: shareAudio);
+  }
+
+  Future<void> stopLiveScreenAudio() async {
+    final live = liveMedia;
+    if (live == null) {
+      update(() => shareAudio = false);
+      return;
+    }
+    await live.stopScreenAudio();
   }
 
   void _replace(Participant p, {MediaState? media, String? role}) {
