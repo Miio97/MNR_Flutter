@@ -97,7 +97,9 @@ class _MeetingScreenState extends State<MeetingScreen> {
         child: MeetingSheet(session: s, initial: panel),
       ),
     );
-    if (mounted && result != null && ModalRoute.of(context)?.isCurrent == true) {
+    if (mounted &&
+        result != null &&
+        ModalRoute.of(context)?.isCurrent == true) {
       Navigator.pop(context, result);
     }
   }
@@ -242,6 +244,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
                           if (s.recording ||
                               s.hand ||
                               s.scenario == Scenario.denied ||
+                              widget.media?.sharing == true ||
                               widget.media?.usingTurn == true ||
                               widget.media?.error != null)
                             Positioned(
@@ -250,7 +253,14 @@ class _MeetingScreenState extends State<MeetingScreen> {
                               right: 8,
                               child: Wrap(
                                 spacing: 4,
+                                runSpacing: 4,
                                 children: [
+                                  if (widget.media?.sharing == true)
+                                    badge(
+                                      widget.media!.sharingAudio
+                                          ? 'Đang chia sẻ · Có âm thanh'
+                                          : 'Đang chia sẻ màn hình',
+                                    ),
                                   if (s.recording)
                                     RecordingOverlay(
                                       onTap: () => open(Panel.record),
