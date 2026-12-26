@@ -77,9 +77,9 @@ abstract final class AppTextStyles {
   );
 
   static const TextStyle navLabel = TextStyle(
-    fontSize: 11,
-    fontWeight: FontWeight.w600,
-    height: 1.15,
+    fontSize: 13.5,
+    fontWeight: FontWeight.w400,
+    height: 1.25,
   );
 }
 

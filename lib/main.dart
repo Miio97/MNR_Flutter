@@ -19,6 +19,7 @@ import 'services/session_service.dart';
 import 'ui/overlays/in_app_notification_banner.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/login_screen.dart';
+import 'ui/screens/meeting_entry.dart';
 import 'ui/screens/notification_screen.dart';
 import 'ui/theme/app_theme.dart';
 
@@ -112,6 +113,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   late final StreamSubscription<String?> _notificationTapSub;
   late final StreamSubscription<InboxItem> _incomingAlertSub;
   OverlayEntry? _bannerEntry;
+  String? _pendingInvite;
   bool _pendingOpenNotifications = false;
   bool _notificationsRouteOpen = false;
 
@@ -153,6 +155,10 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     );
 
     WidgetsBinding.instance.addObserver(this);
+    final initial = Uri.tryParse(
+      WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+    );
+    if (initial != null) _receiveInvite(initial);
     unawaited(_initNotifications());
     unawaited(session.restore());
   }
@@ -164,6 +170,41 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     if (localNotifications.consumePendingLaunchOpen()) {
       _requestOpenNotifications();
     }
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(
+    RouteInformation routeInformation,
+  ) async {
+    _receiveInvite(routeInformation.uri);
+    // Không chuyển URL bên ngoài thành tên route của MaterialApp.
+    return true;
+  }
+
+  void _receiveInvite(Uri uri) {
+    final code = config.inviteCode(uri);
+    if (code == null) return;
+    _pendingInvite = code;
+    if (session.signedIn) _scheduleInvite();
+  }
+
+  void _scheduleInvite() {
+    final userId = session.user?.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final navigator = _navigator.currentState;
+      final code = _pendingInvite;
+      if (!mounted ||
+          navigator == null ||
+          code == null ||
+          session.user?.id != userId ||
+          !session.signedIn) {
+        return;
+      }
+      _pendingInvite = null;
+      _dismissBanner();
+      unawaited(openRealJoinFlow(navigator.context, initialCode: code));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _requestOpenNotifications() {
@@ -217,7 +258,11 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     final current = session.user?.id;
     _previousUser = current;
     if (previous == current) return;
-    if (previous != null) _dismissBanner();
+    if (previous != null) {
+      _dismissBanner();
+      _pendingInvite = null;
+    }
+    if (current != null && _pendingInvite != null) _scheduleInvite();
     if (previous == null && !_pendingOpenNotifications) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || session.user?.id != current) return;

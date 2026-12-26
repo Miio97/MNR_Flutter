@@ -6,7 +6,7 @@
 
 **Đã có [lớp kết nối Mobile – Java](docs/api/bridge.md)**, các model nghiệp vụ và khung Android/iOS. Ứng dụng hỗ trợ [đăng ký, đăng nhập, quên mật khẩu và dùng tài khoản đã lưu](docs/api/authentication.md). Mỗi nhóm dùng chung `SessionScope.of(context)`.
 
-Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp.
+Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch họp, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp. Trên [thanh điều hướng đáy](lib/ui/components/home_nav_bar.dart), tab đang chọn mở rộng để hiện tên bên cạnh biểu tượng.
 
 **[Hồ sơ và bảo mật](docs/api/account.md)** mở từ ảnh đại diện trên Trang chủ hoặc thẻ tên trong Cài đặt. Khi thay đổi tên hiển thị, tên đăng nhập hoặc email, nhấn **Lưu thay đổi**. Xác minh email mới bằng OTP. Ảnh chụp hoặc ảnh từ thư viện được xem trước và lưu riêng. Vào **Cài đặt → Đổi mật khẩu** để dùng mật khẩu hiện tại hoặc chọn **Quên mật khẩu?** để nhận mã qua email. Sau khi đổi, các thiết bị khác cần đăng nhập lại.
 
@@ -17,6 +17,8 @@
 Chạy `flutter run` để kết nối [máy chủ AWS](https://minimeetingroom.duckdns.org) qua HTTPS và WSS trên cổng 443. Không cần cùng Wi-Fi với Backend. Nếu trước đây chạy bằng `--dart-define-from-file`, hãy bỏ cấu hình LAN cũ và khởi chạy lại. Xem [cách đổi môi trường](docs/api/bridge.md).
 
 **[Khám phá](docs/EXPLORE.md)** dùng danh mục do Java công bố. Thử bộ lọc, nhãn dán và hình nền bằng camera, chọn **Áp dụng** rồi vào phòng bằng mã của máy chủ. Ứng dụng xử lý hình ảnh trên máy trước khi gửi tới người khác.
+
+Trên Trang chủ, **Vào phòng** mở lịch qua máy chủ. Trong **Phòng gần đây**, chủ phòng có thể chạm phòng đã đóng để mở lại sau khi máy chủ dọn xong. Nếu mất WSS, ứng dụng báo lỗi kết nối. Android và iOS đã có cấu hình nhận [liên kết mời](docs/JOIN_MEETING.md#lien-ket-moi). Cần xác minh tên miền cho từng bản ký phát hành.
 
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
 
@@ -35,7 +37,7 @@ flutter run -t lib/meeting_preview.dart
 
 Chọn **Họp nhóm** để vào thẳng phòng mẫu. Không cần đăng nhập, chứng chỉ hoặc cấu hình API. Nếu trước đó đang chạy `lib/main.dart`, dừng ứng dụng rồi chạy lại bằng lệnh trên. Hot reload không đổi điểm khởi chạy.
 
-Lệnh `flutter run` mở ứng dụng chính và cần đăng nhập với [máy chủ đã cấu hình](docs/api/bridge.md). Chọn **Trang chủ → Tham gia**, nhập `MMR-ABCDEFGHJKLMNPQR`, chọn **Tiếp tục → Tham gia**. Đây là phòng mẫu không cần PIN. Các phòng mẫu vẫn dùng ảnh và dữ liệu cục bộ.
+Lệnh `flutter run` mở ứng dụng chính và cần đăng nhập với [máy chủ đã cấu hình](docs/api/bridge.md). Chọn **Trang chủ → Tham gia** và nhập mã hoặc liên kết do chủ phòng cung cấp.
 
 - [Khởi chạy và kiểm tra](#khoi-chay)
 - [Phân công và tiêu chí nghiệm thu](#phan-cong)

@@ -4,6 +4,7 @@ import '../../api/api_exception.dart';
 import '../../controller/mock_join_controller.dart';
 import '../../controller/mock_meeting_controller.dart';
 import '../../controller/room_controller.dart';
+import '../../controller/schedule_controller.dart';
 import '../../main.dart';
 import '../../model/room.dart';
 import '../../model/schedule.dart';
@@ -19,8 +20,11 @@ final _roomFlowOpen = Expando<bool>();
 
 Future<void> _openRoomFlow(
   BuildContext context,
-  Future<RoomWaitingScreen?> Function(RoomController) prepare,
-) async {
+  Future<RoomWaitingScreen?> Function(RoomController) prepare, {
+  bool requireSignal = false,
+  ValueChanged<RoomWaitingScreen>? beforePush,
+  void Function(ApiException)? onError,
+}) async {
   final navigator = Navigator.of(context);
   if (_roomFlowOpen[navigator] == true) return;
   final scope = HomeScope.of(context);
@@ -28,18 +32,46 @@ Future<void> _openRoomFlow(
     session: SessionScope.of(context),
     roomSession: scope.roomSession,
   );
+  final userId = controller.session.user?.id;
+  void checkSignal() {
+    if (requireSignal && !scope.roomSession.signal.connected) {
+      throw const ApiException('CONNECTION_CLOSED');
+    }
+  }
+
   _roomFlowOpen[navigator] = true;
   try {
+    checkSignal();
     scope.effects?.activate();
     final waiting = await prepare(controller);
     if (waiting != null) await scope.settings.ready;
-    if (waiting == null || !context.mounted || !navigator.mounted) return;
+    if (waiting == null ||
+        !context.mounted ||
+        !navigator.mounted ||
+        controller.session.user?.id != userId) {
+      return;
+    }
+    checkSignal();
+    if (beforePush != null) {
+      if (ModalRoute.isCurrentOf(context) == false) return;
+      beforePush(waiting);
+    }
     await navigator.push<void>(MaterialPageRoute(builder: (_) => waiting));
+  } on ApiException catch (error) {
+    if (!context.mounted || controller.session.user?.id != userId) return;
+    if (onError != null) {
+      onError(error);
+    } else {
+      _showError(context, RoomController.errorMessage(error));
+    }
+    return;
   } finally {
     _roomFlowOpen[navigator] = null;
     controller.dispose();
   }
-  if (context.mounted) await scope.home.refresh();
+  if (navigator.mounted && controller.session.user?.id == userId) {
+    await scope.home.refresh();
+  }
 }
 
 Future<void> openRealCreateFlow(BuildContext context) => _openRoomFlow(
@@ -69,10 +101,8 @@ Future<void> openRealJoinFlow(
       );
     } on ApiException catch (e) {
       if (!context.mounted) return null;
-      if (invitationId != null) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(RoomController.errorMessage(e))));
+      if (invitationId != null || !controller.roomSession.signal.connected) {
+        _showError(context, RoomController.errorMessage(e));
         return null;
       }
       lookup = await showJoinRoomDialog(
@@ -97,91 +127,91 @@ Future<void> openRealJoinFlow(
     initialPreview: lookup.preview,
     isHostFlow: false,
   );
-});
+}, requireSignal: autoLookup);
 
-Future<void> openRealScheduledRoomFlow(
-  BuildContext context, {
-  required Room room,
-  String? pin,
-}) => _openRoomFlow(context, (controller) async {
-  controller.roomSession.attachCreatedRoom(room, pin: pin);
-  return RoomWaitingScreen(controller: controller, initialRoom: room);
-});
+void _showError(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..removeCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
 
-/// Điểm vào chung từ thẻ phòng hoặc thẻ lịch trên Trang chủ.
-/// Khi WSS đang kết nối với máy chủ thật, chuyển sang luồng `RoomWaitingScreen -> MeetingScreen`.
-/// Khi chạy ngoại tuyến / mã mẫu, giữ luồng xem trước mô phỏng.
-Future<void> openMeetingLobby(
-  BuildContext context, {
-  Map<String, JoinRoom> localRooms = const {},
-  String? initialCode,
-  Schedule? schedule,
-}) async {
-  final session = SessionScope.of(context);
+Future<void> openCatalogRoom(BuildContext context, RoomInfo room) async {
   final scope = HomeScope.of(context);
-  final user = scope.account.user;
-
-  if (session.signal.connected &&
-      schedule == null &&
-      initialCode != null &&
-      !localRooms.containsKey(MockJoinController.normalize(initialCode)) &&
-      [
-        ...scope.home.activeRooms,
-        ...scope.home.recentRooms,
-      ].any((r) => r.code == initialCode)) {
-    await openRealJoinFlow(
+  if (scope.home.isCleaning(room.id)) {
+    _showError(
       context,
-      initialCode: initialCode,
-      autoLookup: true,
+      RoomController.errorMessage(const ApiException('ROOM_CLEANING')),
     );
     return;
   }
+  if (!room.isClosed) {
+    return openRealJoinFlow(context, initialCode: room.code, autoLookup: true);
+  }
+  if (room.hostId != SessionScope.of(context).user?.id) {
+    _showError(context, 'Phòng đã đóng. Vui lòng chờ chủ phòng mở lại.');
+    return;
+  }
 
-  final home = scope.home;
-  final catalog = {...localRooms};
-  for (final room in [...home.recentRooms, ...home.activeRooms]) {
-    final host = room.hostId == user?.id;
-    final unavailable = switch (room) {
-      _ when home.isCleaning(room.id) =>
-        'Phòng đang được dọn. Vui lòng thử lại sau.',
-      _ when host => null,
-      _ when room.isClosed => 'Phòng đã đóng. Vui lòng chờ chủ phòng mở lại.',
-      _ when room.locked => 'Phòng đã khóa.',
-      _ when room.capacity > 0 && room.people >= room.capacity =>
-        'Phòng đã đầy.',
-      _ => null,
-    };
-    catalog[MockJoinController.normalize(room.code)] = JoinRoom(
-      room.code,
-      room.name,
-      demo: JoinRoom.demoFor(room.roomType),
-      host: host,
-      unavailable: unavailable,
-    );
-  }
-  // Keep a scheduled meeting consistent whether opened by code or by its card.
-  for (final item in [...?scope.schedule.board?.meetings, ?schedule]) {
-    final key = MockJoinController.normalize(item.joinCode);
-    final known = catalog[key];
-    // SCHEDULE_OPEN uses the organizer's schedule. A live room has its own role.
-    catalog[key] = JoinRoom(
-      item.joinCode,
-      known?.title ?? item.title,
-      demo: known?.demo ?? JoinRoom.demoFor(item.roomType),
-      host: known?.host ?? true,
-      unavailable: known?.unavailable,
-      pin: item.hasPin ? '012345' : null,
-    );
-  }
+  await _openRoomFlow(
+    context,
+    (controller) async {
+      final reopened = await controller.reopenRoom(room.code);
+      return RoomWaitingScreen(controller: controller, initialRoom: reopened);
+    },
+    requireSignal: true,
+    beforePush: (waiting) {
+      scope.roomSession.attachCreatedRoom(waiting.initialRoom!);
+    },
+  );
+}
+
+/// Dùng chung cho banner, tab Lịch và thẻ chi tiết. Chỉ đóng thẻ khi mở thành công.
+Future<void> openScheduledRoom(
+  BuildContext context,
+  Schedule schedule, {
+  String? knownPin,
+  VoidCallback? beforePush,
+  ValueChanged<String>? onError,
+}) {
+  final scope = HomeScope.of(context);
+  final schedules = scope.schedule;
+  String pin = '';
+  return _openRoomFlow(
+    context,
+    (controller) async {
+      final code = schedule.joinCode;
+      pin = schedule.hasPin
+          ? knownPin ?? await schedules.viewRoomPin(code)
+          : '';
+      if (!context.mounted || ModalRoute.isCurrentOf(context) == false) {
+        return null;
+      }
+      final room = await schedules.openSchedule(joinCode: code, pin: pin);
+      return RoomWaitingScreen(controller: controller, initialRoom: room);
+    },
+    requireSignal: true,
+    beforePush: (waiting) {
+      scope.roomSession.attachCreatedRoom(waiting.initialRoom!, pin: pin);
+      beforePush?.call();
+    },
+    onError: (error) {
+      final message = ScheduleController.messageForError(error);
+      if (onError != null) {
+        onError(message);
+      } else {
+        _showError(context, message);
+      }
+    },
+  );
+}
+
+/// Chỉ dùng cho bản xem trước ngoại tuyến được mở tường minh.
+Future<void> openMockMeetingLobby(BuildContext context) async {
+  final scope = HomeScope.of(context);
+  final user = scope.account.user;
   final selection = await Navigator.push<JoinSelection>(
     context,
-    MaterialPageRoute(
-      builder: (_) => JoinRoomScreen(
-        name: user?.displayName,
-        catalog: catalog,
-        initialCode: schedule?.joinCode ?? initialCode,
-      ),
-    ),
+    MaterialPageRoute(builder: (_) => JoinRoomScreen(name: user?.displayName)),
   );
   if (!context.mounted ||
       selection == null ||

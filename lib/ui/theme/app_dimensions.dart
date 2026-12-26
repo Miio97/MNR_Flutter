@@ -33,7 +33,7 @@ abstract final class AppDimensions {
   static const double avatarLarge = 56;
   static const double primaryButtonHeight = 52;
 
-  // Floating convex bottom bar
+  // Floating bottom bar
   static const double navBarHeight = 62;
   static const double navBarHorizontalMargin = 16;
   static const double navBarBottomMargin = 14;

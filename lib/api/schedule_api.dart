@@ -8,7 +8,7 @@ import 'signaling_client.dart';
 class ScheduleApi {
   ScheduleApi({required this._signal});
 
-  final SignalingClient _signal;
+  final SignalGateway _signal;
 
   /// `SCHEDULE_VIEW`: lấy bảng khung giờ (`slots`) và danh sách lịch hẹn (`meetings`).
   /// [date] theo ngày lịch Việt Nam dạng `yyyy-MM-dd` (tùy chọn).

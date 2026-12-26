@@ -2,16 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/api_exception.dart';
-import '../../controller/mock_meeting_controller.dart';
 import '../../controller/schedule_controller.dart';
-import '../../main.dart';
-import '../../model/room.dart';
 import '../../model/schedule.dart';
 import '../components/app_button.dart';
 import '../components/frosted_action_card.dart';
 import '../components/room_type_selector.dart';
 import '../screens/meeting_entry.dart';
-import '../screens/meeting_screen.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
@@ -53,15 +49,6 @@ class _ScheduleDetailCardState extends State<_ScheduleDetailCard> {
   bool _cancelling = false;
   bool _openingRoom = false;
   String? _actionError;
-
-  static RoomDemo _demoForRoomType(String? roomType) =>
-      switch (RoomType.fromCode(roomType)) {
-        RoomType.personal => RoomDemo.personal,
-        RoomType.social => RoomDemo.four,
-        RoomType.classroom => RoomDemo.lesson,
-        RoomType.webinar => RoomDemo.talk,
-        RoomType.meeting || RoomType.unknown => RoomDemo.team,
-      };
 
   @override
   void initState() {
@@ -123,58 +110,16 @@ class _ScheduleDetailCardState extends State<_ScheduleDetailCard> {
       _actionError = null;
     });
 
-    try {
-      var pin = _fetchedPin ?? '';
-      if (_schedule.hasPin && pin.isEmpty) {
-        pin = await widget.controller.viewRoomPin(_schedule.joinCode);
-        if (!mounted) return;
-        _fetchedPin = pin;
-      }
-
-      final room = await widget.controller.openSchedule(
-        joinCode: _schedule.joinCode,
-        pin: pin,
-      );
-      if (!mounted) return;
-
-      final session = SessionScope.of(context);
-      final scope = context.dependOnInheritedWidgetOfExactType<HomeScope>();
-      final selfDisplayName = scope?.account.displayName;
-      final navigator = Navigator.of(context);
-      final hostContext = navigator.context;
-      navigator.pop();
-      if (session.signal.connected && scope != null && hostContext.mounted) {
-        await openRealScheduledRoomFlow(
-          hostContext,
-          room: room,
-          pin: pin.isNotEmpty ? pin : null,
-        );
-        return;
-      }
-      await navigator.push(
-        MaterialPageRoute<void>(
-          builder: (_) => MeetingScreen(
-            demo: _demoForRoomType(room.roomType),
-            host: true,
-            roomTitle: room.name,
-            joinCode: room.joinCode,
-            selfDisplayName: selfDisplayName,
-          ),
-        ),
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _openingRoom = false;
-        _actionError = ScheduleController.messageForError(e);
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _openingRoom = false;
-        _actionError = 'Không thể mở phòng họp. Vui lòng thử lại.';
-      });
-    }
+    await openScheduledRoom(
+      context,
+      _schedule,
+      knownPin: _fetchedPin,
+      beforePush: () => Navigator.of(context).pop(),
+      onError: (message) {
+        if (mounted) setState(() => _actionError = message);
+      },
+    );
+    if (mounted) setState(() => _openingRoom = false);
   }
 
   Future<void> _openEdit() async {
