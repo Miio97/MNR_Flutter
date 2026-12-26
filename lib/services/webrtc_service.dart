@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+// flutter_webrtc 1.8.0 exposes the peer ID only on its native track class.
+// ignore: implementation_imports
+import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart'
+    show MediaStreamTrackNative;
 
 import 'dart:io';
 
@@ -9,6 +13,13 @@ import 'media_publisher.dart';
 
 import '../api/media_api.dart';
 import 'camera_service.dart';
+
+typedef ReceivedTrack = ({
+  String participantId,
+  String kind,
+  String id,
+  String peer,
+});
 
 /// Một kết nối nhận video từ xa (`recvonly`) của một thành viên khác qua `flutter_webrtc`.
 abstract interface class RemoteVideoReceiver {
@@ -44,8 +55,11 @@ final class _FlutterWebRtcReceiver implements RemoteVideoReceiver {
 
   final bool audio;
   final RTCPeerConnection pc;
+  MediaStreamTrackNative? source;
   @override
   final RTCVideoRenderer? renderer;
+  final List<MediaStream> _retainedStreams = [];
+  MediaStreamTrack? _retainedAudioTrack;
   bool _hasTrack = false;
   bool _disposed = false;
 
@@ -54,12 +68,20 @@ final class _FlutterWebRtcReceiver implements RemoteVideoReceiver {
 
   void markTrack(MediaStream stream) {
     if (_disposed) return;
+    _retainedStreams
+      ..clear()
+      ..add(stream);
     renderer?.srcObject = stream;
     _hasTrack = true;
   }
 
-  void markAudioReady() {
+  void markAudioTrack(MediaStreamTrack track, List<MediaStream> streams) {
     if (_disposed) return;
+    _retainedAudioTrack = track;
+    _retainedStreams
+      ..clear()
+      ..addAll(streams);
+    track.enabled = true;
     _hasTrack = true;
   }
 
@@ -89,7 +111,11 @@ final class _FlutterWebRtcReceiver implements RemoteVideoReceiver {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    source = null;
     _hasTrack = false;
+    _retainedAudioTrack?.enabled = false;
+    _retainedAudioTrack = null;
+    _retainedStreams.clear();
     try {
       await pc.close();
     } catch (_) {}
@@ -164,9 +190,11 @@ final class _DefaultRemoteVideoGateway implements RemoteVideoGateway {
       );
       pc.onTrack = (RTCTrackEvent event) {
         if (event.track.kind != (audio ? 'audio' : 'video')) return;
+        if (event.track case final MediaStreamTrackNative track) {
+          receiver.source = track;
+        }
         if (audio) {
-          event.track.enabled = true;
-          receiver.markAudioReady();
+          receiver.markAudioTrack(event.track, event.streams);
           onTrackReady();
           return;
         }
@@ -212,6 +240,7 @@ final class WebRtcService {
   WebRtcService(
     this.api, {
     this.remoteGateway,
+    this.fetchHttpIce,
     this.onChanged,
     this.onReceiveError,
     required this.onPublishError,
@@ -225,6 +254,7 @@ final class WebRtcService {
   }
   final MediaApi api;
   final RemoteVideoGateway? remoteGateway;
+  final Future<Map<String, dynamic>> Function()? fetchHttpIce;
   final VoidCallback? onChanged;
   final void Function(String)? onReceiveError;
   final void Function(String) onPublishError;
@@ -247,6 +277,31 @@ final class WebRtcService {
   bool get hasRemoteScreenAudio =>
       _channels['SCREEN_AUDIO']?.hasAnyActiveTrack ?? false;
   String? publicationOf(String kind) => publisher.publication(kind);
+
+  /// Only tracks already received by this room. No new subscriptions for capture.
+  Iterable<ReceivedTrack> get receivedTracks sync* {
+    for (final channel in _channels.values) {
+      if (!active || !channel.active) continue;
+      for (final sub in channel._subscriptions.values) {
+        if (sub.closed ||
+            channel._pausedPublications.contains(sub.publication)) {
+          continue;
+        }
+        final receiver = sub.receiver;
+        if (receiver is! _FlutterWebRtcReceiver) continue;
+        final track = receiver.source;
+        if (track == null || !track.enabled || track.peerConnectionId.isEmpty) {
+          continue;
+        }
+        yield (
+          participantId: sub.participantId,
+          kind: channel.kind,
+          id: track.id,
+          peer: track.peerConnectionId,
+        );
+      }
+    }
+  }
   bool hasRemoteVideo(String participantId) =>
       _video?.hasRemoteVideo(participantId) ?? false;
   Set<String> get subscribedParticipants =>
@@ -264,7 +319,20 @@ final class WebRtcService {
   }
 
   Future<void> _ice(int epoch) async {
-    final ice = await api.send('ICE_CONFIG');
+    Map<String, dynamic> ice;
+    try {
+      ice = await api.send('ICE_CONFIG');
+    } catch (_) {
+      if (fetchHttpIce != null) {
+        try {
+          ice = await fetchHttpIce!();
+        } catch (_) {
+          ice = const {'iceServers': <dynamic>[]};
+        }
+      } else {
+        ice = const {'iceServers': <dynamic>[]};
+      }
+    }
     if (epoch != _epoch) return;
     final servers = ice['iceServers'];
     _iceServers = servers is List ? servers : [];
@@ -316,7 +384,38 @@ final class WebRtcService {
     active = true;
     final earlier = _snapshot;
     final rev = watch['revision'] as int? ?? 0;
-    sources(earlier != null && rev <= _revision ? earlier : watch);
+    final initialBody = earlier != null && rev <= _revision ? earlier : watch;
+    if (initialBody['sources'] is Map) {
+      sources(initialBody);
+    } else {
+      // Nếu MEDIA_REPLY chỉ xác nhận đăng ký mà chưa đính kèm sources,
+      // hỏi thêm VIDEO_STATE / AUDIO_STATE để bắt kịp các thành viên đã phát từ trước.
+      unawaited(_probeInitialKindStates(epoch));
+    }
+  }
+
+  Future<void> _probeInitialKindStates(int epoch) async {
+    for (final kind in const ['VIDEO', 'AUDIO', 'SCREEN']) {
+      if (!active || epoch != _epoch) return;
+      try {
+        final state = await api.send('${kind}_STATE');
+        if (!active || epoch != _epoch) return;
+        final rawSources = state['sources'];
+        if (rawSources is Map) {
+          final ch = _channels[kind];
+          if (ch != null && ch._remoteSources.isEmpty) {
+            final wrapped = rawSources.containsKey(kind)
+                ? rawSources
+                : <String, dynamic>{kind: rawSources};
+            ch.sources({
+              'sources': wrapped,
+              if (state['pausedSources'] != null)
+                'pausedSources': state['pausedSources'],
+            });
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   void sources(CameraMessage body) {
@@ -506,8 +605,10 @@ class _Channel {
           if (item is String) paused.add(item);
         }
       }
-      if (!setEquals(_pausedPublications, paused)) onChanged?.call();
-      _pausedPublications = Set.unmodifiable(paused);
+      if (!setEquals(_pausedPublications, paused)) {
+        _pausedPublications = Set.unmodifiable(paused);
+        onChanged?.call();
+      }
     }
 
     if (active) {

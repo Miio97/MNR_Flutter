@@ -6,7 +6,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mnr_flutter/api/api_client.dart';
+import 'package:mnr_flutter/api/api_exception.dart';
+import 'package:mnr_flutter/api/connection_state.dart';
+import 'package:mnr_flutter/api/schedule_api.dart';
+import 'package:mnr_flutter/api/signaling_client.dart';
+import 'package:mnr_flutter/config.dart';
+import 'package:mnr_flutter/controller/account_controller.dart';
+import 'package:mnr_flutter/controller/home_controller.dart';
+import 'package:mnr_flutter/controller/notification_controller.dart';
+import 'package:mnr_flutter/controller/schedule_controller.dart';
+import 'package:mnr_flutter/controller/settings_controller.dart';
 import 'package:mnr_flutter/main.dart';
+import 'package:mnr_flutter/model/user.dart';
+import 'package:mnr_flutter/services/avatar_cache_service.dart';
+import 'package:mnr_flutter/services/room_session_service.dart';
 import 'package:mnr_flutter/model/schedule.dart';
 import 'package:mnr_flutter/ui/dialogs/create_room_dialog.dart';
 import 'package:mnr_flutter/ui/dialogs/join_room_dialog.dart';
@@ -33,18 +47,90 @@ Future<void> type(WidgetTester t, String value, String button) async {
 }
 
 void openMockLobby(WidgetTester t) {
-  unawaited(openMeetingLobby(t.element(find.byType(HomeScreen))));
+  unawaited(openMockMeetingLobby(t.element(find.byType(HomeScreen))));
 }
 
-Future<void> home(WidgetTester t) async {
+class _RoomSignal extends Fake implements SignalGateway {
+  final calls = <String>[];
+  ApiException? openError;
+  bool disconnectOnOpen = false;
+
+  @override
+  bool connected = true;
+
+  @override
+  Stream<ServerConnectionState> get states => const Stream.empty();
+
+  @override
+  StreamSubscription<SignalEvent> onEvent(
+    String type,
+    void Function(SignalEvent) handler, {
+    String? roomId,
+  }) => const Stream<SignalEvent>.empty().listen(handler);
+
+  @override
+  Future<JsonMap> request(
+    String type,
+    JsonMap body, {
+    String? roomId,
+    String? id,
+    String? expected,
+    Duration? timeout,
+  }) async {
+    calls.add(type);
+    if (type == 'VIEW_ROOM_PIN') return {'pin': '047291'};
+    if (type == 'SCHEDULE_OPEN') {
+      expectSync(
+        body['pin'],
+        calls.contains('VIEW_ROOM_PIN') ? '047291' : isNull,
+      );
+      if (openError != null) throw openError!;
+    } else {
+      expect(type, 'REOPEN_ROOM');
+      expect(expected, 'ROOM_REOPENED');
+      expect(body, {'joinCode': 'MMR-ROOMFROMLOBBY'});
+    }
+    if (disconnectOnOpen) connected = false;
+    return {
+      'room': {
+        'roomId': 'r_new',
+        'joinCode': body['joinCode'],
+        'name': 'Họp thử',
+        'status': 'READY',
+        'locked': false,
+        'capacity': 0,
+        'revision': 1,
+        'participants': [],
+      },
+    };
+  }
+}
+
+Future<void> home(
+  WidgetTester t, {
+  SignalGateway? signal,
+  bool closed = false,
+  int host = 9,
+}) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = const Size(390, 844);
   addTearDown(t.view.reset);
   FlutterSecureStorage.setMockInitialValues({});
+  final login = {
+    'success': true,
+    'code': 'OK',
+    'user': {'id': 7, 'username': 'TestUser', 'displayName': 'Mai'},
+    'token': 't' * 43,
+    'expiresAt': DateTime.now()
+        .toUtc()
+        .add(const Duration(hours: 1))
+        .toIso8601String(),
+  };
   final client = MockClient((request) async {
     if (request.url.path == '/api/v1/rooms' && request.method == 'POST') {
       final reqBody = jsonDecode(request.body) as Map<String, dynamic>;
       if (reqBody['action'] == 'LOOKUP_ROOM') {
+        expectSync(closed, isFalse);
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({
@@ -94,9 +180,9 @@ Future<void> home(WidgetTester t) async {
             'id': 71,
             'name': 'Phòng từ sảnh',
             'code': 'MMR-ROOMFROMLOBBY',
-            'hostId': 9,
+            'hostId': host,
             'createdAt': '2026-06-16T03:00:00Z',
-            'status': 'ACTIVE',
+            'status': closed ? 'DA_DONG' : 'ACTIVE',
             'locked': false,
             'capacity': 8,
             'people': 1,
@@ -105,19 +191,52 @@ Future<void> home(WidgetTester t) async {
         ],
       },
       '/api/v1/avatar/get' => {'success': true, 'version': ''},
-      _ => {
-        'success': true,
-        'code': 'OK',
-        'user': {'id': 7, 'username': 'TestUser', 'displayName': 'Mai'},
-        'token': 't' * 43,
-        'expiresAt': DateTime.now()
-            .toUtc()
-            .add(const Duration(hours: 1))
-            .toIso8601String(),
-      },
+      _ => login,
     };
     return http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
   });
+  if (signal != null) {
+    final config = AppConfig();
+    final session = SessionService(config, client: client);
+    await session.start(AuthResponse.fromJson(login));
+    final rooms = RoomSessionService(session: session, signal: signal);
+    final dashboard = HomeController(session: session);
+    final schedule = ScheduleController(
+      session: session,
+      api: ScheduleApi(signal: signal),
+    );
+    final settings = SettingsController(session: session);
+    final account = AccountController(
+      session: session,
+      avatarCache: AvatarCacheService(config),
+    );
+    final notification = NotificationController(session: session);
+    addTearDown(() {
+      rooms.dispose();
+      dashboard.dispose();
+      schedule.dispose();
+      settings.dispose();
+      account.dispose();
+      notification.dispose();
+      session.dispose();
+    });
+    await t.pumpWidget(
+      SessionScope(
+        session: session,
+        child: HomeScope(
+          home: dashboard,
+          schedule: schedule,
+          notification: notification,
+          account: account,
+          settings: settings,
+          roomSession: rooms,
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    return;
+  }
   await t.pumpWidget(
     MainApp(createSession: (config) => SessionService(config, client: client)),
   );
@@ -130,69 +249,150 @@ Future<void> home(WidgetTester t) async {
 }
 
 void main() {
-  testWidgets('Chạm liên tiếp chỉ mở một phòng chờ, thoát xong có thể vào lại', (t) async {
-    await home(t);
-    final context = t.element(find.byType(HomeScreen));
-    Future<void> openRoom() => openRealJoinFlow(
-      context,
-      initialCode: 'MMR-ROOMFROMLOBBY',
-      autoLookup: true,
+  testWidgets(
+    'Chạm liên tiếp chỉ mở một phòng chờ, thoát xong có thể vào lại',
+    (t) async {
+      await home(t, signal: _RoomSignal());
+      final context = t.element(find.byType(HomeScreen));
+      Future<void> openRoom() => openRealJoinFlow(
+        context,
+        initialCode: 'MMR-ROOMFROMLOBBY',
+        autoLookup: true,
+      );
+
+      final first = openRoom();
+      final second = openRoom();
+      await t.pumpAndSettle();
+      expect(
+        find.byType(RoomWaitingScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      await Future.wait([first, second]);
+
+      final next = openRoom();
+      await t.pumpAndSettle();
+      expect(find.byType(RoomWaitingScreen), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await next;
+      expect(find.byType(HomeScreen), findsOneWidget);
+    },
+  );
+
+  Future<void> showBanner(
+    WidgetTester t,
+    _RoomSignal signal, {
+    bool hasPin = true,
+  }) async {
+    await home(t, signal: signal);
+    final scope = HomeScope.of(t.element(find.byType(HomeScreen)));
+    final now = DateTime.now().toUtc();
+    final day = ScheduleController.formatVietnamDate(now);
+    scope.schedule.applyBoard(
+      ScheduleBoard.fromJson({
+        'date': day,
+        'earliestDate': day,
+        'slots': [],
+        'meetings': [
+          {
+            'joinCode': 'MMR-ABCDEFGHJKLMNPQR',
+            'title': 'Họp thử',
+            'startsAt': now.toIso8601String(),
+            'reserved': true,
+            'hasPin': hasPin,
+          },
+        ],
+      }),
     );
+    await t.pumpAndSettle();
+  }
 
-    final first = openRoom();
-    final second = openRoom();
-    await t.pumpAndSettle();
-    expect(find.byType(RoomWaitingScreen, skipOffstage: false), findsOneWidget);
-    await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    expect(find.byType(HomeScreen), findsOneWidget);
-    await Future.wait([first, second]);
-
-    final next = openRoom();
-    await t.pumpAndSettle();
-    expect(find.byType(RoomWaitingScreen), findsOneWidget);
-    await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    await next;
-    expect(find.byType(HomeScreen), findsOneWidget);
+  testWidgets('Banner lấy PIN thật và mở phòng chờ đúng phiên', (t) async {
+    final signal = _RoomSignal();
+    await showBanner(t, signal);
+    await tap(t, 'Vào phòng');
+    expect(signal.calls, ['VIEW_ROOM_PIN', 'SCHEDULE_OPEN']);
+    final waiting = t.widget<RoomWaitingScreen>(find.byType(RoomWaitingScreen));
+    expect(waiting.initialRoom?.roomId, 'r_new');
+    expect(waiting.controller.roomSession.activePin, '047291');
+    expect(find.byType(JoinRoomScreen), findsNothing);
   });
 
-  testWidgets('Phòng từ lịch có PIN phải qua xem trước và giữ mã lịch', (
+  testWidgets('Lịch không có PIN chỉ gửi lệnh mở lịch', (t) async {
+    final signal = _RoomSignal();
+    await showBanner(t, signal, hasPin: false);
+    await tap(t, 'Vào phòng');
+    expect(signal.calls, ['SCHEDULE_OPEN']);
+    final waiting = t.widget<RoomWaitingScreen>(find.byType(RoomWaitingScreen));
+    expect(waiting.controller.roomSession.activePin, isNull);
+  });
+
+  testWidgets('Rớt WSS lúc mở lịch không lưu phiên phòng hoặc chuyển màn', (
     t,
   ) async {
-    await home(t);
-    final item = Schedule.fromJson({
-      'joinCode': 'MMR-ABCDEFGHJKLMNPQR',
-      'title': 'Họp thử',
-      'startsAt': DateTime.now().toUtc().toIso8601String(),
-      'reserved': true,
-      'hasPin': true,
-      'roomType': 'CLASSROOM',
-    });
-    final opened = openMeetingLobby(
-      t.element(find.byType(HomeScreen)),
-      schedule: item,
-    );
-    await t.pumpAndSettle();
-    await type(t, '012345', 'Xác nhận');
-    expect(find.byType(CameraPreviewScreen), findsOneWidget);
-    await t.tap(find.byTooltip('Bật micro'));
-    await t.pumpAndSettle();
+    final signal = _RoomSignal()..disconnectOnOpen = true;
+    await showBanner(t, signal);
     await tap(t, 'Vào phòng');
-    final meeting = t.widget<MeetingScreen>(find.byType(MeetingScreen));
-    expect(meeting.joinCode, item.joinCode);
-    expect(meeting.initialMic, isTrue);
-    expect(meeting.host, isTrue);
-    Navigator.of(t.element(find.byType(MeetingScreen))).pop();
-    await t.pumpAndSettle();
-    await opened;
+    expect(find.textContaining('Chưa kết nối tới máy chủ'), findsOneWidget);
+    expect(find.byType(RoomWaitingScreen), findsNothing);
+    final scope = HomeScope.of(t.element(find.byType(HomeScreen)));
+    expect(scope.roomSession.room, isNull);
+    expect(scope.roomSession.activePin, isNull);
   });
 
-  testWidgets('Chọn thẻ phòng mở xem trước tạm thời, nút Tham gia mở action card thật', (t) async {
+  testWidgets('Chi tiết giữ nguyên khi mở quá sớm, sau đó thử lại', (t) async {
+    final signal = _RoomSignal()
+      ..openError = const ApiException('SCHEDULE_TOO_EARLY');
+    await showBanner(t, signal);
+    await t.tap(find.text('Họp thử').first);
+    await t.pumpAndSettle();
+    await tap(t, 'Vào phòng');
+    expect(find.textContaining('Chưa đến thời điểm'), findsOneWidget);
+    signal.openError = null;
+    await tap(t, 'Vào phòng');
+    expect(find.byType(RoomWaitingScreen), findsOneWidget);
+  });
+
+  testWidgets('Phòng gần đây của chủ phòng dùng REOPEN_ROOM và roomId mới', (
+    t,
+  ) async {
+    final signal = _RoomSignal();
+    await home(t, signal: signal, host: 7, closed: true);
+    await tap(t, 'Phòng từ sảnh');
+    expect(signal.calls, ['REOPEN_ROOM']);
+    final waiting = t.widget<RoomWaitingScreen>(find.byType(RoomWaitingScreen));
+    expect(waiting.isHostFlow, isTrue);
+    expect(waiting.controller.roomSession.room?.roomId, 'r_new');
+  });
+
+  testWidgets('Khách không được mở lại phòng đã đóng', (t) async {
+    final signal = _RoomSignal();
+    await home(t, signal: signal, closed: true);
+    await tap(t, 'Phòng từ sảnh');
+    expect(signal.calls, isEmpty);
+    expect(find.textContaining('chờ chủ phòng mở lại'), findsOneWidget);
+  });
+
+  testWidgets('Mất WSS khi chạm thẻ phòng không vào phòng mẫu', (t) async {
     await home(t);
     await tap(t, 'Phòng từ sảnh');
-    expect(find.byType(CameraPreviewScreen), findsOneWidget);
-    expect(find.text('Mai (Bạn)'), findsOneWidget);
+    expect(
+      find.textContaining('Kết nối máy chủ tạm gián đoạn'),
+      findsOneWidget,
+    );
+    expect(find.byType(JoinRoomScreen), findsNothing);
+    expect(find.byType(RoomWaitingScreen), findsNothing);
+  });
+
+  testWidgets('Thẻ phòng đang mở và nhập liên kết đều đến phòng chờ thật', (
+    t,
+  ) async {
+    await home(t, signal: _RoomSignal());
+    await tap(t, 'Phòng từ sảnh');
+    expect(find.byType(RoomWaitingScreen), findsOneWidget);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
 
@@ -209,6 +409,48 @@ void main() {
     expect(find.textContaining('MMR-ROOMFROMLOBBY'), findsOneWidget);
   });
 
+  const code = 'MMR-ABCDEFGHJKLMNPQR';
+  const link = 'https://minimeetingroom.duckdns.org/?room=$code';
+
+  testWidgets(
+    'Link mở app trước đăng nhập chỉ mở một hộp thoại sau đăng nhập',
+    (t) async {
+      t.binding.platformDispatcher.defaultRouteNameTestValue = link;
+      addTearDown(t.binding.platformDispatcher.clearDefaultRouteNameTestValue);
+      await home(t);
+      expect(find.byType(JoinRoomDialog), findsOneWidget);
+      expect(find.text(code), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets('Link khi app đang chạy được kiểm tra và điền mã một lần', (
+    t,
+  ) async {
+    await home(t);
+    for (final invalid in [
+      'https://example.org/?room=$code',
+      '$link&room=$code',
+      'https://minimeetingroom.duckdns.org/?room=abc',
+      'https://minimeetingroom.duckdns.org/x?room=$code',
+      'http://minimeetingroom.duckdns.org/?room=$code',
+    ]) {
+      await t.binding.handlePushRoute(invalid);
+      await t.pumpAndSettle();
+      expect(find.byType(JoinRoomDialog), findsNothing);
+    }
+    await t.binding.handlePushRoute(link);
+    await t.binding.handlePushRoute(link);
+    await t.pumpAndSettle();
+    expect(find.byType(JoinRoomDialog, skipOffstage: false), findsOneWidget);
+    expect(find.text(code), findsOneWidget);
+    await tap(t, 'Tham gia');
+    final waiting = t.widget<RoomWaitingScreen>(find.byType(RoomWaitingScreen));
+    expect(waiting.initialPreview?.joinCode, code);
+  });
+
   testWidgets('PIN sáu số giữ số 0 đầu trong luồng thẻ mẫu', (t) async {
     await home(t);
     openMockLobby(t);
@@ -222,7 +464,9 @@ void main() {
     expect(find.byType(MeetingScreen), findsOneWidget);
   });
 
-  testWidgets('Mã trực tiếp vào phòng khi xoay ngang trong luồng mẫu', (t) async {
+  testWidgets('Mã trực tiếp vào phòng khi xoay ngang trong luồng mẫu', (
+    t,
+  ) async {
     await home(t);
     openMockLobby(t);
     await t.pumpAndSettle();
@@ -309,17 +553,20 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('Tạo phòng mở action card frosted glass và sang thẳng Xem trước camera', (t) async {
-    await home(t);
-    await tap(t, 'Tạo phòng');
-    expect(find.byType(CreateRoomDialog), findsOneWidget);
-    expect(find.text('Tạo phòng mới'), findsOneWidget);
-    await t.enterText(find.byType(TextFormField).first, 'Họp nhóm sản phẩm');
-    await tap(t, 'Tạo phòng');
-    expect(find.byType(RoomWaitingScreen), findsOneWidget);
-    expect(find.text('Xem trước camera'), findsOneWidget);
-    expect(find.textContaining('MMR-CREATEDROOM1234'), findsOneWidget);
-  });
+  testWidgets(
+    'Tạo phòng mở action card frosted glass và sang thẳng Xem trước camera',
+    (t) async {
+      await home(t);
+      await tap(t, 'Tạo phòng');
+      expect(find.byType(CreateRoomDialog), findsOneWidget);
+      expect(find.text('Tạo phòng mới'), findsOneWidget);
+      await t.enterText(find.byType(TextFormField).first, 'Họp nhóm sản phẩm');
+      await tap(t, 'Tạo phòng');
+      expect(find.byType(RoomWaitingScreen), findsOneWidget);
+      expect(find.text('Xem trước camera'), findsOneWidget);
+      expect(find.textContaining('MMR-CREATEDROOM1234'), findsOneWidget);
+    },
+  );
 
   for (final pair in {
     'MMR-DEFGHJKLMNPQRSTU': 'từ chối',

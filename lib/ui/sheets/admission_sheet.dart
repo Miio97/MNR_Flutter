@@ -1,12 +1,42 @@
 part of 'meeting_sheet.dart';
 
 extension _Admission on _SheetState {
+  List<Widget> admissionStatus() {
+    final session = s.roomSession;
+    if (session == null) return const [];
+    if (session.admissionLoading) {
+      return [label('Đang cập nhật phòng chờ…', color: muted)];
+    }
+    final error = session.admissionError;
+    if (error == null && s.hasAdmissionView) return const [];
+    return [
+      label(
+        error == null
+            ? 'Chưa tải được phòng chờ.'
+            : RoomController.errorMessage(error),
+        color: pink,
+      ),
+      action('Tải lại phòng chờ', session.refreshAdmission),
+    ];
+  }
+
+  void decide(int userId, bool approve) {
+    final session = s.roomSession;
+    if (session == null) {
+      s.admit(userId, approve);
+    } else {
+      runAction(() => session.decideAdmission(userId, approve: approve));
+    }
+  }
+
   _Body admission() {
     final review = page == Panel.approve;
     final n = s.waiting.length;
+    final session = s.roomSession;
     return (
       [
-        if (!review || n == 0)
+        ...admissionStatus(),
+        if (s.hasAdmissionView && (!review || n == 0))
           hint(
             '$n người đang chờ',
             'Những người này chưa thể nghe hoặc xem cuộc họp.',
@@ -40,13 +70,13 @@ extension _Admission on _SheetState {
                       Expanded(
                         child: action(
                           'Từ chối',
-                          () => s.admit(guest.userId, false),
+                          () => decide(guest.userId, false),
                         ),
                       ),
                       Expanded(
                         child: action(
                           'Cho vào',
-                          s.locked ? null : () => s.admit(guest.userId, true),
+                          s.locked ? null : () => decide(guest.userId, true),
                           icon: 'e0b535c0',
                           fill: tint,
                           color: mint,
@@ -64,6 +94,14 @@ extension _Admission on _SheetState {
               s.locked || n == 0
                   ? null
                   : () {
+                      if (session != null) {
+                        runGroup(
+                          [for (final guest in s.waiting) guest.userId],
+                          (id) => session.decideAdmission(id, approve: true),
+                          'Đã duyệt',
+                        );
+                        return;
+                      }
                       for (final i in s.waiting.toList()) {
                         s.admit(i.userId, true);
                       }

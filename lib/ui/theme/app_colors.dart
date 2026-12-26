@@ -51,6 +51,7 @@ abstract final class AppColors {
   static const Color pillButtonOnDark = Color(0xFFD2E2DA);
   static const Color pillButtonTextOnDark = Color(0xFF102A20);
   static const Color navActiveForeground = Color(0xFFFFFFFF);
+  static const Color navIndicator = Color(0xFF467A67);
   static const Color navInactiveForeground = Color(0xFFC5DBD0);
   static const Color badgeGlass = Color(0x33FFFFFF);
   static const Color warningAmber = Color(0xFFF59E0B);
@@ -116,7 +117,7 @@ final class AppColorTokens extends ThemeExtension<AppColorTokens> {
     lavenderSoft: AppColors.lightLavenderSoft,
     textPrimary: AppColors.lightTextPrimary,
     textSecondary: AppColors.lightTextSecondary,
-    navBackground: AppColors.primaryDark,
+    navBackground: Color(0xFF205846),
   );
 
   static const AppColorTokens dark = AppColorTokens(

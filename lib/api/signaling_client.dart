@@ -32,6 +32,7 @@ abstract interface class SignalGateway {
   ServerConnectionState get state;
   bool get connected;
   Stream<ServerConnectionState> get states;
+  JsonMap? get capabilities;
 
   StreamSubscription<SignalEvent> onEvent(
     String type,
@@ -78,6 +79,7 @@ final class SignalingClient implements SignalGateway {
   Stream<SignalEvent> get events =>
       _events.stream.where((e) => e._socket == _socket);
   int? get generation => _hello?['generation'] as int?;
+  @override
   JsonMap? get capabilities => _hello?['body'] as JsonMap?;
   int get pendingCount => _pending.length;
 

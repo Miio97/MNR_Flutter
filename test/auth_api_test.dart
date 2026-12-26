@@ -18,6 +18,32 @@ void main() {
   Matcher fails(String code) =>
       throwsA(isA<ApiException>().having((e) => e.code, 'code', code));
 
+  test(
+    'Cấu hình AWS dùng HTTPS và WSS chung tên miền với link mời',
+    () async {
+      const origin = 'https://minimeetingroom.duckdns.org';
+      final config = AppConfig();
+      final client = ApiClient(
+        config,
+        clientInfo: () async => 'mobile:device',
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.toString(), '$origin/api/v1/config');
+          return http.Response(jsonEncode(sample('config')), 200);
+        }),
+      );
+      addTearDown(client.close);
+      expect(config.origin, origin);
+      expect(config.roomInviteLink('MMR-ABC123'), '$origin/?room=MMR-ABC123');
+      final signal = config.signalingUri(await client.getServerConfig());
+      expect(signal.toString(), 'wss://minimeetingroom.duckdns.org/signaling');
+    },
+    skip:
+        const bool.hasEnvironment('API_BASE_URL') ||
+        const bool.hasEnvironment('SIGNALING_URL') ||
+        const bool.hasEnvironment('WEB_ORIGIN'),
+  );
+
   final requests = <JsonMap>[];
   setUp(requests.clear);
   AuthApi apiWith(JsonMap Function(JsonMap) reply) {

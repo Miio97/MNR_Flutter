@@ -10,6 +10,7 @@ enum DevicePermissionResult { granted, denied, permanentlyDenied }
 abstract interface class PermissionGateway {
   Future<DevicePermissionResult> ensureCamera();
   Future<DevicePermissionResult> ensureMicrophone();
+  Future<DevicePermissionResult> ensureBluetoothConnect();
   Future<bool> openSettings();
 }
 
@@ -33,6 +34,8 @@ final class _SystemPermissionGateway implements PermissionGateway {
         return DevicePermissionResult.permanentlyDenied;
       }
       return DevicePermissionResult.denied;
+    } on PlatformException {
+      return DevicePermissionResult.denied;
     } on MissingPluginException {
       return DevicePermissionResult.denied;
     }
@@ -45,6 +48,11 @@ final class _SystemPermissionGateway implements PermissionGateway {
   @override
   Future<DevicePermissionResult> ensureMicrophone() =>
       _ensure(ph.Permission.microphone);
+
+  @override
+  Future<DevicePermissionResult> ensureBluetoothConnect() => Platform.isAndroid
+      ? _ensure(ph.Permission.bluetoothConnect)
+      : Future.value(DevicePermissionResult.granted);
 
   @override
   Future<bool> openSettings() async {
@@ -71,6 +79,9 @@ final class PermissionService {
 
   Future<DevicePermissionResult> requestMicrophone() =>
       _gateway.ensureMicrophone();
+
+  Future<DevicePermissionResult> requestBluetoothConnect() =>
+      _gateway.ensureBluetoothConnect();
 
   Future<bool> openAppSettings() => _gateway.openSettings();
 }

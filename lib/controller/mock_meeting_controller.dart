@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../model/meeting_file.dart';
-import '../model/message.dart';
+import '../api/api_exception.dart';
+import '../api/notification_api.dart';
 import '../model/participant.dart';
 import '../model/room.dart';
 import '../services/room_session_service.dart';
+import 'game_controller.dart';
+import 'live_recording_controller.dart';
 import 'media_controller.dart';
+import 'room_controller.dart';
 
 part 'mock_meeting_samples.dart';
 
@@ -45,10 +48,7 @@ enum Scenario {
   disconnected('Mất kết nối'),
   reconnecting('Đang kết nối lại'),
   denied('Quyền thiết bị bị từ chối'),
-  waiting('Đang chờ duyệt'),
-  chatLoading('Chat đang tải'),
-  chatEmpty('Chat trống'),
-  chatError('Lỗi chat');
+  waiting('Đang chờ duyệt');
 
   const Scenario(this.label);
   final String label;
@@ -71,11 +71,7 @@ enum Panel {
   effects('Hiệu ứng camera', 'Tinh chỉnh hình ảnh của bạn khi bật camera.'),
   background('Hình nền ảo', 'Chọn phông nền hiển thị phía sau bạn.'),
   stickers('Nhãn dán', 'Thêm nhãn dán nổi lên khung hình của bạn.'),
-  record(
-    'Ghi hình',
-    'Mô phỏng ghi hình, không lưu video hay âm thanh.',
-    host: true,
-  ),
+  record('Ghi hình', 'Ghi hình và âm thanh cuộc họp vào thiết bị này.'),
   info('Thông tin phòng', 'Thông tin để chia sẻ với người tham gia.'),
   settings(
     'Cài đặt cuộc họp',
@@ -134,8 +130,6 @@ enum Panel {
 
 enum MeetingExit { left, ended }
 
-enum FileStatus { ready, sending, failed, simulated }
-
 const _people = [
   'Trần Đức Khang',
   '', // Slot 1 is the authenticated user from the JOIN sample.
@@ -155,7 +149,7 @@ String shortName(String name) =>
     name.split(' ').reversed.take(2).toList().reversed.join(' ');
 String portrait(int id) => 'assets/images/meeting/person$id.png';
 
-/// Local snapshot and commands. No device or network side effects.
+/// Shared meeting view state. Only previews simulate host actions locally.
 class MockMeetingController extends ChangeNotifier {
   MockMeetingController(
     this.demo, {
@@ -166,18 +160,19 @@ class MockMeetingController extends ChangeNotifier {
     String? selfDisplayName,
     this.roomSession,
     this.liveMedia,
-  }) : _fallbackHost = host,
-       _fallbackSelfName = selfDisplayName {
-    final original = _seed.room.participants.single;
-    final admission = AdmissionState.fromJson(_admissionSample);
-    locked = roomSession?.room?.locked ?? _seed.room.locked;
-    approval = admission.state.room!.approval;
-
+    this.liveRecording,
+  }) : _fallbackSelfName = selfDisplayName,
+       game = roomSession == null ? null : GameController(roomSession) {
     if (roomSession != null) {
       _syncFromLiveSession(notify: false);
       roomSession!.addListener(_onLiveChanged);
       liveMedia?.addListener(_onLiveChanged);
+      liveRecording?.addListener(notifyListeners);
     } else {
+      final original = _seed.room.participants.single;
+      final admission = AdmissionState.fromJson(_admissionSample);
+      locked = _seed.room.locked;
+      approval = admission.state.room!.approval;
       if (host && demo.type != RoomType.personal) {
         waiting.addAll(admission.state.waiting);
       }
@@ -239,13 +234,6 @@ class MockMeetingController extends ChangeNotifier {
         }
       }
     }
-    if (scenario != Scenario.chatEmpty) {
-      // History and push describe the same message. Keep the client ID from push.
-      final byId = {for (final m in Message.history(_historySample)) m.id: m};
-      final push = Message.fromJson(_messageSample);
-      byId[push.id] = push;
-      messages.addAll(byId.values);
-    }
   }
   // Immutable reference snapshot. The mutable roster below belongs to this preview.
   final _seed = RoomJoinReply.fromJson(_joinSample);
@@ -253,7 +241,8 @@ class MockMeetingController extends ChangeNotifier {
   final String? customCode;
   final RoomSessionService? roomSession;
   final MediaController? liveMedia;
-  final bool _fallbackHost;
+  final LiveRecordingController? liveRecording;
+  final GameController? game;
   final String? _fallbackSelfName;
   String? _liveSelfId;
 
@@ -272,6 +261,8 @@ class MockMeetingController extends ChangeNotifier {
     if (liveCode != null && liveCode.isNotEmpty) return liveCode;
     return (customCode != null && customCode!.trim().isNotEmpty)
         ? customCode!.trim()
+        : isLiveRoom
+        ? ''
         : _seed.room.joinCode;
   }
 
@@ -282,9 +273,12 @@ class MockMeetingController extends ChangeNotifier {
     if (rs == null) return;
     final room = rs.room;
     _liveSelfId = rs.selfParticipantId ?? _seed.selfParticipantId;
-    if (room != null) {
-      locked = room.locked;
-    }
+    locked = room?.locked ?? false;
+    final admission = rs.isHost ? rs.admission?.state : null;
+    approval = admission?.room?.approval ?? false;
+    waiting
+      ..clear()
+      ..addAll(admission?.waiting ?? const []);
     final liveList = rs.participants;
     members.clear();
     if (liveList.isNotEmpty) {
@@ -321,7 +315,7 @@ class MockMeetingController extends ChangeNotifier {
           displayName: (fallbackName != null && fallbackName.isNotEmpty)
               ? fallbackName
               : 'Bạn',
-          role: (rs.isHost || _fallbackHost) ? 'HOST' : 'MEMBER',
+          role: rs.isHost ? 'HOST' : 'MEMBER',
           stickersAllowed: true,
           mediaState: _media(
             mic: liveMedia?.micEnabled ?? false,
@@ -338,7 +332,8 @@ class MockMeetingController extends ChangeNotifier {
 
   RoomInfo get _roomInfo => _seed.room.collaborationRoom!;
   int get selfUserId => _roomInfo.participants.single.userId;
-  DateTime get startedAt => _roomInfo.createdAt;
+  DateTime get startedAt =>
+      roomSession?.room?.collaborationRoom?.createdAt ?? _roomInfo.createdAt;
   String get startTime =>
       startedAt.toLocal().toIso8601String().substring(11, 16);
   final RoomDemo demo;
@@ -387,20 +382,17 @@ class MockMeetingController extends ChangeNotifier {
 
   final photos = <String, int>{};
   final waiting = <AdmissionMember>[];
-  final messages = <Message>[];
   // Initial member permissions shown on the Figma permissions sheet (2:597).
   final permissions = {Panel.chat, Panel.reactions};
-  final files = FilePage.fromJson(_filesSample).files.toList();
-  final fileStates = <String, FileStatus>{};
   final blocked = <String>{};
   late bool locked, approval;
-  bool muteOnEntry = true, allowUnmute = true, recording = false, hand = false;
+  bool muteOnEntry = true, allowUnmute = true, hand = false;
   String notes = '';
   int background = 0, effect = 0;
   double intensity = 35;
   String? reaction, stickerIcon;
   bool shareAudio = false, shareAppOnly = false;
-  Timer? _reactionTimer, _transferTimer;
+  Timer? _reactionTimer;
   String? focused;
   Participant get self => members.firstWhere((p) => p.participantId == selfId);
   Participant get speaker => members.firstWhere(
@@ -410,7 +402,12 @@ class MockMeetingController extends ChangeNotifier {
   Participant? get owner => members.where((p) => p.isHost).firstOrNull;
   Iterable<Participant> get others =>
       members.where((p) => p.participantId != selfId);
-  bool get isHost => self.isHost;
+  bool get isHost => roomSession?.isHost ?? self.isHost;
+  bool get hasAdmissionView =>
+      !isLiveRoom || (isHost && roomSession?.admission?.state.room != null);
+  Iterable<Participant> get activeMics => others.where(
+    (p) => p.mediaState.micRequested || p.mediaState.audioPublishing,
+  );
   bool get sharing => liveMedia?.sharing ?? self.mediaState.shareRequested;
   bool get sharingAudio =>
       liveMedia != null ? liveMedia!.sharingAudio : (sharing && shareAudio);
@@ -433,16 +430,18 @@ class MockMeetingController extends ChangeNotifier {
     return null;
   }
 
-  bool can(Panel p) =>
-      isHost ||
-      (!p.host &&
-          switch (p) {
-            Panel.stickers => self.canUseStickers,
-            Panel.chat ||
-            Panel.reactions ||
-            Panel.share => permissions.contains(p),
-            _ => true,
-          });
+  bool can(Panel p) {
+    if (p == Panel.record) return isLiveRoom;
+    return isHost ||
+        (!p.host &&
+            switch (p) {
+              Panel.stickers => self.canUseStickers,
+              Panel.chat ||
+              Panel.reactions ||
+              Panel.share => permissions.contains(p),
+              _ => true,
+            });
+  }
   static MediaState _media({
     required bool mic,
     required bool camera,
@@ -533,8 +532,24 @@ class MockMeetingController extends ChangeNotifier {
     );
   }
 
+  Future<InviteResult> invite(List<String> emails) async {
+    final session = roomSession;
+    final room = session?.room;
+    if (session == null ||
+        session.phase != RoomSessionPhase.joined ||
+        room == null) {
+      throw const ApiException('CONNECTION_CLOSED');
+    }
+    if (!session.isHost) throw const ApiException('HOST_REQUIRED');
+    if (emails.isEmpty || RoomController.validateInviteEmails(emails) != null) {
+      throw const ApiException('VALIDATION_ERROR');
+    }
+    return NotificationApi(signal: session.signal)
+        .inviteMembers(roomId: room.roomId, emails: emails.join(', '));
+  }
+
   void mute([Participant? target]) {
-    if (!isHost) return;
+    if (isLiveRoom || !isHost) return;
     for (final p in others.toList()) {
       if (target == null || p == target) {
         _replace(
@@ -551,7 +566,7 @@ class MockMeetingController extends ChangeNotifier {
   }
 
   void admit(int userId, bool accept) {
-    if (!isHost || locked && accept) return;
+    if (isLiveRoom || !isHost || locked && accept) return;
     final index = waiting.indexWhere((p) => p.userId == userId);
     if (index < 0) return;
     final guest = waiting.removeAt(index);
@@ -575,20 +590,16 @@ class MockMeetingController extends ChangeNotifier {
   }
 
   void transfer(Participant p) {
-    if (!isHost || !others.contains(p)) return;
-    if (roomSession != null) {
-      unawaited(roomSession!.transferHost(p.participantId));
-    }
+    if (isLiveRoom || !isHost || !others.contains(p)) return;
     _replace(self, role: 'MEMBER');
     _replace(p, role: 'HOST');
-    recording = false;
     waiting.clear();
     if (!can(Panel.share) && sharing) media(share: false);
     notifyListeners();
   }
 
   void remove(Participant p, {required bool block}) {
-    if (!isHost || !others.contains(p)) return;
+    if (isLiveRoom || !isHost || !others.contains(p)) return;
     members.remove(p);
     userIds.remove(p.participantId);
     photos.remove(p.participantId);
@@ -612,66 +623,13 @@ class MockMeetingController extends ChangeNotifier {
     );
   }
 
-  void send(String value) {
-    final text = value.trim();
-    if (text.isEmpty || !can(Panel.chat)) return;
-    final id = (messages.lastOrNull?.id ?? 0) + 1;
-    final draft = ChatSend(clientMessageId: 'preview_$id', content: text);
-    update(
-      () => messages.add(
-        Message(
-          id: id,
-          userId: selfUserId,
-          displayName: self.displayName,
-          content: draft.content,
-          clientMessageId: draft.clientMessageId,
-          sentAt: startedAt.add(Duration(seconds: id)),
-        ),
-      ),
-    );
-  }
-
-  MeetingFile addSample() {
-    final file = MeetingFile.fromJson({
-      ...files.first.toJson(),
-      'id': files.last.id + 1,
-      'originalName': 'ảnh mẫu.png',
-      'transport': 'server',
-    });
-    update(() => files.add(file));
-    return file;
-  }
-
-  void simulateFiles(Set<String> ids) {
-    if (_transferTimer?.isActive ?? false) return;
-    final rtcKeys = {
-      for (final f in files)
-        if (f.transport == 'rtc') f.catalogKey,
-    };
-    final retry = ids.where((i) => fileStates[i] == FileStatus.failed).toSet();
-    update(
-      () => fileStates.addEntries(
-        ids.map((i) => MapEntry(i, FileStatus.sending)),
-      ),
-    );
-    _transferTimer = Timer(
-      const Duration(seconds: 2),
-      () => update(() {
-        for (final i in ids) {
-          fileStates[i] = rtcKeys.contains(i) && !retry.contains(i)
-              ? FileStatus.failed
-              : FileStatus.simulated;
-        }
-      }),
-    );
-  }
-
   @override
   void dispose() {
+    game?.dispose();
     roomSession?.removeListener(_onLiveChanged);
     liveMedia?.removeListener(_onLiveChanged);
+    liveRecording?.removeListener(notifyListeners);
     _reactionTimer?.cancel();
-    _transferTimer?.cancel();
     super.dispose();
   }
 }

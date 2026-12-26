@@ -4,6 +4,7 @@ extension _Management on _SheetState {
   _Body management() {
     final count = s.members.length;
     final others = s.others.toList();
+    final session = s.roomSession;
 
     final lockText = s.locked ? 'Mở khóa phòng' : 'Khóa phòng';
     if (page == Panel.leave) return leaveRoom();
@@ -12,25 +13,43 @@ extension _Management on _SheetState {
       case Panel.settings:
         return (
           [
-            toggle(
-              'Phòng chờ',
-              'Phê duyệt thành viên trước khi vào',
-              '5121705',
-              s.approval,
-              (v) => s.update(() => s.approval = v),
-            ),
-            toggle(
-              'Âm thanh khi vào phòng',
-              'Tắt micro của thành viên mới',
-              '7932309d',
-              s.muteOnEntry,
-              (v) => s.update(() => s.muteOnEntry = v),
-            ),
+            ...admissionStatus(),
+            if (s.hasAdmissionView)
+              toggle(
+                'Phòng chờ',
+                session != null &&
+                        s.approval &&
+                        s.waiting.isNotEmpty &&
+                        !s.locked
+                    ? 'Tắt để tự động duyệt những người đang chờ.'
+                    : 'Phê duyệt thành viên trước khi vào',
+                '5121705',
+                s.approval,
+                (v) {
+                  if (session != null) {
+                    runAction(() => session.setApproval(v));
+                  } else {
+                    s.update(() => s.approval = v);
+                  }
+                },
+              ),
+            if (session != null)
+              waitingRow()
+            else
+              toggle(
+                'Âm thanh khi vào phòng',
+                'Tắt micro của thành viên mới',
+                '7932309d',
+                s.muteOnEntry,
+                (v) => s.update(() => s.muteOnEntry = v),
+              ),
             for (final (p, title, desc, icon) in [
               (
                 Panel.rights,
                 'Phân quyền',
-                'Quyền chia sẻ và trò chuyện',
+                s.isLiveRoom
+                    ? 'Cho phép từng người dùng nhãn dán'
+                    : 'Quyền chia sẻ và trò chuyện',
                 '187e51a6',
               ),
               (Panel.lock, lockText, 'Ngăn người mới tham gia', 'b306404f'),
@@ -91,6 +110,10 @@ extension _Management on _SheetState {
           ],
           pair(
             primaryButton(s.locked ? lockText : 'Khóa phòng ngay', () {
+              if (session != null) {
+                runAction(() => session.setLocked(!s.locked), dismiss: true);
+                return;
+              }
               s.update(() => s.locked = !s.locked);
               close();
             }, icon: 'a4eead8'),
@@ -98,6 +121,22 @@ extension _Management on _SheetState {
           ),
         );
       case Panel.rights:
+        if (session != null) {
+          return (
+            [
+              if (others.isEmpty) label('Chưa có thành viên khác.'),
+              for (final p in others)
+                toggle(
+                  p.displayName,
+                  'Cho phép dùng nhãn dán',
+                  '1984709a',
+                  p.stickersAllowed,
+                  (v) => setStickers(p, v),
+                ),
+            ],
+            null,
+          );
+        }
         return (
           [
             tabs(
@@ -148,37 +187,56 @@ extension _Management on _SheetState {
           }, icon: 'd2aa9561'),
         );
       case Panel.mute:
+        final active = s.activeMics.toList();
         return (
           [
             hint(
               'Tắt tiếng tất cả',
-              'Tắt micro của mọi người, trừ bạn.',
+              s.isLiveRoom
+                  ? 'Tắt micro của mọi người trừ bạn. Thành viên có thể bật lại.'
+                  : 'Tắt micro của mọi người, trừ bạn.',
               'ac437e68',
             ),
-            toggle(
-              'Cho phép tự bật lại micro',
-              'Thành viên có thể bật micro khi cần phát biểu',
-              '7932309d',
-              unmute,
-              (v) => change(() => unmute = v),
-            ),
-            for (final p in others.where((p) => p.mediaState.micRequested))
+            if (!s.isLiveRoom)
+              toggle(
+                'Cho phép tự bật lại micro',
+                'Thành viên có thể bật micro khi cần phát biểu',
+                '7932309d',
+                unmute,
+                (v) => change(() => unmute = v),
+              ),
+            for (final p in active)
               personRow(
                 p,
                 s.photos[p.participantId],
                 'Micro đang bật',
-                () => s.mute(p),
+                session == null
+                    ? () => s.mute(p)
+                    : () => runAction(() => session.mute(p.participantId)),
                 glyph('f444c0e8', 16),
               ),
-            if (!others.any((p) => p.mediaState.micRequested))
-              label('Không có micro đang bật'),
+            if (active.isEmpty) label('Không có micro đang bật'),
           ],
           pair(
-            primaryButton('Tắt tiếng tất cả', () {
-              s.allowUnmute = unmute;
-              s.mute();
-              close();
-            }, icon: '21454b7a'),
+            primaryButton(
+              'Tắt tiếng tất cả',
+              session != null && active.isEmpty
+                  ? null
+                  : () {
+                      if (session != null) {
+                        runGroup(
+                          [for (final p in active) p.participantId],
+                          session.mute,
+                          'Đã gửi lệnh tắt micro cho',
+                        );
+                        return;
+                      }
+                      s.allowUnmute = unmute;
+                      s.mute();
+                      close();
+                    },
+              icon: '21454b7a',
+            ),
             'Hủy',
           ),
         );

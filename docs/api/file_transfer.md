@@ -2,7 +2,7 @@
 
 [Chỉ mục](README.md) · [Model](../../lib/model/meeting_file.dart) · [HTTPS](openapi.yaml) · [WSS](signaling.md)
 
-Có hai đường dữ liệu được ứng dụng Web dùng. Xem `serverFiles` trong cấu hình và WELCOME, `rtcFiles` trong WELCOME. Nếu các cờ khác nhau, kiểm tra lại trạng thái server trước khi cho upload. Dùng `transport` của từng tệp để chọn đường tải. Cần giữ đúng kho và phiên khi tiếp tục lượt truyền.
+Web hỗ trợ hai đường truyền. Đọc `rtcFiles` trong WELCOME để biết khả năng gửi trực tiếp. Để lưu bản sao, kiểm tra `serverFiles`, `fileBackup` và hạn mức `maxWebStoredFileBytes` từ config. Dùng `transport` của từng tệp để chọn đường tải. Cần giữ đúng kho và phiên khi tiếp tục lượt truyền.
 
 ## Danh mục qua WSS
 
@@ -49,7 +49,7 @@ Sau khi vào phòng, gửi [FILES_WATCH](examples/requests/ws-files.json). [FILE
 ## Upload và tiếp tục
 
 1. Đọc theo luồng để tính SHA-256 toàn tệp dưới dạng 64 ký tự hex thường. Tạo UUID cho lượt truyền, gắn với tài khoản, roomId opaque, ID số, tên và checksum. Tên tối đa 255 ký tự, MIME tối đa 100. Luôn gửi `roomIdentity` từ phòng hiện hành.
-2. Với lượt mới, gửi cùng một POST gồm `1 → 3… → 4`, offset tính bằng byte từ 0. Web dùng khối 65536 byte, bằng cấu hình mặc định. Không vượt `chunkSize` thực tế. `config.maxWebFileBytes` hiện là 64 MiB, giới hạn upload của Web. Hạn mức lưu trữ và chính sách Admin còn có thể từ chối trước đó.
+2. Với lượt mới, gửi cùng một POST gồm `1 → 3… → 4`, offset tính bằng byte từ 0. Web dùng khối 65536 byte, bằng cấu hình mặc định. Không vượt `chunkSize` thực tế. Đọc `GET /api/v1/config` trước khi chọn cách gửi. Trên AWS, `maxWebFileBytes` đang là 536870912 (512 MiB), nhưng `maxWebStoredFileBytes=0` nghĩa là không gửi bản sao lên máy chủ. Dù `serverFiles=true` và `webUploadBatches=true`, cần kiểm tra hạn mức lưu riêng. Đây là hợp đồng của Backend, phần truyền tệp trong `lib/api/file_api.dart` trên Mobile chưa triển khai.
 3. Một số HTTP client chỉ đọc được phản hồi sau khi gửi hết body. Không đợi đọc type 2 giữa chừng nếu thư viện hoạt động như vậy. Với lượt tiếp tục, hỏi type 13 bằng POST riêng trước. Nếu `PAUSED`, bắt đầu từ offset server trả trong lượt POST mới cùng UUID và metadata. Nếu nhận type 4, dừng gửi. Nếu chunkSize server khác mặc định, thống nhất cấu hình với nhóm backend trước tích hợp.
 4. Phản hồi thông thường là `2 → 4` hoặc `14`. Ưu tiên kiểm tra khung cuối. Hủy upload dở bằng type 12, có thể nhận `CANCELLED` hoặc `TRANSFER_BUSY` nếu lượt còn giữ khóa. Hủy không phải lệnh xóa tệp đã hoàn tất.
 

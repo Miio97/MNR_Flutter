@@ -214,16 +214,41 @@ final class SessionService extends ChangeNotifier {
     await _activate(result, _version, remember: remember);
   }
 
+  bool _validUser(User? user) =>
+      user != null &&
+      user.id > 0 &&
+      user.username.trim().isNotEmpty &&
+      user.username.length <= 50 &&
+      user.displayName.trim().isNotEmpty &&
+      user.displayName.length <= 100;
+
+  /// Phản hồi cập nhật tài khoản chỉ đổi hồ sơ. Token, hạn và WSS vẫn
+  /// thuộc phiên đăng nhập đang hoạt động.
+  Future<void> updateProfile(User updated) async {
+    final current = _user;
+    if (_disposed || current == null) {
+      throw const ApiException('CONNECTION_CLOSED');
+    }
+    if (!_validUser(updated) || updated.id != current.id) {
+      throw const ApiException('INVALID_RESPONSE');
+    }
+    final version = _version;
+    final rename =
+        current.username != updated.username ||
+        current.displayName != updated.displayName;
+    _user = updated;
+    final pending = _remembered && rename
+        ? _persist(() => storage.updateSavedProfile(updated))
+        : null;
+    _publish();
+    await pending;
+    if (version != _version) throw const ApiException('CONNECTION_CLOSED');
+  }
+
   void _validate(AuthResponse result) {
-    final user = result.user;
     if (!result.success ||
         result.code != 'OK' ||
-        user == null ||
-        user.id <= 0 ||
-        user.username.trim().isEmpty ||
-        user.username.length > 50 ||
-        user.displayName.trim().isEmpty ||
-        user.displayName.length > 100 ||
+        !_validUser(result.user) ||
         result.token == null ||
         result.expiresAt == null ||
         !result.expiresAt!.isAfter(DateTime.now()) ||

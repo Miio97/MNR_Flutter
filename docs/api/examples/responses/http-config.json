@@ -1,6 +1,8 @@
 {
   "protocolVersion": 1,
-  "signalingUrl": "wss://meet.example.invalid:9444/signaling",
+  "signalingUrl": "wss://minimeetingroom.duckdns.org/signaling",
   "serverFiles": true,
-  "maxWebFileBytes": 67108864
+  "maxWebFileBytes": 536870912,
+  "maxWebStoredFileBytes": 0,
+  "webUploadBatches": true
 }

@@ -4,8 +4,8 @@ import '../../controller/schedule_controller.dart';
 import '../../main.dart';
 import '../../model/schedule.dart';
 import '../components/app_button.dart';
-import '../components/convex_floating_nav_bar.dart';
 import '../components/home_hero_illustration.dart';
+import '../components/home_nav_bar.dart';
 import '../components/room_card.dart';
 import '../components/room_type_selector.dart';
 import '../components/schedule_card.dart';
@@ -15,6 +15,7 @@ import '../dialogs/schedule_form_dialog.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimensions.dart';
 import '../theme/app_text_styles.dart';
+import 'account_screen.dart';
 import 'explore_screen.dart';
 import 'meeting_entry.dart';
 import 'notification_screen.dart';
@@ -22,74 +23,20 @@ import 'recording_screen.dart';
 import 'schedule_screen.dart';
 import 'settings_screen.dart';
 
-/// Khung giao diện chính gồm 5 tab với thanh điều hướng đáy Convex dạng viên thuốc nổi.
+/// Khung giao diện chính giữ trạng thái của cả 5 tab.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
-
-  static const List<ConvexNavDestination> destinations = [
-    ConvexNavDestination(
-      label: 'Trang chủ',
-      icon: Icons.home_outlined,
-      activeIcon: Icons.home_rounded,
-    ),
-    ConvexNavDestination(
-      label: 'Bản ghi',
-      icon: Icons.smart_display_outlined,
-      activeIcon: Icons.smart_display_rounded,
-    ),
-    ConvexNavDestination(
-      label: 'Khám phá',
-      icon: Icons.auto_awesome_outlined,
-      activeIcon: Icons.auto_awesome_rounded,
-    ),
-    ConvexNavDestination(
-      label: 'Lịch',
-      icon: Icons.calendar_today_outlined,
-      activeIcon: Icons.calendar_month_rounded,
-    ),
-    ConvexNavDestination(
-      label: 'Cài đặt',
-      icon: Icons.tune_rounded,
-      activeIcon: Icons.tune_rounded,
-    ),
-  ];
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(
-      length: HomeScreen.destinations.length,
-      vsync: this,
-    );
-    _tabController.addListener(_handleTabChange);
-  }
-
-  void _handleTabChange() {
-    if (_tabController.index != _currentIndex && mounted) {
-      setState(() => _currentIndex = _tabController.index);
-    }
-  }
 
   void _selectTab(int index) {
     if (index == _currentIndex) return;
-    _tabController.animateTo(index);
     setState(() => _currentIndex = index);
-  }
-
-  @override
-  void dispose() {
-    _tabController.removeListener(_handleTabChange);
-    _tabController.dispose();
-    super.dispose();
   }
 
   @override
@@ -100,16 +47,17 @@ class _HomeScreenState extends State<HomeScreen>
         index: _currentIndex,
         children: [
           const _HomeDashboardTab(),
-          const RecordingScreen(),
+          TickerMode(
+            enabled: _currentIndex == 1,
+            child: RecordingScreen(active: _currentIndex == 1),
+          ),
           ExploreScreen(active: _currentIndex == 2),
           const ScheduleScreen(),
           const SettingsScreen(),
         ],
       ),
-      bottomNavigationBar: ConvexFloatingNavBar(
-        controller: _tabController,
+      bottomNavigationBar: HomeNavBar(
         currentIndex: _currentIndex,
-        destinations: HomeScreen.destinations,
         onTap: _selectTab,
       ),
     );
@@ -167,6 +115,7 @@ class _HomeDashboardTab extends StatelessWidget {
       scope.home,
       scope.schedule,
       scope.notification,
+      scope.settings,
     ]);
 
     return SafeArea(
@@ -206,10 +155,17 @@ class _HomeDashboardTab extends StatelessWidget {
                 // Thanh chào người dùng + thông báo
                 Row(
                   children: [
-                    UserAvatar(
-                      initials: account.initials,
-                      imageBytes: account.avatarBytes,
-                      size: AppDimensions.avatarMedium,
+                    IconButton(
+                      tooltip: 'Mở hồ sơ',
+                      padding: EdgeInsets.zero,
+                      onPressed: account.signedIn
+                          ? () => AccountScreen.open(context, account)
+                          : null,
+                      icon: UserAvatar(
+                        initials: account.initials,
+                        imageBytes: account.avatarBytes,
+                        size: AppDimensions.avatarMedium,
+                      ),
                     ),
                     const SizedBox(width: AppDimensions.space12),
                     Expanded(
@@ -236,13 +192,16 @@ class _HomeDashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(width: AppDimensions.space8),
                     _NotificationBellButton(
-                      unreadCount: notification.unreadCount,
-                      badgeLabel: notification.badgeLabel,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const NotificationScreen(),
-                        ),
-                      ),
+                      badgeLabel: scope.settings.showNotificationBadge
+                          ? notification.badgeLabel
+                          : '',
+                      onTap:
+                          scope.openNotifications ??
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const NotificationScreen(),
+                            ),
+                          ),
                     ),
                   ],
                 ),
@@ -261,8 +220,7 @@ class _HomeDashboardTab extends StatelessWidget {
                     statusLabel: schedule.statusLabelFor(upcoming),
                     onTapCard: () =>
                         _openScheduleDetail(context, schedule, upcoming),
-                    onEnterRoom: () =>
-                        openMeetingLobby(context, schedule: upcoming),
+                    onEnterRoom: () => openScheduledRoom(context, upcoming),
                   ),
                 ],
                 const SizedBox(height: AppDimensions.space24),
@@ -282,10 +240,7 @@ class _HomeDashboardTab extends StatelessWidget {
                     RoomCard(
                       room: activeRooms[i],
                       isCleaning: home.isCleaning(activeRooms[i].id),
-                      onTap: () => openMeetingLobby(
-                        context,
-                        initialCode: activeRooms[i].code,
-                      ),
+                      onTap: () => openCatalogRoom(context, activeRooms[i]),
                     ),
                     if (i < activeRooms.length - 1)
                       const SizedBox(height: AppDimensions.cardGap),
@@ -336,10 +291,7 @@ class _HomeDashboardTab extends StatelessWidget {
                     RoomCard(
                       room: recentRooms[i],
                       isCleaning: home.isCleaning(recentRooms[i].id),
-                      onTap: () => openMeetingLobby(
-                        context,
-                        initialCode: recentRooms[i].code,
-                      ),
+                      onTap: () => openCatalogRoom(context, recentRooms[i]),
                     ),
                     if (i < recentRooms.length - 1)
                       const SizedBox(height: AppDimensions.cardGap),
@@ -454,12 +406,10 @@ class _SectionEmptyCard extends StatelessWidget {
 }
 
 class _NotificationBellButton extends StatelessWidget {
-  final int unreadCount;
   final String badgeLabel;
   final VoidCallback onTap;
 
   const _NotificationBellButton({
-    required this.unreadCount,
     required this.badgeLabel,
     required this.onTap,
   });
@@ -491,7 +441,7 @@ class _NotificationBellButton extends StatelessWidget {
                   color: tokens.textPrimary,
                   size: 23,
                 ),
-                if (unreadCount > 0)
+                if (badgeLabel.isNotEmpty)
                   Positioned(
                     top: -4,
                     right: -4,

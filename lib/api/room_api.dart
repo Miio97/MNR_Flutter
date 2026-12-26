@@ -38,11 +38,7 @@ final class RoomApi {
       colorValue: 0xFF10B981,
     ),
     RoomTypeOption(code: 'SOCIAL', label: 'Giải trí', colorValue: 0xFFEC4899),
-    RoomTypeOption(
-      code: 'CLASSROOM',
-      label: 'Lớp học',
-      colorValue: 0xFF8B5CF6,
-    ),
+    RoomTypeOption(code: 'CLASSROOM', label: 'Lớp học', colorValue: 0xFF8B5CF6),
     RoomTypeOption(code: 'WEBINAR', label: 'Hội thảo', colorValue: 0xFFF59E0B),
   ];
 
@@ -63,7 +59,11 @@ final class RoomApi {
     String? idempotencyKey,
   }) async {
     final key = idempotencyKey ?? newId();
-    final data = await _api.post('rooms', data: request.toJson(), requestId: key);
+    final data = await _api.post(
+      'rooms',
+      data: request.toJson(),
+      requestId: key,
+    );
     return _parse(() {
       final raw = data['room'];
       if (raw is! Map<String, dynamic>) {
@@ -78,7 +78,7 @@ final class RoomApi {
   Future<RoomPreview> lookupRoom({
     required String joinCode,
     String pin = '',
-    int? invitationId,
+    String? invitationId,
   }) async {
     final payload = <String, dynamic>{
       'action': 'LOOKUP_ROOM',
@@ -96,13 +96,52 @@ final class RoomApi {
     });
   }
 
+  Future<void> setApproval({
+    required int roomId,
+    required String ticket,
+    required bool approval,
+  }) => _roomControl(roomId, ticket, {
+    'action': 'ROOM_SETTINGS',
+    'approval': approval,
+  });
+
+  Future<void> decideAdmission({
+    required int roomId,
+    required String ticket,
+    required int userId,
+    required bool approve,
+  }) => _roomControl(roomId, ticket, {
+    'action': approve ? 'ROOM_PENDING_APPROVE' : 'ROOM_PENDING_REJECT',
+    'target': userId,
+  });
+
+  // ACK không có version, không dùng danh sách trong đó để thay trạng thái WSS.
+  Future<void> _roomControl(
+    int roomId,
+    String ticket,
+    Map<String, dynamic> action,
+  ) async {
+    final data = await _api.post(
+      'room-control',
+      data: {
+        ...action,
+        'roomId': roomId,
+        'ticket': ticket,
+        'omitMembers': true,
+      },
+    );
+    final response = _parse(() => RoomResponse.fromJson(data));
+    if (!response.success) throw ApiException(response.code);
+    if (response.room != null && response.room!.id != roomId) {
+      throw const ApiException('INVALID_RESPONSE');
+    }
+  }
+
   /// Mở lại phòng cũ qua WSS (`REOPEN_ROOM` -> `ROOM_REOPENED`).
   Future<Room> reopenRoom(String joinCode) async {
-    final body = await _signal.request(
-      'REOPEN_ROOM',
-      {'joinCode': joinCode},
-      expected: 'ROOM_REOPENED',
-    );
+    final body = await _signal.request('REOPEN_ROOM', {
+      'joinCode': joinCode,
+    }, expected: 'ROOM_REOPENED');
     return _parse(() {
       final raw = body['room'];
       if (raw is! Map<String, dynamic>) {

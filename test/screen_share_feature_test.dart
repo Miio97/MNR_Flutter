@@ -173,6 +173,9 @@ final class _FakeSignal implements SignalGateway {
   bool get connected => true;
 
   @override
+  Map<String, dynamic>? get capabilities => null;
+
+  @override
   Stream<ServerConnectionState> get states => _states.stream;
 
   void emit(String type, Map<String, dynamic> body, {String? roomId}) {
@@ -298,6 +301,10 @@ final class _FakePermissionGateway implements PermissionGateway {
 
   @override
   Future<DevicePermissionResult> ensureMicrophone() async => micResult;
+
+  @override
+  Future<DevicePermissionResult> ensureBluetoothConnect() async =>
+      DevicePermissionResult.granted;
 
   @override
   Future<bool> openSettings() async => true;

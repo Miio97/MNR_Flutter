@@ -461,6 +461,10 @@ final class NotificationController extends ChangeNotifier {
       return;
     }
 
+    // The detail dialog can still hold the unread copy after opening it.
+    if (!_serverItems.any((entry) => entry.id == item.id && !entry.read)) {
+      return;
+    }
     final previousItems = _serverItems;
     final previousUnread = _serverUnread;
     _serverItems = List.unmodifiable(

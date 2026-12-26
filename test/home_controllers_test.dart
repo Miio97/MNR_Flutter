@@ -149,7 +149,7 @@ void main() {
             'created': 1746432000000,
             'read': false,
             'joinCode': 'MMR-TEST',
-            'invitationId': 5,
+            'invitationId': 'i_test',
           },
         ],
         'unread': 2,
@@ -161,6 +161,7 @@ void main() {
       expect(page.avatarVersion, 'v_abc');
       expect(page.more, isTrue);
       expect(page.items.single.joinCode, 'MMR-TEST');
+      expect(page.items.single.invitationId, 'i_test');
     });
 
     test('SettingsController đổi ThemeMode và ngôn ngữ', () async {

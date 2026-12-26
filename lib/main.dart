@@ -8,6 +8,7 @@ import 'controller/account_controller.dart';
 import 'controller/home_controller.dart';
 import 'controller/effect_controller.dart';
 import 'controller/notification_controller.dart';
+import 'controller/recording_controller.dart';
 import 'controller/schedule_controller.dart';
 import 'controller/settings_controller.dart';
 import 'services/avatar_cache_service.dart';
@@ -18,6 +19,7 @@ import 'services/session_service.dart';
 import 'ui/overlays/in_app_notification_banner.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/login_screen.dart';
+import 'ui/screens/meeting_entry.dart';
 import 'ui/screens/notification_screen.dart';
 import 'ui/theme/app_theme.dart';
 
@@ -53,8 +55,10 @@ class HomeScope extends InheritedWidget {
     super.key,
     required this.home,
     this.effects,
+    this.recording,
     required this.schedule,
     required this.notification,
+    this.openNotifications,
     required this.account,
     required this.settings,
     required this.roomSession,
@@ -63,8 +67,10 @@ class HomeScope extends InheritedWidget {
 
   final HomeController home;
   final EffectController? effects;
+  final RecordingController? recording;
   final ScheduleController schedule;
   final NotificationController notification;
+  final VoidCallback? openNotifications;
   final AccountController account;
   final SettingsController settings;
   final RoomSessionService roomSession;
@@ -79,22 +85,25 @@ class HomeScope extends InheritedWidget {
   bool updateShouldNotify(HomeScope oldWidget) =>
       home != oldWidget.home ||
       effects != oldWidget.effects ||
+      recording != oldWidget.recording ||
       schedule != oldWidget.schedule ||
       notification != oldWidget.notification ||
+      openNotifications != oldWidget.openNotifications ||
       account != oldWidget.account ||
       settings != oldWidget.settings ||
       roomSession != oldWidget.roomSession;
 }
 
 class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
-  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
-
+  final _navigator = GlobalKey<NavigatorState>();
+  int? _previousUser;
   late final AppConfig config;
   late final SessionService session;
   late final AvatarCacheService avatarCache;
   late final LocalNotificationService localNotifications;
   late final HomeController homeController;
   late final EffectController effectController;
+  late final RecordingController recordingController;
   late final ScheduleController scheduleController;
   late final AccountController accountController;
   late final NotificationController notificationController;
@@ -104,6 +113,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   late final StreamSubscription<String?> _notificationTapSub;
   late final StreamSubscription<InboxItem> _incomingAlertSub;
   OverlayEntry? _bannerEntry;
+  String? _pendingInvite;
   bool _pendingOpenNotifications = false;
   bool _notificationsRouteOpen = false;
 
@@ -112,10 +122,13 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     super.initState();
     config = AppConfig();
     session = widget.createSession?.call(config) ?? SessionService(config);
+    _previousUser = session.user?.id;
+    session.addListener(_checkSession);
     avatarCache = AvatarCacheService(config);
     localNotifications = LocalNotificationService();
     homeController = HomeController(session: session);
     effectController = EffectController(session);
+    recordingController = RecordingController(session: session);
     scheduleController = ScheduleController(session: session);
     accountController = AccountController(
       session: session,
@@ -134,7 +147,6 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     );
     settingsController = SettingsController(session: session);
     roomSessionService = RoomSessionService(session: session);
-    session.addListener(_handleSessionUpdate);
     _notificationTapSub = localNotifications.taps.listen((_) {
       _requestOpenNotifications();
     });
@@ -143,6 +155,10 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     );
 
     WidgetsBinding.instance.addObserver(this);
+    final initial = Uri.tryParse(
+      WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+    );
+    if (initial != null) _receiveInvite(initial);
     unawaited(_initNotifications());
     unawaited(session.restore());
   }
@@ -156,13 +172,39 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     }
   }
 
-  void _handleSessionUpdate() {
-    if (session.signedIn && _pendingOpenNotifications) {
-      _pendingOpenNotifications = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _openNotificationScreen();
-      });
-    }
+  @override
+  Future<bool> didPushRouteInformation(
+    RouteInformation routeInformation,
+  ) async {
+    _receiveInvite(routeInformation.uri);
+    // Không chuyển URL bên ngoài thành tên route của MaterialApp.
+    return true;
+  }
+
+  void _receiveInvite(Uri uri) {
+    final code = config.inviteCode(uri);
+    if (code == null) return;
+    _pendingInvite = code;
+    if (session.signedIn) _scheduleInvite();
+  }
+
+  void _scheduleInvite() {
+    final userId = session.user?.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final navigator = _navigator.currentState;
+      final code = _pendingInvite;
+      if (!mounted ||
+          navigator == null ||
+          code == null ||
+          session.user?.id != userId ||
+          !session.signedIn) {
+        return;
+      }
+      _pendingInvite = null;
+      _dismissBanner();
+      unawaited(openRealJoinFlow(navigator.context, initialCode: code));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _requestOpenNotifications() {
@@ -175,7 +217,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
 
   void _openNotificationScreen() {
     _dismissBanner();
-    final navigator = _navigatorKey.currentState;
+    final navigator = _navigator.currentState;
     if (navigator == null || _notificationsRouteOpen) return;
     _notificationsRouteOpen = true;
     unawaited(
@@ -191,7 +233,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
 
   void _showInAppPushBanner(InboxItem item) {
     if (!mounted || !session.signedIn || _notificationsRouteOpen) return;
-    final overlay = _navigatorKey.currentState?.overlay;
+    final overlay = _navigator.currentState?.overlay;
     if (overlay == null) return;
     _dismissBanner();
     final entry = OverlayEntry(
@@ -210,11 +252,38 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     _bannerEntry = null;
   }
 
+  // A pushed profile, form or dialog can outlive the signed-in home widget.
+  void _checkSession() {
+    final previous = _previousUser;
+    final current = session.user?.id;
+    _previousUser = current;
+    if (previous == current) return;
+    if (previous != null) {
+      _dismissBanner();
+      _pendingInvite = null;
+    }
+    if (current != null && _pendingInvite != null) _scheduleInvite();
+    if (previous == null && !_pendingOpenNotifications) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || session.user?.id != current) return;
+      if (previous != null) {
+        _navigator.currentState?.popUntil((route) => route.isFirst);
+      }
+      if (current != null && _pendingOpenNotifications) {
+        _pendingOpenNotifications = false;
+        _openNotificationScreen();
+      }
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.resumed) {
       session.setForeground(state == AppLifecycleState.resumed);
+      if (state == AppLifecycleState.resumed && session.signedIn) {
+        unawaited(recordingController.refresh());
+      }
     }
   }
 
@@ -222,14 +291,15 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   void dispose() {
     _dismissBanner();
     WidgetsBinding.instance.removeObserver(this);
+    session.removeListener(_checkSession);
     roomSessionService.dispose();
-    session.removeListener(_handleSessionUpdate);
     unawaited(_notificationTapSub.cancel());
     unawaited(_incomingAlertSub.cancel());
     settingsController.dispose();
     notificationController.dispose();
     accountController.dispose();
     scheduleController.dispose();
+    recordingController.dispose();
     effectController.dispose();
     homeController.dispose();
     localNotifications.dispose();
@@ -244,8 +314,10 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
       child: HomeScope(
         home: homeController,
         effects: effectController,
+        recording: recordingController,
         schedule: scheduleController,
         notification: notificationController,
+        openNotifications: _openNotificationScreen,
         account: accountController,
         settings: settingsController,
         roomSession: roomSessionService,
@@ -253,7 +325,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
           listenable: settingsController,
           builder: (context, _) {
             return MaterialApp(
-              navigatorKey: _navigatorKey,
+              navigatorKey: _navigator,
               title: AppConfig.name,
               debugShowCheckedModeBanner: false,
               theme: AppTheme.light,

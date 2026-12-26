@@ -534,6 +534,19 @@ class _NotificationDetailCardState extends State<_NotificationDetailCard> {
                       ),
                     ),
                   ),
+                if (inviteStatus == InvitationStatus.accepted &&
+                    item.invitationId != null &&
+                    item.joinCode != null) ...[
+                  const SizedBox(height: AppDimensions.space10),
+                  AppButton(
+                    label: 'Vào phòng họp',
+                    icon: Icons.videocam_outlined,
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onEnterWaitingRoom();
+                    },
+                  ),
+                ],
               ] else if (isReminder && !isRescheduled) ...[
                 // Thẻ nhắc lịch 10 phút: chỉ có duy nhất 1 nút Vào phòng họp -> Phòng chờ
                 AppButton(

@@ -99,11 +99,17 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
     if (widget.mediaController != null) {
       _media = widget.mediaController!;
     } else {
-      final scopeEffects = HomeScope.maybeOf(context)?.effects;
+      final scope = HomeScope.maybeOf(context);
       final effects =
-          scopeEffects ??
+          scope?.effects ??
           (_ownedEffects = EffectController(widget.controller.session));
-      _media = MediaController(effects, roomSession: _roomSession);
+      _media = MediaController(
+        effects,
+        roomSession: _roomSession,
+        initialFrontCamera: scope?.settings.frontCamera ?? true,
+        initialInputId: scope?.settings.inputId,
+        initialOutputId: scope?.settings.outputId,
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) effects.activate();
       });
@@ -151,8 +157,11 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
         return;
       }
       final message = switch (err?.code) {
-        'ROOM_CLOSED' when _roomSession.closedByHost => 'Chủ phòng đã kết thúc cuộc họp.',
-        'ROOM_CLOSED' || 'ROOM_NOT_ACTIVE' || 'ROOM_NOT_FOUND' => 'Phòng họp đã kết thúc.',
+        'ROOM_CLOSED' when _roomSession.closedByHost =>
+          'Chủ phòng đã kết thúc cuộc họp.',
+        'ROOM_CLOSED' ||
+        'ROOM_NOT_ACTIVE' ||
+        'ROOM_NOT_FOUND' => 'Phòng họp đã kết thúc.',
         'NOT_A_MEMBER' => 'Bạn không còn là thành viên của phòng họp.',
         null => 'Bạn đã rời phòng họp.',
         _ => RoomController.errorMessage(err!),
@@ -279,7 +288,8 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
     final title = room?.name ?? _roomTitle;
     final code = room?.joinCode ?? _joinCode;
     final rType = room?.roomType ?? _roomType;
-    final user = HomeScope.maybeOf(context)?.account.user;
+    final home = HomeScope.maybeOf(context);
+    final user = home?.account.user;
 
     // Dùng lại camera và renderer của phòng chờ.
     // và không chặn chuyển màn hình bởi các yêu cầu ICE_CONFIG / MEDIA_WATCH trên mạng chậm.
@@ -296,6 +306,7 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
           initialMic: _media.micEnabled,
           initialCamera: _media.cameraEnabled,
           roomSession: _roomSession,
+          recordingLibrary: home?.recording,
           media: _media,
         ),
       ),
@@ -367,7 +378,9 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
           successorParticipantId: successorParticipantId,
         );
       } catch (error) {
-        snackMessage = RoomController.errorMessage(ApiException.transport(error));
+        snackMessage = RoomController.errorMessage(
+          ApiException.transport(error),
+        );
       }
     }
     await _media.releaseAll();
@@ -376,7 +389,9 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
     if (!mounted || waitingRoute == null || !waitingRoute.isActive) return;
     final navigator = Navigator.of(context);
     navigator.popUntil((route) => route == waitingRoute || route.isFirst);
-    if (!waitingRoute.isCurrent || waitingRoute.isFirst || !navigator.canPop()) {
+    if (!waitingRoute.isCurrent ||
+        waitingRoute.isFirst ||
+        !navigator.canPop()) {
       return;
     }
     if (snackMessage != null && snackMessage.isNotEmpty) {

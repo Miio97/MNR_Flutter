@@ -1,4 +1,19 @@
 {
-  "iceServers": [],
+  "iceServers": [
+    {
+      "urls": [
+        "stun:minimeetingroom-turn.duckdns.org:3478"
+      ]
+    },
+    {
+      "urls": [
+        "turn:minimeetingroom-turn.duckdns.org:3478?transport=udp",
+        "turn:minimeetingroom-turn.duckdns.org:3478?transport=tcp",
+        "turns:minimeetingroom-turn.duckdns.org:5349?transport=tcp"
+      ],
+      "username": "EXAMPLE:123",
+      "credential": "EXAMPLE_ONLY"
+    }
+  ],
   "ttlSeconds": 3600
 }

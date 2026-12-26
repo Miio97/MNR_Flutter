@@ -83,10 +83,18 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final matched = _findMatchedSchedule(item, scope);
     await scope.notification.markAsRead(item);
     if (!mounted) return;
-    await openMeetingLobby(
+    await _openLobby(item, matched);
+  }
+
+  Future<void> _openLobby(InboxItem item, Schedule? matched) async {
+    if (item.invitationId == null && matched != null) {
+      return openScheduledRoom(context, matched);
+    }
+    await openRealJoinFlow(
       context,
       initialCode: item.joinCode,
-      schedule: matched,
+      invitationId: item.invitationId,
+      autoLookup: true,
     );
   }
 
@@ -97,20 +105,17 @@ class _NotificationScreenState extends State<NotificationScreen> {
   }) async {
     await scope.notification.respondToInvitation(item, accept: accept);
     if (!mounted) return;
+    if (accept) {
+      final matched = _findMatchedSchedule(item, scope);
+      final hasInvitation =
+          item.invitationId != null && SessionScope.of(context).signedIn;
+      if (hasInvitation || _isMeetingLive(item, scope, matched)) {
+        return _openLobby(item, matched);
+      }
+    }
     _showToast(
       accept ? 'Đã đồng ý tham gia cuộc họp.' : 'Đã từ chối lời mời cuộc họp.',
     );
-
-    if (accept) {
-      final matched = _findMatchedSchedule(item, scope);
-      if (_isMeetingLive(item, scope, matched) && mounted) {
-        await openMeetingLobby(
-          context,
-          initialCode: item.joinCode,
-          schedule: matched,
-        );
-      }
-    }
   }
 
   Future<void> _deleteItem(InboxItem item, HomeScope scope) async {

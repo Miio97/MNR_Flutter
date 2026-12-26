@@ -2,10 +2,12 @@ openapi: 3.0.3
 info:
   title: Mini Meeting Room · HTTPS cho Mobile và Web
   version: 1.0.0
-  description: Đối chiếu backend 5d0396f, giao thức v1. Chọn máy thử nghiệm trước khi gọi. Không gửi query string.
+  description: Giao thức v1. Máy chủ AWS đang phục vụ người dùng. Chọn máy thử nghiệm trước khi gọi. Không gửi query string.
     JSON tối đa 16 KiB, độ sâu 32. Với HTTP 200, kiểm tra success nếu có, riêng transfers phải đọc khung MMRF. Các
-    lệnh WSS /signaling được mô tả trong signaling.md. Tất cả ví dụ dùng dữ liệu giả.
+    lệnh WSS /signaling được mô tả trong signaling.md. Tài khoản và thông tin xác thực trong ví dụ đều là giả.
 servers:
+- url: https://minimeetingroom.duckdns.org
+  description: AWS qua HTTPS cổng 443. Chỉ dùng tài khoản và dữ liệu được phép.
 - url: https://{host}:{port}
   description: Địa chỉ minh họa, thay bằng HTTPS của server thử nghiệm có chứng chỉ hợp lệ.
   variables:
@@ -71,9 +73,11 @@ paths:
                 config:
                   value:
                     protocolVersion: 1
-                    signalingUrl: wss://meet.example.invalid:9444/signaling
+                    signalingUrl: wss://minimeetingroom.duckdns.org/signaling
                     serverFiles: true
-                    maxWebFileBytes: 67108864
+                    maxWebFileBytes: 536870912
+                    maxWebStoredFileBytes: 0
+                    webUploadBatches: true
         '400':
           $ref: '#/components/responses/Error400'
         '403':
@@ -541,7 +545,15 @@ paths:
               examples:
                 ice:
                   value:
-                    iceServers: []
+                    iceServers:
+                    - urls:
+                      - stun:minimeetingroom-turn.duckdns.org:3478
+                    - urls:
+                      - turn:minimeetingroom-turn.duckdns.org:3478?transport=udp
+                      - turn:minimeetingroom-turn.duckdns.org:3478?transport=tcp
+                      - turns:minimeetingroom-turn.duckdns.org:5349?transport=tcp
+                      username: EXAMPLE:123
+                      credential: EXAMPLE_ONLY
                     ttlSeconds: 3600
         '400':
           $ref: '#/components/responses/Error400'
@@ -647,6 +659,13 @@ components:
         maxWebFileBytes:
           type: integer
           format: int64
+        maxWebStoredFileBytes:
+          type: integer
+          format: int64
+          description: Giới hạn lưu bản sao trên máy chủ, 0 khi tắt lưu.
+        webUploadBatches:
+          type: boolean
+          description: Hỗ trợ chia lượt tải lên và tiếp tục truyền.
     Ice:
       type: object
       required:

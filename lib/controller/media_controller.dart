@@ -44,6 +44,10 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     PermissionService? permission,
     AudioService? audio,
     ScreenService? screen,
+    bool initialFrontCamera = true,
+    bool initialSpeakerphone = true,
+    String? initialInputId,
+    String? initialOutputId,
     CameraService Function(void Function(CameraMessage))? createCamera,
     MediaApi Function(SignalGateway signal, String roomId)? createMediaApi,
     this._remoteVideoGateway,
@@ -51,10 +55,17 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     bool activateRoomImmediately = false,
   }) : _ownsEffects = false,
        permission = permission ?? PermissionService(),
-       audio = audio ?? AudioService(),
+       audio =
+           audio ??
+           AudioService(
+             initialSpeakerphone: initialSpeakerphone,
+             initialInputId: initialInputId,
+             initialOutputId: initialOutputId,
+           ),
        screen = screen ?? ScreenService(),
        _createMediaApi = createMediaApi ?? MediaApi.new,
        _roomMediaActive = activateRoomImmediately {
+    _front = initialFrontCamera;
     _init(createCamera);
   }
 
@@ -98,6 +109,8 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   String? get remoteScreenSharerId => _rtc?.screenSharerParticipantId;
   bool get hasRemoteScreen => _rtc?.hasRemoteScreen ?? false;
   bool get hasRemoteScreenAudio => _rtc?.hasRemoteScreenAudio ?? false;
+  Iterable<ReceivedTrack> get receivedTracks =>
+      _rtc?.receivedTracks ?? const [];
   Future<void>? _joiningMedia;
   bool _micPending = false;
   int _cameraGeneration = 0;
@@ -176,6 +189,8 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     CameraService Function(void Function(CameraMessage))? createCamera,
   ) {
     camera = (createCamera ?? CameraService.new)(_message);
+    // Chỉ đặt hướng mặc định, không xin quyền hoặc bật camera.
+    if (camera.selectedDeviceId == null) camera.isFrontCamera = _front;
     audio.addListener(_notify);
     _user = session?.user?.id;
     session?.addListener(_identity);
@@ -271,6 +286,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     if (_closed) return;
     switch (m['event']) {
       case 'ready':
+        configured = true;
         _permission(me?.canUseStickers ?? true);
         _configure(force: true);
       case 'configured':
@@ -344,11 +360,9 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       if (joined && _roomMediaActive) {
         await _syncServerMediaState();
         await _ensureRtcJoined();
-        if (_rtc?.active != true) {
-          await _disableMic();
-          return MediaToggleOutcome.hardwareFailed;
+        if (_rtc?.active == true) {
+          await _publish('AUDIO');
         }
-        await _publish('AUDIO');
       }
       return audio.enabled
           ? MediaToggleOutcome.enabled
@@ -559,8 +573,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       await stop();
       return MediaToggleOutcome.disabled;
     }
-    if (_requestingCamera || effects.restoring || effects.choiceError != null) {
-      if (effects.choiceError != null) _fail(effects.choiceError!);
+    if (_requestingCamera) {
       return MediaToggleOutcome.hardwareFailed;
     }
     final generation = _cameraGeneration;
@@ -621,7 +634,11 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       _slider?.cancel();
-      await camera.configure(effects.recipe(preview: preview));
+      if (!effects.restoring && effects.choiceError == null) {
+        try {
+          await camera.configure(effects.recipe(preview: preview));
+        } catch (_) {}
+      }
       if (!_wantCamera || stale()) return MediaToggleOutcome.disabled;
       await camera.start(_front, deviceId: _selectedCameraDeviceId);
       if (stale()) return await completer.future;
@@ -715,6 +732,10 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         .firstOrNull;
     if (matched != null) {
       _front = matched.isFrontFacing;
+      if (!enabled && !_wantCamera) {
+        camera.selectedDeviceId = matched.deviceId;
+        camera.isFrontCamera = _front;
+      }
     }
     _notify();
     if (enabled || _wantCamera) {
@@ -765,10 +786,14 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     final changedMode = !_roomMediaActive || _inMeetingView != inMeeting;
     _roomMediaActive = true;
     _inMeetingView = inMeeting;
-    await audio.setSpeakerphone(audio.speakerphoneOn);
+    await audio.applyOutput();
     if (changedMode) {
       _slider?.cancel();
-      await camera.configure(effects.recipe(preview: false));
+      if (!effects.restoring && effects.choiceError == null) {
+        try {
+          await camera.configure(effects.recipe(preview: false));
+        } catch (_) {}
+      }
       _notify();
     }
     if (joined) {
@@ -831,10 +856,14 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       _activeRoomId = room.roomId;
       _rtc = WebRtcService(
         _createMediaApi(sig, room.roomId),
+        fetchHttpIce: session != null ? () => session!.api.get('ice') : null,
         onPublishError: _publishError,
         remoteGateway: _remoteVideoGateway,
         createPeer: _createPeer,
-        onChanged: _notify,
+        onChanged: () {
+          unawaited(audio.applyOutput());
+          _notify();
+        },
         onReceiveError: (msg) {
           error = msg;
           _notify();
@@ -926,7 +955,8 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     CameraMessage body,
   ) {
     final activeId = roomSession?.room?.roomId ?? _activeRoomId;
-    if (_closed || activeId == null || roomId != activeId) return;
+    final eventRoomId = roomId ?? (body['roomId'] as String?);
+    if (_closed || activeId == null || eventRoomId != activeId) return;
     if (!joined) return;
 
     final selfId = roomSession?.selfParticipantId;

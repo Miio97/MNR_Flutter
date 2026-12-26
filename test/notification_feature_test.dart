@@ -69,7 +69,7 @@ void main() {
         created: DateTime.utc(2026, 12, 25, 2, 15).millisecondsSinceEpoch,
         read: false,
         joinCode: 'MMR-INV001',
-        invitationId: 11,
+        invitationId: 'i_future',
       ),
       InboxItem(
         id: 204,
@@ -78,7 +78,7 @@ void main() {
         created: DateTime.utc(2026, 12, 25, 2, 10).millisecondsSinceEpoch,
         read: false,
         joinCode: 'MMR-LIVE01',
-        invitationId: 12,
+        invitationId: 'i_live',
       ),
       InboxItem(
         id: 203,
@@ -185,6 +185,8 @@ void main() {
 
       // Phản hồi lời mời không cần chuyển trang & tự đánh dấu đã đọc
       final invite = notification.items.firstWhere((e) => e.id == 205);
+      await notification.markAsRead(invite);
+      expect(notification.unreadCount, 3);
       await notification.respondToInvitation(invite, accept: true);
       expect(notification.invitationStatusOf(205), InvitationStatus.accepted);
       expect(notification.unreadCount, 3);
@@ -198,7 +200,7 @@ void main() {
 
   group('NotificationScreen, Home bell badge & Frosted Glass Detail Cards', () {
     testWidgets(
-      'Badge chuông Trang chủ, lọc 6 mục, Đồng ý lời mời tại chỗ & mở Phòng chờ khi đang họp',
+      'Badge chuông Trang chủ, lọc 6 mục, Đồng ý lời mời và báo lỗi khi mất WSS',
       (tester) async {
         tester.view.devicePixelRatio = 1.0;
         tester.view.physicalSize = const Size(390, 844);
@@ -310,6 +312,11 @@ void main() {
         );
         expect(find.text('4'), findsOneWidget);
 
+        await settings.setShowNotificationBadge(false);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('home-notification-badge')), findsNothing);
+        expect(notification.unreadCount, 4);
+
         // Bấm nút chuông mở màn hình Thông báo
         await tester.tap(find.byKey(const Key('home-notification-bell')));
         await tester.pumpAndSettle();
@@ -353,10 +360,15 @@ void main() {
         expect(find.text('Đã đồng ý'), findsOneWidget);
         expect(find.byType(NotificationScreen), findsOneWidget);
 
-        // Bấm Đồng ý tham gia ở lời mời đang diễn ra (MMR-LIVE01) -> chuyển sang Phòng chờ JoinRoomScreen
+        // Khi WSS mất kết nối, giữ người dùng ở hộp thư.
         await tester.tap(find.text('Đồng ý tham gia').first);
         await tester.pumpAndSettle();
-        expect(find.byType(JoinRoomScreen), findsOneWidget);
+        expect(find.byType(JoinRoomScreen), findsNothing);
+        expect(find.byType(NotificationScreen), findsOneWidget);
+        expect(
+          find.textContaining('Kết nối máy chủ tạm gián đoạn'),
+          findsOneWidget,
+        );
       },
     );
 

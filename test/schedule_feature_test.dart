@@ -376,8 +376,9 @@ void main() {
         expect(find.text('Vào phòng'), findsOneWidget);
         await tester.tap(find.text('Vào phòng'));
         await tester.pumpAndSettle();
-        expect(fakeApi.calls, contains('OPEN:MMR-PLAN01:482910'));
-        expect(find.byType(MeetingScreen), findsOneWidget);
+        expect(fakeApi.calls.where((c) => c.startsWith('OPEN:')), isEmpty);
+        expect(find.textContaining('Chưa kết nối tới máy chủ'), findsOneWidget);
+        expect(find.byType(MeetingScreen), findsNothing);
 
         expect(tester.takeException(), isNull);
       },

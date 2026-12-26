@@ -2,13 +2,13 @@
 
 [Bàn giao Flutter](../../README.md) · [OpenAPI 3.0.3](openapi.yaml) · [Mẫu request và response](examples/README.md) · [Tra lỗi](error_codes.md)
 
-**Phạm vi** — giao thức v1 trên backend MiniMeetingRoom `5d0396f`. Tài liệu dùng được khi chỉ clone repo Flutter. Đường dẫn Java tính từ `src/main/java/` của repo chính. Các ví dụ dùng dữ liệu giả. Mobile đã có [HTTPS, WSS và quản lý phiên dùng chung](bridge.md). Các API nghiệp vụ sẽ dùng lớp này.
+**Phạm vi** — giao thức v1 trên [Backend AWS](https://minimeetingroom.duckdns.org). Tài liệu dùng được khi chỉ clone repo Flutter. Đường dẫn Java tính từ `src/main/java/` của repo chính. Ví dụ dùng địa chỉ dịch vụ thật và dữ liệu người dùng giả. Mobile đã có [HTTPS, WSS và quản lý phiên dùng chung](bridge.md). Các API nghiệp vụ sẽ dùng lớp này.
 
 [Kiến trúc media Android](../MEDIA_ARCHITECTURE.md) · [Kiểm thử media](../MEDIA_TESTING.md). Ưu tiên nghiệm thu Android trước. iOS chưa triển khai bộ xử lý camera.
 
 ## Bắt đầu trong một buổi tích hợp
 
-1. Xin nhóm backend địa chỉ HTTPS thử nghiệm, Origin được phép, tài khoản thử và dấu mốc phiên bản đang chạy. Kiểm tra máy chạy Flutter truy cập được HTTPS và WSS, chứng chỉ khớp tên máy. Điện thoại thật hiểu `localhost` là chính điện thoại. Không đưa tài khoản MySQL, khóa TLS hay token thật vào repo.
+1. Chạy `flutter run` với cấu hình mặc định. HTTPS và Origin là `https://minimeetingroom.duckdns.org`, WSS là `wss://minimeetingroom.duckdns.org/signaling`. Dùng tài khoản thử được cấp. Không đưa khóa TLS, mật khẩu hay token thật vào repo.
 2. Khi chưa có server, mở [dữ liệu mẫu](examples/README.md). Chạy `flutter test` từ thư mục chứa pubspec.yaml để kiểm tra model hiện có với [fixture gốc](../../test/fixtures/server.json). Các file mẫu mới là dữ liệu minh họa độc lập, không tự chạy khi gọi flutter test.
 3. Khi có server, gọi health và config. Đăng nhập, lấy token và kết nối tới signalingUrl do config trả về. Không nhầm cổng WSS với socket TCP của Desktop.
 4. Thử mốc đầu tiên với hai tài khoản thử. Một bên tạo phòng, vào bằng JOIN_ROOM. Bên còn lại tra cứu, tham gia, gửi tin, xem ACK và push. Kiểm tra rời phòng. Chỉ thử lệnh đóng, xóa hay đổi mật khẩu trên dữ liệu thử được phép.
@@ -34,7 +34,7 @@
 ### Thử bằng Postman hoặc Swagger
 
 1. Trong Postman chọn **Import** và chọn [openapi.yaml](openapi.yaml). Tạo collection từ đặc tả nếu công cụ hỏi. Với Swagger Editor hoặc Swagger UI cục bộ, mở cùng file để xem các schema và ví dụ. Không cần tải nội dung riêng tư lên dịch vụ bên ngoài.
-2. Đặt host và port tương ứng với máy thử nghiệm, kiểm tra URL đã ghép trước khi gửi. Giá trị `meet.example.invalid` chủ đích không trỏ tới máy thật. Nếu dùng trình duyệt, Origin của trang thử phải nằm trong danh sách cho phép. Có thể xem tài liệu mà không gọi server.
+2. Máy chủ đầu tiên trong OpenAPI là AWS đang vận hành. Chỉ gọi health và config khi kiểm tra kết nối. Để thử thao tác ghi, chọn máy thử nghiệm và đặt host, port riêng. Trình duyệt phải dùng Origin được phép.
 3. Gửi `GET /api/v1/health` không kèm Authorization, mong đợi `{"status":"ok","protocolVersion":1}`. Tiếp tục với [config](examples/responses/http-config.json). Health không xác nhận MySQL, SMTP hoặc SFU.
 4. Gửi `POST /api/v1/auth` với [body LOGIN](examples/requests/http-login.json) đã thay bằng tài khoản thử. Bỏ Bearer cũ. Chỉ khi `success=true` và có token mới dùng nó trong trường Bearer của công cụ. Không lưu giá trị thật vào file hay collection chia sẻ.
 5. Gọi `GET /api/v1/rooms` bằng Bearer. Đối chiếu [mẫu danh sách](examples/responses/http-list.json). Nếu công cụ chỉ tạo một ví dụ cho `oneOf`, chọn đúng body trong [thư mục mẫu](examples/README.md). Phải tự đặt `Idempotency-Key` khi cần tạo phòng có thể đối chiếu lại.

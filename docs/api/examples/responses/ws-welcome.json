@@ -8,6 +8,7 @@
     "protocolVersion": 1,
     "maxFrameBytes": 131072,
     "rtcFiles": true,
+    "fileBackup": false,
     "serverFiles": true,
     "effectCatalog": {}
   }
