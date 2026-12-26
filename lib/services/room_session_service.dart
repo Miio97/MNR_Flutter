@@ -153,7 +153,7 @@ final class RoomSessionService extends ChangeNotifier {
   Future<RoomPreview> lookupRoom({
     required String joinCode,
     String pin = '',
-    int? invitationId,
+    String? invitationId,
   }) async {
     _lastError = null;
     try {
@@ -189,7 +189,7 @@ final class RoomSessionService extends ChangeNotifier {
     String pin = '',
     bool mic = false,
     bool camera = true,
-    int? invitationId,
+    String? invitationId,
   }) async {
     if (_disposed) throw const ApiException('CONNECTION_CLOSED');
     final gen = ++_generation;

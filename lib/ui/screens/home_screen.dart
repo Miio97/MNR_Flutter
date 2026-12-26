@@ -251,11 +251,13 @@ class _HomeDashboardTab extends StatelessWidget {
                       badgeLabel: scope.settings.showNotificationBadge
                           ? notification.badgeLabel
                           : '',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const NotificationScreen(),
-                        ),
-                      ),
+                      onTap:
+                          scope.openNotifications ??
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const NotificationScreen(),
+                            ),
+                          ),
                     ),
                   ],
                 ),

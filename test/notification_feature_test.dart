@@ -69,7 +69,7 @@ void main() {
         created: DateTime.utc(2026, 12, 25, 2, 15).millisecondsSinceEpoch,
         read: false,
         joinCode: 'MMR-INV001',
-        invitationId: 11,
+        invitationId: 'i_future',
       ),
       InboxItem(
         id: 204,
@@ -78,7 +78,7 @@ void main() {
         created: DateTime.utc(2026, 12, 25, 2, 10).millisecondsSinceEpoch,
         read: false,
         joinCode: 'MMR-LIVE01',
-        invitationId: 12,
+        invitationId: 'i_live',
       ),
       InboxItem(
         id: 203,
@@ -185,6 +185,8 @@ void main() {
 
       // Phản hồi lời mời không cần chuyển trang & tự đánh dấu đã đọc
       final invite = notification.items.firstWhere((e) => e.id == 205);
+      await notification.markAsRead(invite);
+      expect(notification.unreadCount, 3);
       await notification.respondToInvitation(invite, accept: true);
       expect(notification.invitationStatusOf(205), InvitationStatus.accepted);
       expect(notification.unreadCount, 3);

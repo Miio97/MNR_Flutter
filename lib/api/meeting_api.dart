@@ -124,7 +124,7 @@ class MeetingApi {
     String pin = '',
     bool mic = false,
     bool camera = true,
-    int? invitationId,
+    String? invitationId,
   }) async {
     final payload = <String, dynamic>{
       'joinCode': joinCode,

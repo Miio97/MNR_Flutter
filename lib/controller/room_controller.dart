@@ -31,7 +31,7 @@ final class CreateRoomFlowResult {
 final class JoinLookupResult {
   final RoomPreview preview;
   final String pin;
-  final int? invitationId;
+  final String? invitationId;
 
   const JoinLookupResult({
     required this.preview,
@@ -78,7 +78,7 @@ final class RoomController extends ChangeNotifier {
   InviteResult? _lastInviteResult;
   ApiException? _lastInviteError;
   List<String> _pendingEmails = const [];
-  int? _pendingInvitationId;
+  String? _pendingInvitationId;
   String? _idempotencyKey;
   String? _idempotencySignature;
   bool _disposed = false;
@@ -334,7 +334,7 @@ final class RoomController extends ChangeNotifier {
     required String rawCodeOrLink,
     required bool requirePin,
     required String pin,
-    int? invitationId,
+    String? invitationId,
   }) async {
     final code = parseJoinCode(rawCodeOrLink);
     final effectivePin = requirePin ? pin : '';

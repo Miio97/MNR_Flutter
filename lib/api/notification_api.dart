@@ -59,7 +59,7 @@ final class InboxItem {
   final int created;
   final bool read;
   final String? joinCode;
-  final int? invitationId;
+  final String? invitationId;
 
   /// `true` khi thẻ nhắc 10 phút được ghép cục bộ từ `ScheduleController` (chưa có ID server).
   final bool isLocalReminder;
@@ -143,7 +143,7 @@ final class InboxItem {
       created: json['created'] as int? ?? 0,
       read: json['read'] as bool? ?? false,
       joinCode: json['joinCode'] as String?,
-      invitationId: json['invitationId'] as int?,
+      invitationId: json['invitationId'] as String?,
     );
   }
 }

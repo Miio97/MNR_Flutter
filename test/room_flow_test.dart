@@ -379,11 +379,11 @@ void main() {
 
       final preview = await roomApi.lookupRoom(
         joinCode: 'MMR-ABCDEFGHJKLMNPQR',
-        invitationId: 42,
+        invitationId: 'i_test',
       );
       expect(capturedBodies.last['action'], 'LOOKUP_ROOM');
       expect(capturedBodies.last['pin'], '');
-      expect(capturedBodies.last['invitationId'], 42);
+      expect(capturedBodies.last['invitationId'], 'i_test');
       expect(preview.roomId, 'r_demo');
     });
 
@@ -477,6 +477,70 @@ void main() {
   );
 
   group('RoomSessionService & RoomController', () {
+    test('INBOX_PAGE preserves invitationId through LOOKUP_ROOM and JOIN_ROOM', () async {
+      const code = 'MMR-ABCDEFGHJKLMNPQR';
+      const invitation = 'i_ABC-def_0123';
+      final signal = _FakeSignalGateway();
+      final session = SessionService(
+        AppConfig(baseUrl: 'https://demo.test:9443'),
+        client: MockClient((request) async {
+          final body = jsonDecode(request.body) as JsonMap;
+          expect(body['action'], 'LOOKUP_ROOM');
+          expect(body['joinCode'], code);
+          expect(body['invitationId'], invitation);
+          expect(body['pin'], '');
+          final preview = {..._sampleRoomJson(), 'participantCount': 1};
+          return http.Response.bytes(
+            utf8.encode(jsonEncode({'preview': preview})),
+            200,
+          );
+        }),
+      );
+      final room = RoomSessionService(session: session, signal: signal);
+      final controller = RoomController(session: session, roomSession: room);
+      addTearDown(() async {
+        controller.dispose();
+        room.dispose();
+        session.dispose();
+        await signal.dispose();
+      });
+      signal.onRequest = (type, body, roomId, expected) async {
+        if (type == 'INBOX_SYNC') {
+          return {
+            'items': [
+              {
+                'id': 72,
+                'kind': 'INVITATION',
+                'joinCode': code,
+                'invitationId': invitation,
+              },
+            ],
+            'unread': 1,
+          };
+        }
+        expect(type, 'JOIN_ROOM');
+        expect(roomId, 'r_demo');
+        expect(body['joinCode'], code);
+        expect(body['pin'], '');
+        expect(body['invitationId'], invitation);
+        return {
+          'join': {'selfParticipantId': 'p_host', 'room': _sampleRoomJson()},
+        };
+      };
+      final page = await NotificationApi(signal: signal).syncInbox();
+      final item = page.items.single;
+      await controller.lookupForJoin(
+        rawCodeOrLink: item.joinCode!,
+        requirePin: false,
+        pin: '',
+        invitationId: item.invitationId,
+      );
+      expect(
+        await controller.enterFromPreview(mic: false, camera: false),
+        EnterRoomOutcome.entered,
+      );
+    });
+
     test('Phòng chờ nhận ROOM_CLOSED của đúng phòng, bỏ qua quyết định đến trễ', () async {
       final session = SessionService(AppConfig(baseUrl: 'https://demo.test:9443'));
       final signal = _FakeSignalGateway();

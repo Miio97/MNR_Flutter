@@ -83,6 +83,21 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final matched = _findMatchedSchedule(item, scope);
     await scope.notification.markAsRead(item);
     if (!mounted) return;
+    await _openLobby(item, matched);
+  }
+
+  Future<void> _openLobby(InboxItem item, Schedule? matched) async {
+    final session = SessionScope.of(context);
+    if (session.signedIn && item.invitationId != null) {
+      // A private room may be absent from the public catalog.
+      await openRealJoinFlow(
+        context,
+        initialCode: item.joinCode,
+        invitationId: item.invitationId,
+        autoLookup: true,
+      );
+      return;
+    }
     await openMeetingLobby(
       context,
       initialCode: item.joinCode,
@@ -103,12 +118,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
     if (accept) {
       final matched = _findMatchedSchedule(item, scope);
-      if (_isMeetingLive(item, scope, matched) && mounted) {
-        await openMeetingLobby(
-          context,
-          initialCode: item.joinCode,
-          schedule: matched,
-        );
+      final hasInvitation =
+          item.invitationId != null && SessionScope.of(context).signedIn;
+      if (hasInvitation || _isMeetingLive(item, scope, matched)) {
+        await _openLobby(item, matched);
       }
     }
   }

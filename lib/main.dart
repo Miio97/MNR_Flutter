@@ -57,6 +57,7 @@ class HomeScope extends InheritedWidget {
     this.recording,
     required this.schedule,
     required this.notification,
+    this.openNotifications,
     required this.account,
     required this.settings,
     required this.roomSession,
@@ -68,6 +69,7 @@ class HomeScope extends InheritedWidget {
   final RecordingController? recording;
   final ScheduleController schedule;
   final NotificationController notification;
+  final VoidCallback? openNotifications;
   final AccountController account;
   final SettingsController settings;
   final RoomSessionService roomSession;
@@ -85,6 +87,7 @@ class HomeScope extends InheritedWidget {
       recording != oldWidget.recording ||
       schedule != oldWidget.schedule ||
       notification != oldWidget.notification ||
+      openNotifications != oldWidget.openNotifications ||
       account != oldWidget.account ||
       settings != oldWidget.settings ||
       roomSession != oldWidget.roomSession;
@@ -269,6 +272,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
         recording: recordingController,
         schedule: scheduleController,
         notification: notificationController,
+        openNotifications: _openNotificationScreen,
         account: accountController,
         settings: settingsController,
         roomSession: roomSessionService,
