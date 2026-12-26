@@ -1,4 +1,4 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../controller/schedule_controller.dart';
 import '../../main.dart';
@@ -18,37 +18,38 @@ import '../theme/app_text_styles.dart';
 import 'account_screen.dart';
 import 'explore_screen.dart';
 import 'meeting_entry.dart';
+import 'notification_screen.dart';
 import 'recording_screen.dart';
 import 'schedule_screen.dart';
 import 'settings_screen.dart';
 
-/// Khung giao diá»‡n chÃ­nh gá»“m 5 tab vá»›i thanh Ä‘iá»u hÆ°á»›ng Ä‘Ã¡y Convex dáº¡ng viÃªn thuá»‘c ná»•i.
+/// Khung giao diện chính gồm 5 tab với thanh điều hướng đáy Convex dạng viên thuốc nổi.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   static const List<ConvexNavDestination> destinations = [
     ConvexNavDestination(
-      label: 'Trang chá»§',
+      label: 'Trang chủ',
       icon: Icons.home_outlined,
       activeIcon: Icons.home_rounded,
     ),
     ConvexNavDestination(
-      label: 'Báº£n ghi',
+      label: 'Bản ghi',
       icon: Icons.smart_display_outlined,
       activeIcon: Icons.smart_display_rounded,
     ),
     ConvexNavDestination(
-      label: 'KhÃ¡m phÃ¡',
+      label: 'Khám phá',
       icon: Icons.auto_awesome_outlined,
       activeIcon: Icons.auto_awesome_rounded,
     ),
     ConvexNavDestination(
-      label: 'Lá»‹ch',
+      label: 'Lịch',
       icon: Icons.calendar_today_outlined,
       activeIcon: Icons.calendar_month_rounded,
     ),
     ConvexNavDestination(
-      label: 'CÃ i Ä‘áº·t',
+      label: 'Cài đặt',
       icon: Icons.tune_rounded,
       activeIcon: Icons.tune_rounded,
     ),
@@ -100,7 +101,10 @@ class _HomeScreenState extends State<HomeScreen>
         index: _currentIndex,
         children: [
           const _HomeDashboardTab(),
-          RecordingScreen(active: _currentIndex == 1),
+          TickerMode(
+            enabled: _currentIndex == 1,
+            child: RecordingScreen(active: _currentIndex == 1),
+          ),
           ExploreScreen(active: _currentIndex == 2),
           const ScheduleScreen(),
           const SettingsScreen(),
@@ -122,15 +126,9 @@ class _HomeDashboardTab extends StatelessWidget {
   static String _greetingNow() {
     final vnHour = ScheduleController.toVietnamTime(DateTime.now().toUtc())
         .hour;
-    if (vnHour >= 5 && vnHour < 12) return 'ChÃ o buá»•i sÃ¡ng';
-    if (vnHour >= 12 && vnHour < 18) return 'ChÃ o buá»•i chiá»u';
-    return 'ChÃ o buá»•i tá»‘i';
-  }
-
-  void _showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    if (vnHour >= 5 && vnHour < 12) return 'Chào buổi sáng';
+    if (vnHour >= 12 && vnHour < 18) return 'Chào buổi chiều';
+    return 'Chào buổi tối';
   }
 
   Future<void> _openBookSchedule(
@@ -210,7 +208,7 @@ class _HomeDashboardTab extends StatelessWidget {
                 AppDimensions.scrollBottomInset,
               ),
               children: [
-                // Thanh chÃ o ngÆ°á»i dÃ¹ng + thÃ´ng bÃ¡o
+                // Thanh chào người dùng + thông báo
                 Row(
                   children: [
                     IconButton(
@@ -250,26 +248,27 @@ class _HomeDashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(width: AppDimensions.space8),
                     _NotificationBellButton(
-                      hasUnread:
-                          scope.settings.showNotificationBadge &&
-                          notification.hasUnread,
-                      onTap: () => _showMessage(
-                        context,
-                        notification.hasUnread
-                            ? 'Báº¡n cÃ³ ${notification.unreadCount} thÃ´ng bÃ¡o chÆ°a Ä‘á»c'
-                            : 'ChÆ°a cÃ³ thÃ´ng bÃ¡o má»›i',
-                      ),
+                      badgeLabel: scope.settings.showNotificationBadge
+                          ? notification.badgeLabel
+                          : '',
+                      onTap:
+                          scope.openNotifications ??
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const NotificationScreen(),
+                            ),
+                          ),
                     ),
                   ],
                 ),
                 const SizedBox(height: AppDimensions.space16),
-                // Banner minh há»a vector + tháº» tráº¯ng ná»•i 3 thao tÃ¡c nhanh
+                // Banner minh họa vector + thẻ trắng nổi 3 thao tác nhanh
                 _HeroWithQuickActions(
                   onCreateRoom: () => openRealCreateFlow(context),
                   onJoinRoom: () => openRealJoinFlow(context),
                   onSchedule: () => _openBookSchedule(context, schedule),
                 ),
-                // Tháº» ná»•i báº­t Cuá»™c há»p sáº¯p tá»›i: áº©n hoÃ n toÃ n khi khÃ´ng cÃ³ lá»‹ch sáº¯p tá»›i
+                // Thẻ nổi bật Cuộc họp sắp tới: ẩn hoàn toàn khi không có lịch sắp tới
                 if (upcoming != null) ...[
                   const SizedBox(height: AppDimensions.space20),
                   _FeaturedUpcomingCard(
@@ -282,16 +281,16 @@ class _HomeDashboardTab extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: AppDimensions.space24),
-                // PhÃ²ng Ä‘ang hoáº¡t Ä‘á»™ng
-                const _SectionHeading(title: 'PhÃ²ng Ä‘ang hoáº¡t Ä‘á»™ng'),
+                // Phòng đang hoạt động
+                const _SectionHeading(title: 'Phòng đang hoạt động'),
                 const SizedBox(height: AppDimensions.space12),
                 if (home.loading && activeRooms.isEmpty)
                   const _SectionLoadingCard()
                 else if (activeRooms.isEmpty)
                   const _SectionEmptyCard(
                     icon: Icons.videocam_off_outlined,
-                    title: 'ChÆ°a cÃ³ phÃ²ng Ä‘ang hoáº¡t Ä‘á»™ng',
-                    subtitle: 'Táº¡o phÃ²ng má»›i hoáº·c tham gia báº±ng mÃ£ má»i MMR.',
+                    title: 'Chưa có phòng đang hoạt động',
+                    subtitle: 'Tạo phòng mới hoặc tham gia bằng mã mời MMR.',
                   )
                 else
                   for (var i = 0; i < activeRooms.length; i++) ...[
@@ -307,16 +306,16 @@ class _HomeDashboardTab extends StatelessWidget {
                       const SizedBox(height: AppDimensions.cardGap),
                   ],
                 const SizedBox(height: AppDimensions.space24),
-                // Cuá»™c há»p hÃ´m nay
-                const _SectionHeading(title: 'Cuá»™c há»p hÃ´m nay'),
+                // Cuộc họp hôm nay
+                const _SectionHeading(title: 'Cuộc họp hôm nay'),
                 const SizedBox(height: AppDimensions.space12),
                 if (schedule.loading && todayMeetings.isEmpty)
                   const _SectionLoadingCard()
                 else if (todayMeetings.isEmpty)
                   const _SectionEmptyCard(
                     icon: Icons.event_note_outlined,
-                    title: 'ChÆ°a cÃ³ cuá»™c há»p nÃ o hÃ´m nay',
-                    subtitle: 'CÃ¡c lá»‹ch háº¹n trong ngÃ y sáº½ hiá»ƒn thá»‹ táº¡i Ä‘Ã¢y.',
+                    title: 'Chưa có cuộc họp nào hôm nay',
+                    subtitle: 'Các lịch hẹn trong ngày sẽ hiển thị tại đây.',
                   )
                 else
                   for (var i = 0; i < todayMeetings.length; i++) ...[
@@ -335,17 +334,17 @@ class _HomeDashboardTab extends StatelessWidget {
                       const SizedBox(height: AppDimensions.cardGap),
                   ],
                 const SizedBox(height: AppDimensions.space24),
-                // PhÃ²ng gáº§n Ä‘Ã¢y
-                const _SectionHeading(title: 'PhÃ²ng gáº§n Ä‘Ã¢y'),
+                // Phòng gần đây
+                const _SectionHeading(title: 'Phòng gần đây'),
                 const SizedBox(height: AppDimensions.space12),
                 if (home.loading && recentRooms.isEmpty)
                   const _SectionLoadingCard()
                 else if (recentRooms.isEmpty)
                   const _SectionEmptyCard(
                     icon: Icons.history_rounded,
-                    title: 'ChÆ°a cÃ³ phÃ²ng gáº§n Ä‘Ã¢y',
+                    title: 'Chưa có phòng gần đây',
                     subtitle:
-                        'CÃ¡c phÃ²ng báº¡n tá»«ng tham gia sáº½ hiá»ƒn thá»‹ táº¡i Ä‘Ã¢y.',
+                        'Các phòng bạn từng tham gia sẽ hiển thị tại đây.',
                   )
                 else
                   for (var i = 0; i < recentRooms.length; i++) ...[
@@ -398,7 +397,7 @@ class _SectionLoadingCard extends StatelessWidget {
           ),
           const SizedBox(width: AppDimensions.space12),
           Text(
-            'Äang táº£i dá»¯ liá»‡u...',
+            'Đang tải dữ liệu...',
             style: AppTextStyles.cardSubtitle.copyWith(
               color: tokens.textSecondary,
             ),
@@ -470,49 +469,76 @@ class _SectionEmptyCard extends StatelessWidget {
 }
 
 class _NotificationBellButton extends StatelessWidget {
-  final bool hasUnread;
+  final String badgeLabel;
   final VoidCallback onTap;
 
-  const _NotificationBellButton({required this.hasUnread, required this.onTap});
+  const _NotificationBellButton({
+    required this.badgeLabel,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppColors.of(context);
-    return Material(
-      color: tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: tokens.border),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(
-                Icons.notifications_none_rounded,
-                color: tokens.textPrimary,
-                size: 23,
-              ),
-              if (hasUnread)
-                Positioned(
-                  top: 9,
-                  right: 10,
-                  child: Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: AppColors.notificationDot,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: tokens.surface, width: 1.5),
+    return Tooltip(
+      message: 'Thông báo',
+      child: Material(
+        color: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: tokens.border),
+        ),
+        child: InkWell(
+          key: const Key('home-notification-bell'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  Icons.notifications_none_rounded,
+                  color: tokens.textPrimary,
+                  size: 23,
+                ),
+                if (badgeLabel.isNotEmpty)
+                  Positioned(
+                    top: -4,
+                    right: -4,
+                    child: Container(
+                      key: const Key('home-notification-badge'),
+                      constraints: const BoxConstraints(
+                        minWidth: 19,
+                        minHeight: 19,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.notificationDot,
+                        borderRadius: BorderRadius.circular(
+                          AppDimensions.radiusFull,
+                        ),
+                        border: Border.all(color: tokens.surface, width: 1.5),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        badgeLabel,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.0,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -558,7 +584,7 @@ class _HeroWithQuickActions extends StatelessWidget {
               children: [
                 Expanded(
                   child: _QuickActionItem(
-                    label: 'Táº¡o phÃ²ng',
+                    label: 'Tạo phòng',
                     icon: Icons.add_rounded,
                     badgeColor: tokens.blueSoft,
                     iconColor: tokens.blueIcon,
@@ -576,7 +602,7 @@ class _HeroWithQuickActions extends StatelessWidget {
                 ),
                 Expanded(
                   child: _QuickActionItem(
-                    label: 'Äáº·t lá»‹ch',
+                    label: 'Đặt lịch',
                     icon: Icons.calendar_today_outlined,
                     badgeColor: tokens.lavenderSoft,
                     iconColor: tokens.primary,
@@ -692,7 +718,7 @@ class _FeaturedUpcomingCard extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              'CUá»˜C Há»ŒP Sáº®P Tá»šI',
+                              'CUỘC HỌP SẮP TỚI',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.overline.copyWith(
@@ -746,7 +772,7 @@ class _FeaturedUpcomingCard extends StatelessWidget {
                               const SizedBox(width: 6),
                               Flexible(
                                 child: Text(
-                                  'Báº¯t Ä‘áº§u $clock Â· HÃ´m nay',
+                                  'Bắt đầu $clock · Hôm nay',
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTextStyles.body.copyWith(
                                     color: const Color(0xFFE1F2EA),
@@ -791,7 +817,7 @@ class _FeaturedUpcomingCard extends StatelessWidget {
                       Align(
                         alignment: Alignment.centerRight,
                         child: AppLightPillButton(
-                          label: 'VÃ o phÃ²ng',
+                          label: 'Vào phòng',
                           onPressed: onEnterRoom,
                         ),
                       ),

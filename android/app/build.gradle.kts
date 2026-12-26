@@ -12,6 +12,7 @@ android {
     androidResources { noCompress += "task" }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -53,4 +54,5 @@ flutter {
 
 dependencies {
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

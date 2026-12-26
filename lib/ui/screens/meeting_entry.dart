@@ -55,6 +55,7 @@ Future<void> openRealJoinFlow(
   BuildContext context, {
   String? initialCode,
   bool autoLookup = false,
+  String? invitationId,
 }) => _openRoomFlow(context, (controller) async {
   JoinLookupResult? lookup;
   final trimmed = initialCode?.trim();
@@ -62,11 +63,18 @@ Future<void> openRealJoinFlow(
     try {
       lookup = await controller.lookupForJoin(
         rawCodeOrLink: trimmed,
+        invitationId: invitationId,
         requirePin: false,
         pin: '',
       );
     } on ApiException catch (e) {
       if (!context.mounted) return null;
+      if (invitationId != null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(RoomController.errorMessage(e))));
+        return null;
+      }
       lookup = await showJoinRoomDialog(
         context,
         controller: controller,

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mnr_flutter/api/notification_api.dart';
 import 'package:mnr_flutter/config.dart';
 import 'package:mnr_flutter/main.dart';
 import 'package:mnr_flutter/services/session_service.dart';
@@ -14,6 +15,7 @@ import 'package:mnr_flutter/ui/screens/account_security_screen.dart';
 import 'package:mnr_flutter/ui/screens/feedback_screen.dart';
 import 'package:mnr_flutter/ui/screens/home_screen.dart';
 import 'package:mnr_flutter/ui/screens/login_screen.dart';
+import 'package:mnr_flutter/ui/screens/notification_screen.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -106,6 +108,31 @@ Future<SessionService> openApp(
 }
 
 void main() {
+  testWidgets('Bell and banner share one inbox route', (t) async {
+    await openApp(t, []);
+    final scope = HomeScope.of(t.element(find.byType(HomeScreen)));
+    const item = InboxItem(
+      id: 27,
+      kind: 'SECURITY',
+      detail: 'Test alert',
+      created: 123456,
+      read: false,
+    );
+    await press(t, find.byKey(const Key('home-notification-bell')));
+    expect(find.byType(NotificationScreen), findsOneWidget);
+    scope.notification.emitAlertForTest(item);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('in-app-push-banner')), findsNothing);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+
+    scope.notification.emitAlertForTest(item);
+    await t.pumpAndSettle();
+    await press(t, find.byKey(const Key('in-app-push-banner')));
+    expect(find.byType(NotificationScreen), findsOneWidget);
+    expect(find.byKey(const Key('in-app-push-banner')), findsNothing);
+  });
+
   testWidgets(
     'Sửa hồ sơ từ Cài đặt, kiểm tra email và cập nhật tên trên trang chủ',
     (t) async {

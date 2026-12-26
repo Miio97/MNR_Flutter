@@ -78,7 +78,7 @@ final class RoomApi {
   Future<RoomPreview> lookupRoom({
     required String joinCode,
     String pin = '',
-    int? invitationId,
+    String? invitationId,
   }) async {
     final payload = <String, dynamic>{
       'action': 'LOOKUP_ROOM',
