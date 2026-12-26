@@ -17,7 +17,7 @@ final class AppConfig {
   static const name = 'Mini Meeting Room';
   static const apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://192.168.1.37:9443',
+    defaultValue: 'https://minimeetingroom.duckdns.org',
   );
   final Uri base;
   final String origin;

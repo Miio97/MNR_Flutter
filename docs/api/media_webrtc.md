@@ -6,7 +6,7 @@
 
 ## Khởi tạo
 
-- Sau khi xác thực, gọi `GET /api/v1/ice` hoặc khi đã vào họp gửi `ICE_CONFIG {} → ICE_REPLY`. Đọc [iceServers và ttlSeconds](examples/responses/http-ice.json). Danh sách có thể rỗng. Lấy lại cấu hình khi hết hạn. Không đưa khóa TURN của server vào ứng dụng.
+- Sau khi xác thực, gọi `GET /api/v1/ice` hoặc khi đã vào họp gửi `ICE_CONFIG {} → ICE_REPLY`. Đọc [iceServers và ttlSeconds](examples/responses/http-ice.json). Mobile dùng `ICE_CONFIG` qua WSS. Trên AWS, máy chủ `minimeetingroom-turn.duckdns.org` cung cấp STUN và TURN qua cổng 3478, TURN/TLS qua cổng 5349. Thông tin TURN có hiệu lực 3600 giây. Dùng danh sách nhận được theo phiên, kể cả khi rỗng, và lấy lại khi hết hạn. Không đưa khóa TURN của server vào ứng dụng.
 - Sau ROOM_JOINED hoặc ROOM_RESUMED, gửi `MEDIA_WATCH {} → MEDIA_REPLY` và lắng nghe `MEDIA_SOURCES`. Đọc `body.generation, revision, snapshot, sources, pausedSources` cùng `simulcast, demands` nếu có. Kiểm tra đúng phòng và kết nối. Đây là ảnh chụp đầy đủ theo người nhận, có thể nhảy revision mà không mất delta.
 - `sources` gồm các map `VIDEO, AUDIO, SCREEN, SCREEN_AUDIO`. Mỗi map ánh xạ participantId của nguồn sang publication. Ví dụ `{"VIDEO":{"p_khoa":"pub_a"},"AUDIO":{},"SCREEN":{},"SCREEN_AUDIO":{}}`. Khi publication đổi, bỏ subscription cũ. Không dùng userId số làm source.
 - Đặt SDP local rồi đợi hoàn thành thu thập ICE trước khi gửi offer hoặc answer như Web. Server xử lý SDP hoàn chỉnh, không dùng lệnh `ICE_CANDIDATE` riêng. Tên chung `PUBLISH, SUBSCRIBE, SDP_OFFER, SDP_ANSWER` trả `MEDIA_NOT_READY`. Dữ liệu âm thanh và video đi trên WebRTC.

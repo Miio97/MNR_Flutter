@@ -158,8 +158,13 @@ final class _FakeRtcCamera extends CameraService {
   @override
   Future<void> open() async {
     ready = true;
-    devices = available;
     onMessage({'event': 'ready'});
+    await refreshDevices();
+  }
+
+  @override
+  Future<void> refreshDevices() async {
+    devices = available;
     onMessage({
       'event': 'devices',
       'devices': [for (final d in available) d.toJson()],
@@ -541,33 +546,42 @@ void main() {
       );
     });
 
-    test('Phòng chờ nhận ROOM_CLOSED của đúng phòng, bỏ qua quyết định đến trễ', () async {
-      final session = SessionService(AppConfig(baseUrl: 'https://demo.test:9443'));
-      final signal = _FakeSignalGateway();
-      final room = RoomSessionService(session: session, signal: signal);
-      addTearDown(() async {
-        room.dispose();
-        session.dispose();
-        await signal.dispose();
-      });
-      signal.onRequest = (type, body, roomId, expected) async =>
-          throw const ApiException('APPROVAL_PENDING');
-      await room.joinRoom(roomId: 'r_demo', joinCode: 'MMR-ABCDEFGHJKLMNPQR');
-      signal.emit('ROOM_CLOSED', const {}, roomId: 'r_other');
-      await Future<void>.delayed(Duration.zero);
-      expect(room.isWaitingApproval, isTrue);
-      signal.emit('ROOM_CLOSED', const {'reason': 'SERVER_SHUTDOWN'}, roomId: 'r_demo');
-      signal.emit('ROOM_JOINED', {
-        'join': {'selfParticipantId': 'p_host', 'room': _sampleRoomJson()},
-      }, roomId: 'r_demo');
-      await Future<void>.delayed(Duration.zero);
-      expect(room.phase, RoomSessionPhase.closed);
-      expect(room.closedByHost, isFalse);
-      expect(room.room, isNull);
-    });
+    test(
+      'Phòng chờ nhận ROOM_CLOSED của đúng phòng, bỏ qua quyết định đến trễ',
+      () async {
+        final session = SessionService(
+          AppConfig(baseUrl: 'https://demo.test:9443'),
+        );
+        final signal = _FakeSignalGateway();
+        final room = RoomSessionService(session: session, signal: signal);
+        addTearDown(() async {
+          room.dispose();
+          session.dispose();
+          await signal.dispose();
+        });
+        signal.onRequest = (type, body, roomId, expected) async =>
+            throw const ApiException('APPROVAL_PENDING');
+        await room.joinRoom(roomId: 'r_demo', joinCode: 'MMR-ABCDEFGHJKLMNPQR');
+        signal.emit('ROOM_CLOSED', const {}, roomId: 'r_other');
+        await Future<void>.delayed(Duration.zero);
+        expect(room.isWaitingApproval, isTrue);
+        signal.emit('ROOM_CLOSED', const {
+          'reason': 'SERVER_SHUTDOWN',
+        }, roomId: 'r_demo');
+        signal.emit('ROOM_JOINED', {
+          'join': {'selfParticipantId': 'p_host', 'room': _sampleRoomJson()},
+        }, roomId: 'r_demo');
+        await Future<void>.delayed(Duration.zero);
+        expect(room.phase, RoomSessionPhase.closed);
+        expect(room.closedByHost, isFalse);
+        expect(room.room, isNull);
+      },
+    );
 
     test('ROOM_CLOSED vô hiệu hóa phản hồi RESUME_ROOM đến trễ', () async {
-      final session = SessionService(AppConfig(baseUrl: 'https://demo.test:9443'));
+      final session = SessionService(
+        AppConfig(baseUrl: 'https://demo.test:9443'),
+      );
       final signal = _FakeSignalGateway();
       final room = RoomSessionService(session: session, signal: signal);
       addTearDown(() async {
@@ -1045,8 +1059,11 @@ void main() {
       ('NOT_A_MEMBER', false),
     ]) {
       final detail = duplicate ? ' với hai màn chờ và hộp thoại' : '';
-      testWidgets('Xem trước, vào họp WebRTC và thoát khi $scenario$detail', (t) async {
-        final reconnect = scenario == 'ROOM_NOT_ACTIVE' || scenario == 'NOT_A_MEMBER';
+      testWidgets('Xem trước, vào họp WebRTC và thoát khi $scenario$detail', (
+        t,
+      ) async {
+        final reconnect =
+            scenario == 'ROOM_NOT_ACTIVE' || scenario == 'NOT_A_MEMBER';
         final config = AppConfig(baseUrl: 'https://demo.test:9443');
         final signal = _FakeSignalGateway();
         final permGw = _FakePermissionGateway();
@@ -1055,22 +1072,18 @@ void main() {
 
         signal.onRequest = (type, body, roomId, expected) async {
           return switch (type) {
-            'JOIN_ROOM' => () {
-              expect(body['mic'], isTrue);
-              expect(body['camera'], isTrue);
-              return {
-                'join': {
-                  'selfParticipantId': 'p_guest',
-                  'room': _sampleRoomJson(
-                    participants: [
-                      (_sampleRoomJson()['participants'] as List).first
-                          as JsonMap,
-                      _memberJson('p_guest', 'Người thứ 2'),
-                    ],
-                  ),
-                },
-              };
-            }(),
+            'JOIN_ROOM' => {
+              'join': {
+                'selfParticipantId': 'p_guest',
+                'room': _sampleRoomJson(
+                  participants: [
+                    (_sampleRoomJson()['participants'] as List).first
+                        as JsonMap,
+                    _memberJson('p_guest', 'Người thứ 2'),
+                  ],
+                ),
+              },
+            },
             'RESUME_ROOM' => throw ApiException(scenario),
             'ICE_CONFIG' => {'iceServers': const []},
             'MEDIA_WATCH' => {
@@ -1164,14 +1177,16 @@ void main() {
                         audio: AudioService(gateway: _FakeAudioGateway()),
                       );
                       addTearDown(previous.dispose);
-                      nav.push(MaterialPageRoute<void>(
-                        builder: (_) => RoomWaitingScreen(
-                          controller: controller,
-                          initialPreview: lookup.preview,
-                          isHostFlow: false,
-                          mediaController: previous,
+                      nav.push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => RoomWaitingScreen(
+                            controller: controller,
+                            initialPreview: lookup.preview,
+                            isHostFlow: false,
+                            mediaController: previous,
+                          ),
                         ),
-                      ));
+                      );
                     }
                     nav.push(
                       MaterialPageRoute<void>(
@@ -1217,6 +1232,9 @@ void main() {
         // Bấm Vào phòng -> chuyển giao nguyên phiên MediaController sang MeetingScreen
         await t.tap(find.text('Vào phòng'));
         await t.pumpAndSettle();
+        final join = signal.sent.singleWhere((r) => r.type == 'JOIN_ROOM');
+        expect(join.body['mic'], isTrue);
+        expect(join.body['camera'], isTrue);
         expect(find.byType(MeetingScreen, skipOffstage: false), findsOneWidget);
         expect(find.byTooltip('Đang bật loa ngoài'), findsOneWidget);
 
@@ -1234,11 +1252,16 @@ void main() {
 
         final stopsBeforeExit = camGw.stopCount;
         if (duplicate) {
-          expect(find.byType(RoomWaitingScreen, skipOffstage: false), findsNWidgets(2));
-          unawaited(showDialog<void>(
-            context: t.element(find.byType(MeetingScreen)),
-            builder: (_) => const AlertDialog(content: Text('Đang mở')),
-          ));
+          expect(
+            find.byType(RoomWaitingScreen, skipOffstage: false),
+            findsNWidgets(2),
+          );
+          unawaited(
+            showDialog<void>(
+              context: t.element(find.byType(MeetingScreen)),
+              builder: (_) => const AlertDialog(content: Text('Đang mở')),
+            ),
+          );
           await t.pumpAndSettle();
           signal.emit('ROOM_CLOSED', const {}, roomId: 'r_other');
           await t.pumpAndSettle();
@@ -1260,7 +1283,9 @@ void main() {
           expect(roomSession.phase, RoomSessionPhase.closed);
           expect(roomSession.lastError?.code, scenario);
         } else {
-          signal.emit('ROOM_CLOSED', const {'reason': 'PHONG_DONG'}, roomId: 'r_demo');
+          signal.emit('ROOM_CLOSED', const {
+            'reason': 'PHONG_DONG',
+          }, roomId: 'r_demo');
           signal.emit('ROOM_LEFT', const {}, roomId: 'r_demo');
           signal.emit('ROOM_CLOSED', const {}, roomId: 'r_demo');
         }
@@ -1268,7 +1293,10 @@ void main() {
 
         expect(t.takeException(), isNull);
         expect(find.byType(MeetingScreen, skipOffstage: false), findsNothing);
-        expect(find.byType(RoomWaitingScreen, skipOffstage: false), findsNothing);
+        expect(
+          find.byType(RoomWaitingScreen, skipOffstage: false),
+          findsNothing,
+        );
         expect(find.text('Đang mở'), findsNothing);
         final leaves = signal.sent.where((r) => r.type == 'LEAVE_ROOM');
         expect(leaves, hasLength(scenario == 'LEAVE_ROOM' ? 1 : 0));

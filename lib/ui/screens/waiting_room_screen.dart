@@ -157,8 +157,11 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
         return;
       }
       final message = switch (err?.code) {
-        'ROOM_CLOSED' when _roomSession.closedByHost => 'Chủ phòng đã kết thúc cuộc họp.',
-        'ROOM_CLOSED' || 'ROOM_NOT_ACTIVE' || 'ROOM_NOT_FOUND' => 'Phòng họp đã kết thúc.',
+        'ROOM_CLOSED' when _roomSession.closedByHost =>
+          'Chủ phòng đã kết thúc cuộc họp.',
+        'ROOM_CLOSED' ||
+        'ROOM_NOT_ACTIVE' ||
+        'ROOM_NOT_FOUND' => 'Phòng họp đã kết thúc.',
         'NOT_A_MEMBER' => 'Bạn không còn là thành viên của phòng họp.',
         null => 'Bạn đã rời phòng họp.',
         _ => RoomController.errorMessage(err!),
@@ -373,7 +376,9 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
           successorParticipantId: successorParticipantId,
         );
       } catch (error) {
-        snackMessage = RoomController.errorMessage(ApiException.transport(error));
+        snackMessage = RoomController.errorMessage(
+          ApiException.transport(error),
+        );
       }
     }
     await _media.releaseAll();
@@ -382,7 +387,9 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
     if (!mounted || waitingRoute == null || !waitingRoute.isActive) return;
     final navigator = Navigator.of(context);
     navigator.popUntil((route) => route == waitingRoute || route.isFirst);
-    if (!waitingRoute.isCurrent || waitingRoute.isFirst || !navigator.canPop()) {
+    if (!waitingRoute.isCurrent ||
+        waitingRoute.isFirst ||
+        !navigator.canPop()) {
       return;
     }
     if (snackMessage != null && snackMessage.isNotEmpty) {

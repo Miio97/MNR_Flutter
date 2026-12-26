@@ -97,7 +97,9 @@ class _MeetingScreenState extends State<MeetingScreen> {
         child: MeetingSheet(session: s, initial: panel),
       ),
     );
-    if (mounted && result != null && ModalRoute.of(context)?.isCurrent == true) {
+    if (mounted &&
+        result != null &&
+        ModalRoute.of(context)?.isCurrent == true) {
       Navigator.pop(context, result);
     }
   }

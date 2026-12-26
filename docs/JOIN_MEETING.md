@@ -8,7 +8,17 @@ Từ **Trang chủ → Tham gia**, dùng mã phòng đang mở hoặc liên kế
 
 `RoomWaitingScreen` cho phép cấp quyền riêng cho từng thiết bị. Xem trước không gửi video, âm thanh hay yêu cầu đăng ký nguồn. Sau khi được duyệt, `MeetingScreen` dùng lại `MediaController` và kích hoạt phát, nhận. Khi mất phiên, ứng dụng ngừng thu. Khi quay lại, người dùng chủ động bật thiết bị. Xem [kiểm thử](MEDIA_TESTING.md).
 
+## Khi cuộc họp kết thúc
+
+Ứng dụng chỉ mở một phòng chờ dù người dùng chạm thẻ phòng nhiều lần trong lúc tra cứu. Khi nhận `ROOM_CLOSED` hoặc `ROOM_LEFT` đúng phiên, ứng dụng dừng camera, micro, chia sẻ màn hình và WebRTC, đóng các hộp thoại của cuộc họp rồi quay lại màn hình đã mở phòng. Với `reason = PHONG_DONG`, người tham gia thấy thông báo **Chủ phòng đã kết thúc cuộc họp.** Sự kiện lặp và phản hồi cũ không được mở lại phiên hay đóng màn hình gốc.
+
+Nếu mất kết nối trong cuộc họp, ứng dụng dừng thu và thử khôi phục phiên khi có mạng. Nếu `RESUME_ROOM` trả về `ROOM_NOT_ACTIVE` hoặc `NOT_A_MEMBER`, ứng dụng thoát khỏi cuộc họp. Người còn chờ duyệt chỉ nhận được thông báo đóng ngay khi máy chủ gửi sự kiện cho họ.
+
+Để kiểm tra trên Android, dùng hai tài khoản thử. Cho thành viên chạm liên tiếp vào một thẻ phòng, vào họp, bật camera và micro rồi mở bảng **Rời phòng**. Cho chủ phòng kết thúc cuộc họp. Kiểm tra thành viên về sảnh đúng một lần, không còn thu hình hay âm thanh và có thể vào phòng khác. Lặp lại khi thành viên mất mạng, sau đó kết nối lại.
+
 ## Chạy trên Android
+
+Khi chạy kiểm thử tích hợp bằng `flutter test` trên Android, dùng máy ảo riêng cho kiểm thử. Flutter có thể gỡ ứng dụng sau khi chạy. Dùng `--no-uninstall` để giữ bản cài và kiểm tra `namespace` cùng `applicationId` đều trỏ tới ứng dụng thử. Ứng dụng chính tắt sao lưu Android nên gỡ ứng dụng sẽ xóa dữ liệu cục bộ.
 
 Muốn thử ngay giao diện trong phòng mà không đăng nhập, chạy `flutter run -t lib/meeting_preview.dart` rồi chọn loại phòng.
 
@@ -22,7 +32,7 @@ Tạo nhanh, tạo và mời, mở thẻ phòng, chọn lịch trên Trang chủ
 
 ## Dữ liệu thử
 
-Dùng mã MMR từ sảnh, lịch đã tải hoặc các mã mẫu bên dưới. Có thể dán liên kết dạng `https://minimeeting.app/j/MMR-ABCDEFGHJKLMNPQR` vào ô mã phòng. Liên kết chỉ được phân tích cục bộ.
+Dùng mã MMR từ sảnh, lịch đã tải hoặc các mã mẫu bên dưới. Trong ứng dụng chính, có thể dán liên kết dạng `https://minimeetingroom.duckdns.org/?room=MMR-ABCDEFGHJKLMNPQR` vào ô mã phòng. Bản mẫu riêng vẫn dùng `minimeeting.app/j/<mã>`. Liên kết chỉ được phân tích cục bộ.
 
 | Mã phòng | Tình huống |
 | --- | --- |

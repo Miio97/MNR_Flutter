@@ -14,11 +14,13 @@
 
 **Cài đặt → Trợ giúp và phản hồi** mở thẳng màn hình **Gửi và xem phản hồi** để báo lỗi, góp ý hoặc yêu cầu hỗ trợ bằng văn bản. Xem trạng thái và câu trả lời trong **Phản hồi đã gửi**. Xem [hợp đồng phản hồi qua WebSocket](docs/api/notification.md).
 
-Nếu dùng cấu hình Wi-Fi do backend tạo, chạy `flutter run --dart-define-from-file=../../config/mobile-wifi.json` trong thư mục chứa `pubspec.yaml`. Địa chỉ HTTPS và chứng chỉ công khai phải khớp với máy chủ hiện tại.
+Chạy `flutter run` để kết nối [máy chủ AWS](https://minimeetingroom.duckdns.org) qua HTTPS và WSS trên cổng 443. Không cần cùng Wi-Fi với Backend. Nếu trước đây chạy bằng `--dart-define-from-file`, hãy bỏ cấu hình LAN cũ và khởi chạy lại. Xem [cách đổi môi trường](docs/api/bridge.md).
 
 **[Khám phá](docs/EXPLORE.md)** dùng danh mục do Java công bố. Thử bộ lọc, nhãn dán và hình nền bằng camera, chọn **Áp dụng** rồi vào phòng bằng mã của máy chủ. Ứng dụng xử lý hình ảnh trên máy trước khi gửi tới người khác.
 
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
+
+Khi chủ phòng kết thúc cuộc họp, Android tự dừng media và trở về sảnh. Xem [cách kiểm tra khi đóng phòng và kết nối lại](docs/JOIN_MEETING.md#khi-cuộc-họp-kết-thúc). Chạy `flutter test test/room_flow_test.dart test/join_meeting_test.dart` để kiểm tra luồng này bằng dữ liệu mô phỏng.
 
 ### Xem phòng họp khi chưa có máy chủ
 
@@ -89,7 +91,7 @@ Mỗi nhóm phụ trách màn hình và các thành phần giao diện thuộc n
 | Vị trí | Trách nhiệm |
 |---|---|
 | [`lib/main.dart`](lib/main.dart) | Tạo một SessionService, cung cấp SessionScope, quản lý vòng đời ứng dụng và màn hình đầu tiên. |
-| [`lib/config.dart`](lib/config.dart) | HTTPS mặc định `https://192.168.1.37:9443`, WSS từ server, Origin, chứng chỉ công khai và tạo ID yêu cầu. |
+| [`lib/config.dart`](lib/config.dart) | HTTPS mặc định `https://minimeetingroom.duckdns.org`, WSS từ server, Origin, chứng chỉ công khai và tạo ID yêu cầu. |
 | [`android/`](android/) | Vỏ Flutter Android, Gradle, MediaPipe Tasks và [quyền hệ thống](android/app/src/main/AndroidManifest.xml). |
 | [`ios/`](ios/) | Vỏ ứng dụng iOS, Xcode, Swift và [Info.plist](ios/Runner/Info.plist). |
 | [`assets/images/`](assets/images/), [`icons/`](assets/icons/), [`fonts/`](assets/fonts/) | Tài nguyên ứng dụng đã khai báo theo thư mục. Khi có font, thêm tên họ và biến thể vào pubspec. |
@@ -232,7 +234,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 
 **Máy chủ thử nghiệm** — Xem [cấu hình Android, LAN, Radmin và VPS](docs/api/bridge.md). Kết nối WebRTC sẽ cần cấu hình ICE và địa chỉ SFU truy cập được từ điện thoại.
 
-**Nguồn đối chiếu trong repo MiniMeetingRoom.** [Bộ tài liệu API](docs/api/README.md) mô tả backend tại commit `5d0396f`. Khi tích hợp với bản khác, đối chiếu các thay đổi của server trước khi sửa model.
+[Bộ tài liệu API](docs/api/README.md) mô tả giao thức v1. Kiểm tra lại `/api/v1/config` khi đổi máy chủ hoặc cập nhật Backend.
 
 - `src/main/java/common/{auth,meeting,room,filetransfer}` định nghĩa dữ liệu chung. `server/api/ApiRouter.java` định tuyến HTTPS. `server/api/websocket/WebSignalServer.java` nhận WSS.
 - `src/main/java/server/signalingapi/{MeetingHandler,RoomChatStore,FileCatalog}.java` định nghĩa tên lệnh, phản hồi chat và danh sách tệp. `src/main/java/server/meeting/RoomCatalog.java` quản lý sự kiện sảnh.

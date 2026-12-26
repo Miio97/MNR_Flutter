@@ -130,32 +130,38 @@ Future<void> home(WidgetTester t) async {
 }
 
 void main() {
-  testWidgets('Chạm liên tiếp chỉ mở một phòng chờ, thoát xong có thể vào lại', (t) async {
-    await home(t);
-    final context = t.element(find.byType(HomeScreen));
-    Future<void> openRoom() => openRealJoinFlow(
-      context,
-      initialCode: 'MMR-ROOMFROMLOBBY',
-      autoLookup: true,
-    );
+  testWidgets(
+    'Chạm liên tiếp chỉ mở một phòng chờ, thoát xong có thể vào lại',
+    (t) async {
+      await home(t);
+      final context = t.element(find.byType(HomeScreen));
+      Future<void> openRoom() => openRealJoinFlow(
+        context,
+        initialCode: 'MMR-ROOMFROMLOBBY',
+        autoLookup: true,
+      );
 
-    final first = openRoom();
-    final second = openRoom();
-    await t.pumpAndSettle();
-    expect(find.byType(RoomWaitingScreen, skipOffstage: false), findsOneWidget);
-    await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    expect(find.byType(HomeScreen), findsOneWidget);
-    await Future.wait([first, second]);
+      final first = openRoom();
+      final second = openRoom();
+      await t.pumpAndSettle();
+      expect(
+        find.byType(RoomWaitingScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      await Future.wait([first, second]);
 
-    final next = openRoom();
-    await t.pumpAndSettle();
-    expect(find.byType(RoomWaitingScreen), findsOneWidget);
-    await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    await next;
-    expect(find.byType(HomeScreen), findsOneWidget);
-  });
+      final next = openRoom();
+      await t.pumpAndSettle();
+      expect(find.byType(RoomWaitingScreen), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await next;
+      expect(find.byType(HomeScreen), findsOneWidget);
+    },
+  );
 
   testWidgets('Phòng từ lịch có PIN phải qua xem trước và giữ mã lịch', (
     t,
