@@ -20,6 +20,8 @@ Chạy `flutter run` để kết nối [máy chủ AWS](https://minimeetingroom.
 
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
 
+[Trợ lý cuộc họp và Vosk tiếng Việt](docs/meeting-assistant.md) mô tả cách đóng gói mô hình và kiểm thử nhận diện cục bộ. Đây là kế hoạch cho Android. Bản Mobile hiện chưa tích hợp Vosk.
+
 Khi chủ phòng kết thúc cuộc họp, Android tự dừng media và trở về sảnh. Xem [cách kiểm tra khi đóng phòng và kết nối lại](docs/JOIN_MEETING.md#khi-cuộc-họp-kết-thúc). Chạy `flutter test test/room_flow_test.dart test/join_meeting_test.dart` để kiểm tra luồng này bằng dữ liệu mô phỏng.
 
 ### Xem phòng họp khi chưa có máy chủ
