@@ -53,6 +53,8 @@ flutter {
 }
 
 dependencies {
+    // Native recording taps the same WebRTC tracks as flutter_webrtc 1.8.0.
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

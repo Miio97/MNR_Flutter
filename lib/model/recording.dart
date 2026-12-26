@@ -1,6 +1,8 @@
 /// Model và tiện ích đặt tên, chuẩn hóa tìm kiếm cho bản ghi cuộc họp cục bộ.
 library;
 
+import 'dart:convert';
+
 /// Nguồn của video trong danh sách Bản ghi.
 enum RecordingSource {
   /// Video do ứng dụng quản lý trong thư mục riêng của tài khoản.
@@ -217,12 +219,19 @@ abstract final class RecordingFileName {
     var cleaned = raw.trim().replaceAll(_invalidChars, '_');
     cleaned = cleaned.replaceAll(RegExp(r'\s+'), ' ');
     cleaned = cleaned.replaceAll(_multiUnderscore, '_');
-    cleaned = cleaned.replaceAll(RegExp(r'^[._\s]+|[._\s]+$'), '');
+    cleaned = cleaned.replaceAll(RegExp(r'^[~._\s]+|[._\s]+$'), '');
     if (cleaned.isEmpty) return 'Cuộc họp';
-    if (cleaned.length > 80) {
-      cleaned = cleaned.substring(0, 80).trimRight();
+    // Android giới hạn tên tệp theo byte. Chừa chỗ cho mốc giờ, hậu tố
+    // trùng tên và đuôi tạm mà không cắt đôi ký tự Unicode của tên phòng.
+    final title = StringBuffer();
+    var bytes = 0;
+    for (final rune in cleaned.runes) {
+      final char = String.fromCharCode(rune);
+      bytes += utf8.encode(char).length;
+      if (bytes > 220 || title.length + char.length > 80) break;
+      title.write(char);
     }
-    return cleaned.isEmpty ? 'Cuộc họp' : cleaned;
+    return title.toString().trimRight();
   }
 
   static String build({

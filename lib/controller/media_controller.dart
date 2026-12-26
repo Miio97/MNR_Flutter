@@ -80,6 +80,8 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   bool get sharing => screen.active;
   bool usingTurn = false;
   RTCVideoRenderer? get remoteScreen => _rtc?.screen;
+  Iterable<ReceivedTrack> get receivedTracks =>
+      _rtc?.receivedTracks ?? const [];
   Future<void>? _joiningMedia;
   bool _micPending = false;
   int _cameraGeneration = 0;

@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Giao thức](api/media_webrtc.md) · [Khám phá](EXPLORE.md) · [Kiểm thử](MEDIA_TESTING.md)
 
-Android là nền tảng triển khai trước. Ứng dụng dùng Dart và một thư viện WebRTC là `flutter_webrtc` 1.8.0. Camera, bộ mã hóa, âm thanh và nhận diện vẫn cần các thư viện Android. `MainActivity` chỉ còn lớp Flutter mặc định. Chưa có bộ xử lý khung hình cho iOS.
+Android là nền tảng triển khai trước. Ứng dụng dùng Dart và `flutter_webrtc` 1.8.0. `MainActivity` đăng ký kênh điều khiển ghi hình, đọc thông tin MP4 và tạo ảnh xem trước. Chưa có bộ ghi hình cho iOS.
 
 ## Ai quản lý tài nguyên
 
@@ -23,6 +23,14 @@ Android là nền tảng triển khai trước. Ứng dụng dùng Dart và mộ
 3. Tạo PeerConnection cho từng nguồn. Gom đủ ICE trước khi gửi SDP qua WSS. Với SFU, bên gửi và bên nhận đều tạo offer. Với PERSONAL, bên phát gửi offer trực tiếp, bên nhận trả `DIRECT_ANSWER`. TURN dùng cấu hình máy chủ. SDP và thông tin đăng nhập TURN không được ghi vào log của ứng dụng.
 4. Lưới hiển thị đăng ký tối đa 12 camera từ xa, chọn lớp theo ô được ưu tiên và hủy theo lô tối đa 6 transport. Âm thanh và màn hình có danh sách đăng ký riêng. Android phát một lớp camera. Không yêu cầu simulcast khi chưa có nhiều lớp.
 5. Chủ phòng dừng loại nào thì ứng dụng dừng loại đó. Khi mất phiên, rời phòng hoặc đăng xuất, vô hiệu hóa kết quả đang chờ và đóng tài nguyên. Sau khi nối lại, người dùng chủ động bật thiết bị. Khi ứng dụng vào nền, camera dừng. Phiên chia sẻ màn hình đã được người dùng đồng ý có thể tiếp tục bằng dịch vụ Android.
+
+## Ghi hình cuộc họp
+
+- [LiveRecordingController](../lib/controller/live_recording_controller.dart) đồng bộ quyền và trạng thái qua [RecordingApi](../lib/api/recording_api.dart). Máy chủ xác nhận `RECORDING_START` trước khi thiết bị thu và phát `RECORDING_CHANGED` để các thành viên thấy chỉ báo. Cấp quyền chỉ mở nút ghi. Người được cấp quyền tự quyết định thời điểm bắt đầu.
+- [AndroidRoomCapture](../lib/services/recording_capture.dart) gửi mã định danh các track WebRTC đang hoạt động qua `mmr/room_recorder`. [MeetingRecorder](../android/app/src/main/kotlin/com/minimeeting/mnr_flutter/MeetingRecorder.kt) gắn bộ nhận khung hình và âm thanh vào chính các track này. Giữ phiên bản WebRTC Android trong Gradle khớp với phiên bản mà plugin sử dụng.
+- Video ưu tiên màn hình chia sẻ rồi đến lưới camera đang nhận và camera của mình nếu bật. Khi chỉ có âm thanh, video hiển thị tên phòng và danh sách thành viên. Âm thanh gồm các track tiếng đang nhận và micro cục bộ khi bật. Bộ ghi không tự mở camera, micro hoặc quay giao diện điện thoại.
+- `RoomMp4` dùng MediaCodec và MediaMuxer để ghi H.264 1280×720, tối đa khoảng 15 khung hình/giây và AAC mono 48 kHz. Khi tạm dừng, bộ ghi ngắt các nguồn và loại thời gian nghỉ khỏi video. Sau khi mất kết nối, ứng dụng không tự ghi lại.
+- [RecordingService](../lib/services/recording_service.dart) tạo tệp ẩn trong vùng lưu trữ riêng theo máy chủ và tài khoản. Sau khi đóng MP4, dịch vụ kiểm tra kích thước hình và thời lượng trước khi chuyển tệp vào thư viện. Video ở trên thiết bị ghi, máy chủ chỉ quản lý quyền và trạng thái.
 
 ## Đường đi của hình ảnh
 

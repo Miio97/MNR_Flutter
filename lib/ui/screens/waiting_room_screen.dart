@@ -288,7 +288,8 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
     final title = room?.name ?? _roomTitle;
     final code = room?.joinCode ?? _joinCode;
     final rType = room?.roomType ?? _roomType;
-    final user = HomeScope.maybeOf(context)?.account.user;
+    final home = HomeScope.maybeOf(context);
+    final user = home?.account.user;
 
     // Dùng lại camera và renderer của phòng chờ.
     // và không chặn chuyển màn hình bởi các yêu cầu ICE_CONFIG / MEDIA_WATCH trên mạng chậm.
@@ -305,6 +306,7 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
           initialMic: _media.micEnabled,
           initialCamera: _media.cameraEnabled,
           roomSession: _roomSession,
+          recordingLibrary: home?.recording,
           media: _media,
         ),
       ),

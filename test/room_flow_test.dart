@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -522,6 +523,10 @@ void main() {
             ],
             'unread': 1,
           };
+        }
+        if (type == 'GET_ADMISSION_VIEW') {
+          final file = File('docs/api/examples/responses/ws-admission.json');
+          return jsonDecode(file.readAsStringSync())['body'] as JsonMap;
         }
         expect(type, 'JOIN_ROOM');
         expect(roomId, 'r_demo');

@@ -325,6 +325,126 @@ void main() {
     );
   });
 
+  group('Ghi hình trực tiếp vào thư viện', () {
+    final config = AppConfig();
+    late Directory directory;
+    late RecordingService service;
+    late RecordingController recordings;
+    late SessionService session;
+
+    setUp(() async {
+      directory = await Directory.systemTemp.createTemp('mmr_live_capture_');
+      service = RecordingService(
+        config,
+        baseDirectoryProvider: () async => directory,
+        mediaProbe: const _FakeMediaProbe(createThumbnail: true),
+      );
+      session = _createMockSession(config);
+      await _signInUser(session, id: 7, username: 'u7', displayName: 'Mai');
+      recordings = RecordingController(session: session, service: service);
+      await recordings.refresh();
+    });
+
+    tearDown(() async {
+      recordings.dispose();
+      session.dispose();
+      service.dispose();
+      await directory.delete(recursive: true);
+    });
+
+    Future<RecordingDraft> prepare() => recordings.prepareCapture(
+      meetingName: 'Họp nhóm',
+      meetingId: 'r_live',
+      recordedAt: DateTime(2026, 12, 25, 12, 34, 56),
+    );
+
+    test(
+      'Ẩn tệp đang ghi, dừng hai lần chỉ tạo một mục và tự tải lại',
+      () async {
+        final draft = await prepare();
+        expect(await File(draft.path).length(), 0);
+        await sampleMp4File.copy(draft.path);
+        final secondService = RecordingService(
+          config,
+          baseDirectoryProvider: () async => directory,
+          mediaProbe: const _FakeMediaProbe(),
+        );
+        addTearDown(secondService.dispose);
+        expect(await secondService.loadRecordings(7), isEmpty);
+        final updated = Completer<void>();
+        recordings.addListener(() {
+          if (recordings.managedCount == 1 && !updated.isCompleted) {
+            updated.complete();
+          }
+        });
+        final results = await Future.wait([draft.complete(), draft.complete()]);
+        await updated.future.timeout(const Duration(seconds: 5));
+        await draft.discard();
+        final saved = recordings.allRecordings.single;
+        expect(results.map((e) => e.id), everyElement(saved.id));
+        expect(saved.meetingId, 'r_live');
+        expect(saved.meetingName, 'Họp nhóm');
+        expect(saved.fileName, 'Họp nhóm_20261225_123456_000.mp4');
+        expect(saved.duration, const Duration(seconds: 3));
+        expect(saved.resolutionLabel, '640×360');
+        expect(File(saved.thumbnailPath!).existsSync(), isTrue);
+        expect(File(draft.path).existsSync(), isFalse);
+        expect(File(saved.filePath).lengthSync(), sampleMp4File.lengthSync());
+        final reloaded = await secondService.loadRecordings(7);
+        expect(reloaded.single.id, saved.id);
+        expect(reloaded.single.meetingId, 'r_live');
+      },
+    );
+
+    test('Hủy hoặc tệp dở không để lại video trong thư viện', () async {
+      final cancelled = await prepare();
+      await cancelled.discard();
+      await cancelled.discard();
+      await expectLater(
+        cancelled.complete(),
+        throwsA(isA<RecordingException>()),
+      );
+      final invalid = await prepare();
+      await File(invalid.path).writeAsString('mp4 chưa hoàn tất');
+      await expectLater(
+        invalid.complete(),
+        throwsA(
+          isA<RecordingException>().having(
+            (e) => e.code,
+            'code',
+            RecordingErrorCode.corruptedVideo,
+          ),
+        ),
+      );
+      expect(File(invalid.path).parent.listSync(), isEmpty);
+      expect(await service.loadRecordings(7), isEmpty);
+    });
+
+    test('Đổi tài khoản lúc dừng vẫn lưu cho đúng người bắt đầu', () async {
+      final draft = await prepare();
+      await sampleMp4File.copy(draft.path);
+      await session.logout();
+      await expectLater(prepare(), throwsA(isA<RecordingException>()));
+      await _signInUser(session, id: 8, username: 'u8', displayName: 'Nam');
+      final saved = await draft.complete();
+      await recordings.refresh();
+      expect(saved.ownerId, 7);
+      expect(recordings.activeUserId, 8);
+      expect(recordings.allRecordings, isEmpty);
+      expect((await service.loadRecordings(7)).single.id, saved.id);
+    });
+
+    test('Tên dài không tạo tệp bị ẩn hoặc vượt giới hạn Android', () {
+      final name = RecordingFileName.build(
+        meetingName: '~${'ộ' * 79}😀',
+        recordedAt: DateTime(2026, 12, 25),
+        collisionIndex: 999,
+      );
+      expect(name, startsWith('ộ'));
+      expect(utf8.encode(name).length, lessThanOrEqualTo(255));
+    });
+  });
+
   group('RecordingService & RecordingController (Dữ liệu cục bộ, Bảo mật, Vòng đời)', () {
     test('Đăng ký bản ghi hoàn tất không trùng lặp, bỏ qua file đang ghi dở và giữ dữ liệu sau khởi động lại', () async {
       final tempDir = await Directory.systemTemp.createTemp('mmr_rec_persist_');

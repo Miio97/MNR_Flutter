@@ -42,8 +42,17 @@ extension _Tools on _SheetState {
                     },
                   ),
             ]),
-            if (s.isHost && (!s.isLiveRoom || s.waiting.isNotEmpty))
-              waitingRow(),
+            if (s.game != null && widget.onOpenGame != null)
+              row(
+                'Mini Game',
+                'Vòng quay, đua vịt và roulette',
+                leading: const Icon(Icons.sports_esports_rounded, color: mint),
+                tap: () {
+                  close();
+                  widget.onOpenGame!();
+                },
+              ),
+            if (s.isHost) waitingRow(),
           ],
           inviteButton(secondary: true),
         );
@@ -138,47 +147,7 @@ extension _Tools on _SheetState {
       case Panel.background:
         return effects();
       case Panel.record:
-        return (
-          [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: box(dangerTint, 16, dangerTint),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  glyph('10fffc05', 30, pink),
-                  label(
-                    s.recording ? 'Đang ghi hình mẫu' : 'Sẵn sàng ghi hình',
-                    color: pink,
-                    bold: true,
-                    size: 18,
-                  ),
-                  label('Chưa có bản ghi cho cuộc họp này.'),
-                ],
-              ),
-            ),
-            row(
-              'Lưu vào Bản ghi',
-              'Chỉ chủ phòng có thể quản lý bản ghi',
-              icon: '4ff40aa8',
-            ),
-            hint(
-              'Thông báo cho mọi người',
-              'Chỉ minh họa chỉ báo ghi hình trong phòng.',
-              '978f5cd4',
-            ),
-          ],
-          primaryButton(
-            s.recording ? 'Dừng ghi hình' : 'Bắt đầu ghi hình',
-            () {
-              s.update(() => s.recording = !s.recording);
-              close();
-            },
-            icon: 'e7ce778c',
-            danger: true,
-          ),
-        );
+        return liveRecordingPanel();
       case Panel.info:
         return (
           [
@@ -204,8 +173,7 @@ extension _Tools on _SheetState {
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    onPressed: () =>
-                        show('Mã mẫu ${s.code} · Không sao chép vào thiết bị.'),
+                    onPressed: s.code.isEmpty ? null : copyRoomCode,
                     icon: glyph('d3ccb2d1'),
                   ),
                 ],
@@ -213,7 +181,9 @@ extension _Tools on _SheetState {
             ),
             row(
               s.title,
-              '${s.demo.label} · Bắt đầu lúc ${s.startTime}',
+              s.isLiveRoom
+                  ? s.demo.label
+                  : '${s.demo.label} · Bắt đầu lúc ${s.startTime}',
               icon: '52aa9404',
             ),
             row(
@@ -221,14 +191,15 @@ extension _Tools on _SheetState {
               'Chủ phòng',
               icon: 'c8537c1f',
             ),
-            row(
-              s.approval ? 'Phòng chờ đang bật' : 'Phòng chờ đang tắt',
-              s.approval
-                  ? 'Yêu cầu chủ phòng phê duyệt'
-                  : 'Không yêu cầu phê duyệt',
-              icon: '5121705',
-              end: badge(s.approval ? 'Đang bật' : 'Đang tắt'),
-            ),
+            if (s.hasAdmissionView)
+              row(
+                s.approval ? 'Phòng chờ đang bật' : 'Phòng chờ đang tắt',
+                s.approval
+                    ? 'Yêu cầu chủ phòng phê duyệt'
+                    : 'Không yêu cầu phê duyệt',
+                icon: '5121705',
+                end: badge(s.approval ? 'Đang bật' : 'Đang tắt'),
+              ),
           ],
           inviteButton(),
         );

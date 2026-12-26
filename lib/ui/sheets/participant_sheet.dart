@@ -17,8 +17,7 @@ extension _Participants on _SheetState {
             prefixIcon: Center(widthFactor: 1, child: glyph('eb273da0', 16)),
           ),
         ),
-        if (s.isHost && query.isEmpty && (!s.isLiveRoom || s.waiting.isNotEmpty))
-          waitingRow(),
+        if (s.isHost && query.isEmpty) waitingRow(),
         if (people.isEmpty) label('Không tìm thấy thành viên', color: muted),
         SizedBox(
           height: people.isEmpty ? 0 : (people.length.clamp(1, 4) * 72.0),
@@ -51,9 +50,7 @@ extension _Participants on _SheetState {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 6,
                   children: [
-                    if (s.isLiveRoom &&
-                        s.isHost &&
-                        p.participantId != s.selfId)
+                    if (s.isLiveRoom && s.isHost && p.participantId != s.selfId)
                       Tooltip(
                         message: p.stickersAllowed
                             ? 'Cho phép nhãn dán: Bật'
@@ -65,8 +62,7 @@ extension _Participants on _SheetState {
                             materialTapTargetSize:
                                 MaterialTapTargetSize.shrinkWrap,
                             value: p.stickersAllowed,
-                            onChanged: (v) =>
-                                s.liveMedia?.setStickers(p.participantId, v),
+                            onChanged: (v) => setStickers(p, v),
                           ),
                         ),
                       ),

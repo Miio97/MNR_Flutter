@@ -30,6 +30,18 @@ Kiểm tra Android sau khi cài bản ký tương ứng bằng `adb shell pm get
 
 Tham khảo [Android App Links](https://developer.android.com/training/app-links/configure-assetlinks) và [Apple Associated Domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
 
+## Kiểm tra điều phối và Mini Game trên hai thiết bị
+
+Dùng hai tài khoản thử A và B trên cùng máy chủ. A tạo phòng họp nhóm và bật **Thêm → Cài đặt → Phòng chờ**.
+
+1. A sao chép mã từ **Thông tin phòng** và **Mời thành viên**. Hai mã phải trùng nhau. A gửi lời mời tới email của B và kiểm tra số lời mời đã gửi, số bị bỏ qua. B xem thông báo trong ứng dụng.
+2. B xin vào phòng. A chạm số người chờ trên thanh tiêu đề và từ chối. B xin lại bằng mã. A thử khóa phòng, kiểm tra nút **Cho vào** bị vô hiệu hóa, rồi mở khóa và duyệt. B chỉ xuất hiện trong danh sách thành viên khi đã vào phòng.
+3. B bật mic. A tắt mic B, kiểm tra B nhận thông báo và có thể bật lại. Lặp lại với **Tắt tiếng tất cả** và kiểm tra mic của A vẫn giữ nguyên. A thay đổi quyền nhãn dán của B trong **Phân quyền** và kiểm tra trên máy B.
+4. A chọn **Thêm → Mini Game → Mở trò chơi**. Thử từng trò với cả hai người, so sánh thứ tự người chơi và người thắng. Trong một vòng dài, cho B ngắt mạng rồi kết nối lại trước khi kết thúc. B phải thấy đúng tiến độ và không có quyền điều khiển.
+5. A chuyển quyền chủ phòng cho B. Kiểm tra các nút điều phối chuyển sang máy B. B chọn A trong **Mời ra khỏi phòng** và xác nhận. A phải thoát cuộc họp và thấy lý do.
+
+Có thể kiểm tra các hợp đồng và giao diện bằng `flutter test test/room_host_commands_test.dart test/game_controller_test.dart test/game_ui_test.dart`. Các ca này dùng phản hồi mô phỏng, không gửi lời mời thật.
+
 ## Khi cuộc họp kết thúc
 
 Ứng dụng chỉ mở một phòng chờ dù người dùng chạm thẻ phòng nhiều lần trong lúc tra cứu. Khi nhận `ROOM_CLOSED` hoặc `ROOM_LEFT` đúng phiên, ứng dụng dừng camera, micro, chia sẻ màn hình và WebRTC, đóng các hộp thoại của cuộc họp rồi quay lại màn hình đã mở phòng. Với `reason = PHONG_DONG`, người tham gia thấy thông báo **Chủ phòng đã kết thúc cuộc họp.** Sự kiện lặp và phản hồi cũ không được mở lại phiên hay đóng màn hình gốc.
