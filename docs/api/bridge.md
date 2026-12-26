@@ -18,9 +18,18 @@ HTTPS phục vụ đăng nhập và dữ liệu sảnh. WSS chuyển yêu cầu 
 | Lưu trữ | [StorageService](../../lib/services/storage_service.dart) | Token và mã thiết bị trong [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage), tùy chọn theo tài khoản trong [shared_preferences](https://pub.dev/packages/shared_preferences) |
 | Vòng đời | [main.dart](../../lib/main.dart) | Tạo một phiên ở gốc ứng dụng, xử lý nền và tiền cảnh, đóng khi dispose |
 
+## Kết nối AWS trên Android
+
+Từ thư mục chứa `pubspec.yaml`, chạy `flutter pub get` rồi `flutter run`. Khi đổi cấu hình, dừng ứng dụng và chạy lại hoặc build lại APK. Bản đã cài giữ cấu hình lúc build. Phiên và tùy chọn lưu theo máy chủ nên lần đầu chuyển từ LAN sang AWS cần đăng nhập lại.
+
+1. Kiểm tra [health](https://minimeetingroom.duckdns.org/api/v1/health) trả về `status=ok`, `protocolVersion=1`. Mở [config](https://minimeetingroom.duckdns.org/api/v1/config) và kiểm tra `signalingUrl` là `wss://minimeetingroom.duckdns.org/signaling`.
+2. `ApiClient` ghép đường dẫn tương đối vào `/api/v1/`. Ví dụ đăng nhập dùng `POST https://minimeetingroom.duckdns.org/api/v1/auth`. Sau đăng nhập, `SessionService` lấy cấu hình rồi mở WSS với Origin `https://minimeetingroom.duckdns.org`.
+3. HTTPS và WSS đi qua Caddy trên cổng 443. Dùng kho chứng chỉ hệ thống, bỏ các tham số LAN gồm `TLS_CERT_BASE64`, `WEB_ORIGIN` và `SIGNALING_URL`. Nếu dùng file riêng, chỉ cần `{"API_BASE_URL":"https://minimeetingroom.duckdns.org"}`.
+4. Thử dán liên kết mời dạng `https://minimeetingroom.duckdns.org/?room=MMR-ABCDEFGHJKLMNPQR`. Dùng mã phòng thật khi kiểm tra cuộc họp. [WebRTC](media_webrtc.md) nhận danh sách ICE từ Backend sau xác thực.
+
 ## Chạy local trên Android
 
-Cấu hình Dart hiện mặc định dùng `https://192.168.1.37:9443`. Dùng địa chỉ máy chủ thực tế trên LAN và kiểm tra URL WSS mà Java trả về. Ví dụ dưới dành cho trường hợp **Java lắng nghe trên loopback** và chứng chỉ hợp lệ với `127.0.0.1`. Không chạy thêm backend nếu máy đã mở dịch vụ.
+Chỉ dùng các bước dưới đây khi cần kết nối Java trên máy phát triển. Ví dụ giả định Java lắng nghe trên loopback và chứng chỉ hợp lệ với `127.0.0.1`.
 
 Mở PowerShell ở thư mục chứa `pubspec.yaml`. Nếu chỉ clone repo Flutter, sửa `$cerPath` trỏ tới chứng chỉ **công khai** được quản trị viên cung cấp và đối chiếu với chứng chỉ do gateway sử dụng. Lệnh dưới đây giả định bố cục repo lồng hiện tại. Kiểm tra mã thiết bị trong `flutter devices`.
 
@@ -47,22 +56,22 @@ flutter run -d $device --dart-define=API_BASE_URL=https://127.0.0.1:9443 --dart-
 
 Mở ứng dụng lần đầu sẽ thấy màn hình đăng nhập. Nếu chưa có token, `restore()` kết thúc cục bộ. Để thử kết nối với Java, dùng tên đăng nhập và mật khẩu của tài khoản thử. Chọn **Lưu tài khoản** để thử mở lại ứng dụng hoặc dùng **Đổi tài khoản** rồi chọn một phiên đã lưu. Ứng dụng chỉ nhận phiên sau khi Java xác nhận `RESUME_SESSION`. Mật khẩu và OTP không được ghi vào kho phiên.
 
-## Điện thoại thật, LAN, Radmin và VPS
+## Ghi đè cấu hình cho LAN và Radmin
 
-Khi máy tính và điện thoại dùng chung Wi-Fi, chạy `flutter run --dart-define-from-file=../../config/mobile-wifi.json` từ thư mục chứa `pubspec.yaml`. Nếu dùng bản sao `local.env.json` ở thư mục này, chạy `flutter run --dart-define-from-file=local.env.json`. Khi IP máy chủ đổi, cập nhật cả địa chỉ và chứng chỉ trong bản sao.
+Khi cần thử qua Wi-Fi, dùng `flutter run --dart-define-from-file=../../config/mobile-wifi.json` nếu đã tạo tệp cho LAN. Có thể dùng `--dart-define-from-file=local.env.json` với một bản cấu hình riêng. Kiểm tra địa chỉ và chứng chỉ trước khi chạy.
 
 Giữ giá trị `TLS_CERT_BASE64` trên **một dòng**. Ký tự xuống dòng (kể cả `\n` trong chuỗi JSON) có thể làm trình biên dịch Dart dừng với lỗi `The Dart compiler exited unexpectedly` hoặc `Target kernel_snapshot_program failed`. Có thể tạo lại giá trị này bằng `[Convert]::ToBase64String($public.RawData)` như ví dụ PowerShell ở trên.
 
 | Biến `--dart-define` | Giá trị |
 |---|---|
-| `API_BASE_URL` | Mặc định `https://192.168.1.37:9443`. Chỉ truyền địa chỉ gốc, bỏ `/api/v1` |
+| `API_BASE_URL` | Mặc định `https://minimeetingroom.duckdns.org`. Chỉ truyền địa chỉ gốc, bỏ `/api/v1` |
 | `WEB_ORIGIN` | Mặc định theo API_BASE_URL. Phải có trong danh sách `web.origins` của Java |
 | `SIGNALING_URL` | Thông thường lấy từ `GET /api/v1/config`. Nếu WSS ở host khác, khai báo tường minh địa chỉ tin cậy dạng `wss://host:9444/signaling` |
 | `TLS_CERT_BASE64` | Chứng chỉ X.509 công khai ở dạng DER mã hóa Base64 cho môi trường nội bộ. Bỏ trống khi dùng chứng chỉ được hệ điều hành tin cậy |
 
 1. Mạng LAN hoặc Radmin cần có đường đi thực tế từ điện thoại đến máy chủ. Chỉ việc máy chủ có IP Radmin chưa bảo đảm điện thoại truy cập được. Backend đang bind loopback nên bản local hiện tại chỉ dùng trực tiếp qua máy đó hoặc chuyển tiếp cổng.
-2. Trước khi mở dịch vụ cho máy khác, quản trị viên kiểm tra `web.bind`, `web.port`, `web.ws.port`, `web.origins`, `web.signaling.url`, chứng chỉ có SAN đúng địa chỉ và tường lửa giới hạn trong mạng cần dùng. Biến môi trường tương ứng là `MMR_WEB_BIND`, `MMR_WEB_PORT`, `MMR_WEB_WS_PORT`, `MMR_WEB_ORIGINS`, `MMR_WEB_SIGNALING_URL`. Giữ các Origin mà Web đang dùng. Chỉ dẫn này chưa áp dụng lên cấu hình thực tế.
-3. Với HTTPS và WSS cùng máy, ví dụ khi định tuyến và chứng chỉ đã đúng, có thể chạy `flutter run --dart-define=API_BASE_URL=https://26.10.177.30:9443 "--dart-define=TLS_CERT_BASE64=$cert"`. Đổi IP theo môi trường LAN. Với VPS có tên miền và chứng chỉ công khai hợp lệ, ví dụ `flutter run --dart-define=API_BASE_URL=https://meet.example.org`, proxy cần chuyển cả `/api/v1/` và WebSocket `/signaling` tới Java.
+2. Trước khi mở dịch vụ cho máy khác, quản trị viên kiểm tra `web.bind`, `web.port`, `web.ws.port`, `web.origins`, `web.signaling.url`, chứng chỉ có SAN đúng địa chỉ và tường lửa giới hạn trong mạng cần dùng. Biến môi trường tương ứng là `MMR_WEB_BIND`, `MMR_WEB_PORT`, `MMR_WEB_WS_PORT`, `MMR_WEB_ORIGINS`, `MMR_WEB_SIGNALING_URL`. Giữ các Origin mà Web đang dùng.
+3. Với LAN, kiểm tra `signalingUrl` do máy chủ nội bộ trả về và dùng chứng chỉ công khai đúng với cả hai kết nối. Bỏ các tham số ghi đè để quay lại AWS.
 4. Thử riêng quyền thiết bị và đường truyền WebRTC theo [ma trận kiểm thử Android](../MEDIA_TESTING.md). HTTPS và WSS thành công chỉ xác nhận kênh điều khiển. Chưa nghiệm thu iOS.
 
 ## Cách nối một chức năng vào ứng dụng

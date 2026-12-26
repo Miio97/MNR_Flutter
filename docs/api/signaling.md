@@ -4,9 +4,9 @@
 
 ## Mở kết nối
 
-1. Dùng `GET /api/v1/config` để lấy [signalingUrl](examples/responses/http-config.json). Kiểm tra đây là địa chỉ máy thử nghiệm tin cậy mà điện thoại truy cập được. Đường dẫn chính xác là `/signaling`, mặc định WSS 9444. Giữ kiểm tra chứng chỉ TLS.
+1. Dùng `GET /api/v1/config` để lấy [signalingUrl](examples/responses/http-config.json). Kiểm tra đây là địa chỉ máy thử nghiệm tin cậy mà điện thoại truy cập được. Đường dẫn chính xác là `/signaling`, trên AWS là `wss://minimeetingroom.duckdns.org/signaling` qua cổng 443. Giữ kiểm tra chứng chỉ TLS.
 2. Khi bắt tay, gửi header `Origin` khớp hoàn toàn một origin trong `web.origins`. Giá trị gồm giao thức HTTP(S), host và cổng nếu có, không có dấu / cuối. Với Flutter native cần cấu hình header này. Java kiểm tra cả khi kết nối từ thiết bị thật. Không truyền token qua query.
-3. Đợi [SERVER_WELCOME](examples/responses/ws-welcome.json). Lưu `serverEpoch, connectionId, generation` ở đỉnh và `body.maxFrameBytes, protocolVersion, rtcFiles, serverFiles, effectCatalog`. Mẫu rút gọn danh mục hiệu ứng.
+3. Đợi [SERVER_WELCOME](examples/responses/ws-welcome.json). Lưu `serverEpoch, connectionId, generation` ở đỉnh và `body.maxFrameBytes, protocolVersion, rtcFiles, serverFiles, fileBackup, effectCatalog`. Mẫu rút gọn danh mục hiệu ứng.
 4. Gửi [AUTHENTICATE](examples/requests/ws-authenticate.json) với token hiện hành trong body. [AUTHENTICATED](examples/responses/ws-authenticate.json) trả `expiresAt, selfDisplayName`. Chỉ đăng ký watch sau bước này. Mỗi socket chỉ xác thực một lần.
 5. Tham chiếu Flutter Web gửi `HEARTBEAT` với `{}` mỗi 7 giây, chờ `HEARTBEAT_ACK`. Đây là nhịp của client. Heartbeat được xử lý trước kiểm tra đăng nhập, nên ACK này không xác nhận phiên. Hủy timer khi đóng socket.
 
