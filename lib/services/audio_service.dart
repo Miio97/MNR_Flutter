@@ -95,25 +95,25 @@ final class _WebRtcAudioGateway implements AudioRoutingGateway {
     if (_isHeadlessTest) return null;
     if (deviceId != null && deviceId.isNotEmpty) {
       await selectAudioInput(deviceId);
-      try {
-        return await navigator.mediaDevices.getUserMedia({
-          'video': false,
-          'audio': {
-            'deviceId': {'exact': deviceId},
-          },
-        });
-      } catch (_) {
-        return navigator.mediaDevices.getUserMedia({
-          'video': false,
-          'audio': {
-            'optional': [
-              {'sourceId': deviceId},
-            ],
-          },
-        });
-      }
     }
-    return navigator.mediaDevices.getUserMedia({'video': false, 'audio': true});
+    // Trên Android/iOS, Helper.selectAudioInput định tuyến đầu thu phần cứng
+    // ('microphone-bottom', 'bluetooth', 'wired-headset'). Không truyền mã định tuyến
+    // giả này vào deviceId exact của getUserMedia để tránh lỗi mở luồng thu âm.
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        'video': false,
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+      });
+    } catch (_) {
+      return navigator.mediaDevices.getUserMedia({
+        'video': false,
+        'audio': true,
+      });
+    }
   }
 
   @override

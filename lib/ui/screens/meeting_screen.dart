@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../controller/chat_controller.dart';
+import '../../controller/file_controller.dart';
 import '../../controller/media_controller.dart';
 import '../../controller/live_recording_controller.dart';
 import '../../controller/recording_controller.dart';
@@ -14,6 +16,7 @@ import '../components/meeting_toolbar.dart';
 import '../components/meeting_widgets.dart';
 import '../components/video_grid.dart';
 import '../dialogs/permission_dialog.dart';
+import '../overlays/chat_file_drawer.dart';
 import '../overlays/game_overlay.dart';
 import '../overlays/reaction_overlay.dart';
 import '../overlays/reconnect_overlay.dart';
@@ -34,6 +37,8 @@ class MeetingScreen extends StatefulWidget {
     this.initialCamera,
     this.roomSession,
     this.media,
+    this.chatController,
+    this.fileController,
     this.recordingLibrary,
   });
 
@@ -46,6 +51,8 @@ class MeetingScreen extends StatefulWidget {
   final bool? initialMic, initialCamera;
   final RoomSessionService? roomSession;
   final MediaController? media;
+  final ChatController? chatController;
+  final FileController? fileController;
   final RecordingController? recordingLibrary;
 
   @override
@@ -84,9 +91,11 @@ class _MeetingScreenState extends State<MeetingScreen> {
     liveRecording: _recording,
   );
 
-  late final Listenable _listenable = widget.media != null
-      ? Listenable.merge([s, widget.media!])
-      : s;
+  late final ChatController _chat;
+  late final bool _ownsChat;
+  late final FileController _files;
+  late final bool _ownsFiles;
+  late final Listenable _listenable;
 
   @override
   void initState() {
@@ -101,6 +110,20 @@ class _MeetingScreenState extends State<MeetingScreen> {
         library: library,
       )..addListener(_onRecordingChanged);
     }
+
+    _ownsChat = widget.chatController == null;
+    _chat =
+        widget.chatController ?? ChatController(roomSession: widget.roomSession);
+    _ownsFiles = widget.fileController == null;
+    _files =
+        widget.fileController ?? FileController(roomSession: widget.roomSession);
+
+    _listenable = Listenable.merge([
+      s,
+      _chat,
+      _files,
+      ?widget.media,
+    ]);
     if (widget.media == null &&
         (widget.initialMic != null || widget.initialCamera != null)) {
       s.media(mic: widget.initialMic, camera: widget.initialCamera);
@@ -109,10 +132,22 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
   @override
   void dispose() {
+    if (_ownsChat) _chat.dispose();
+    if (_ownsFiles) _files.dispose();
     s.dispose();
     _recording?.removeListener(_onRecordingChanged);
     _recording?.dispose();
     super.dispose();
+  }
+
+  Future<void> _openSideDrawer(ChatFileTab tab) async {
+    await showChatFileDrawer(
+      context,
+      chatController: _chat,
+      fileController: _files,
+      initialTab: tab,
+      canChat: s.can(Panel.chat),
+    );
   }
 
   void _openGame() {
@@ -133,6 +168,14 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
   Future<void> open(Panel panel) async {
     if (!s.can(panel)) return;
+    if (panel == Panel.chat) {
+      await _openSideDrawer(ChatFileTab.chat);
+      return;
+    }
+    if (panel == Panel.files) {
+      await _openSideDrawer(ChatFileTab.files);
+      return;
+    }
     final live = widget.media;
     if (live != null &&
         (panel == Panel.effects ||
@@ -149,7 +192,20 @@ class _MeetingScreenState extends State<MeetingScreen> {
       barrierColor: const Color(0x660f2427),
       builder: (_) => Theme(
         data: meetingTheme(),
-        child: MeetingSheet(session: s, initial: panel, onOpenGame: _openGame),
+        child: MeetingSheet(
+          session: s,
+          initial: panel,
+          onOpenGame: _openGame,
+          onOpenSidePanel: (sidePanel) {
+            unawaited(
+              _openSideDrawer(
+                sidePanel == Panel.files
+                    ? ChatFileTab.files
+                    : ChatFileTab.chat,
+              ),
+            );
+          },
+        ),
       ),
     );
     if (mounted &&
@@ -254,8 +310,9 @@ class _MeetingScreenState extends State<MeetingScreen> {
                   onContinue: s.continuePreview,
                 );
               }
-              final wide =
-                  MediaQuery.orientationOf(context) == Orientation.landscape;
+              final screenSize = MediaQuery.sizeOf(context);
+              final wide = screenSize.width > screenSize.height;
+              final horizontalPad = screenSize.width < 360 ? 8.0 : 16.0;
               final overlay =
                   wide && s.demo.type == RoomType.meeting && !s.sharing;
               final micOn = widget.media != null
@@ -271,12 +328,14 @@ class _MeetingScreenState extends State<MeetingScreen> {
                 onCamera: () => toggle(false),
                 open: open,
                 wide: wide,
+                unreadChat: _chat.unreadCount,
+                unreadFiles: _files.unreadCount,
               );
               return Padding(
                 padding: EdgeInsets.fromLTRB(
-                  16,
+                  horizontalPad,
                   wide ? 2 : 10,
-                  16,
+                  horizontalPad,
                   wide ? 4 : 12,
                 ),
                 child: Column(

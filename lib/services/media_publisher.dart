@@ -5,9 +5,16 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../api/media_api.dart';
 
 /// The signaling server expects a single complete description, no trickle ICE.
+/// Trên điện thoại thật có nhiều giao diện mạng (4G/Wi-Fi/IPv6), WebRTC có thể
+/// giữ trạng thái Gathering >12s dù đã thu thập xong các candidate khả dụng.
+/// Chốt SDP ngay khi Complete hoặc sau cửa sổ ổn định candidate / tối đa 4 giây.
 Future<String> completeSdp(RTCPeerConnection pc, {bool answer = false}) async {
   final gathered = Completer<void>();
+  Timer? settleTimer;
   final previous = pc.onIceGatheringState;
+  Function(RTCIceCandidate)? previousCandidate;
+  var hookedCandidate = false;
+
   pc.onIceGatheringState = (state) {
     previous?.call(state);
     if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
@@ -15,20 +22,51 @@ Future<String> completeSdp(RTCPeerConnection pc, {bool answer = false}) async {
       gathered.complete();
     }
   };
+
+  try {
+    previousCandidate = pc.onIceCandidate;
+    pc.onIceCandidate = (candidate) {
+      previousCandidate?.call(candidate);
+      final raw = candidate.candidate;
+      if (raw == null || raw.isEmpty) {
+        if (!gathered.isCompleted) gathered.complete();
+        return;
+      }
+      settleTimer?.cancel();
+      settleTimer = Timer(const Duration(milliseconds: 1100), () {
+        if (!gathered.isCompleted) gathered.complete();
+      });
+    };
+    hookedCandidate = true;
+  } on Object {
+    // Các đối tượng Fake trong bài kiểm thử đơn vị có thể không cài đặt onIceCandidate.
+  }
+
   try {
     final desc = answer ? await pc.createAnswer() : await pc.createOffer();
     await pc.setLocalDescription(desc);
     if (pc.iceGatheringState !=
         RTCIceGatheringState.RTCIceGatheringStateComplete) {
-      await gathered.future.timeout(const Duration(seconds: 12));
+      await gathered.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () {},
+      );
     }
-    final sdp = (await pc.getLocalDescription())?.sdp;
+    final sdp = (await pc.getLocalDescription())?.sdp ?? desc.sdp;
     if (sdp == null || sdp.isEmpty || sdp.length > 110000) {
       throw StateError('Invalid local SDP');
     }
     return sdp;
   } finally {
+    settleTimer?.cancel();
     pc.onIceGatheringState = previous;
+    if (hookedCandidate) {
+      try {
+        pc.onIceCandidate = previousCandidate;
+      } on Object {
+        // Fake trong kiểm thử có thể không hỗ trợ gán lại onIceCandidate.
+      }
+    }
   }
 }
 

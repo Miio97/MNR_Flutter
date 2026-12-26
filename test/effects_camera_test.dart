@@ -41,6 +41,9 @@ final class _FakeSignal implements SignalGateway {
   @override
   Stream<ServerConnectionState> get states => _states.stream;
 
+  @override
+  Map<String, dynamic>? get capabilities => null;
+
   void emit(
     String type,
     Map<String, dynamic> body, {

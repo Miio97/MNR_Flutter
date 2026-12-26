@@ -256,6 +256,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     if (_closed) return;
     switch (m['event']) {
       case 'ready':
+        configured = true;
         _permission(me?.canUseStickers ?? true);
         _configure(force: true);
       case 'configured':
@@ -329,11 +330,9 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       if (joined && _roomMediaActive) {
         await _syncServerMediaState();
         await _ensureRtcJoined();
-        if (_rtc?.active != true) {
-          await _disableMic();
-          return MediaToggleOutcome.hardwareFailed;
+        if (_rtc?.active == true) {
+          await _publish('AUDIO');
         }
-        await _publish('AUDIO');
       }
       return audio.enabled
           ? MediaToggleOutcome.enabled
@@ -449,8 +448,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       await stop();
       return MediaToggleOutcome.disabled;
     }
-    if (_requestingCamera || effects.restoring || effects.choiceError != null) {
-      if (effects.choiceError != null) _fail(effects.choiceError!);
+    if (_requestingCamera) {
       return MediaToggleOutcome.hardwareFailed;
     }
     final generation = _cameraGeneration;
@@ -511,7 +509,11 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       _slider?.cancel();
-      await camera.configure(effects.recipe(preview: preview));
+      if (!effects.restoring && effects.choiceError == null) {
+        try {
+          await camera.configure(effects.recipe(preview: preview));
+        } catch (_) {}
+      }
       if (!_wantCamera || stale()) return MediaToggleOutcome.disabled;
       await camera.start(_front, deviceId: _selectedCameraDeviceId);
       if (stale()) return await completer.future;
@@ -662,7 +664,11 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     await audio.applyOutput();
     if (changedMode) {
       _slider?.cancel();
-      await camera.configure(effects.recipe(preview: false));
+      if (!effects.restoring && effects.choiceError == null) {
+        try {
+          await camera.configure(effects.recipe(preview: false));
+        } catch (_) {}
+      }
       _notify();
     }
     if (joined) {
@@ -725,9 +731,13 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       _activeRoomId = room.roomId;
       _rtc = WebRtcService(
         _createMediaApi(sig, room.roomId),
+        fetchHttpIce: session != null ? () => session!.api.get('ice') : null,
         onPublishError: _publishError,
         remoteGateway: _remoteVideoGateway,
-        onChanged: _notify,
+        onChanged: () {
+          unawaited(audio.applyOutput());
+          _notify();
+        },
         onReceiveError: (msg) {
           error = msg;
           _notify();
@@ -806,7 +816,8 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     CameraMessage body,
   ) {
     final activeId = roomSession?.room?.roomId ?? _activeRoomId;
-    if (_closed || activeId == null || roomId != activeId) return;
+    final eventRoomId = roomId ?? (body['roomId'] as String?);
+    if (_closed || activeId == null || eventRoomId != activeId) return;
     if (!joined) return;
 
     final selfId = roomSession?.selfParticipantId;

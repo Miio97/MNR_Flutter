@@ -27,6 +27,13 @@ extension _Tools on _SheetState {
                     id,
                     color,
                     () {
+                      if ((p == Panel.chat || p == Panel.files) &&
+                          widget.onOpenSidePanel != null) {
+                        final cb = widget.onOpenSidePanel!;
+                        Navigator.of(context).pop();
+                        cb(p);
+                        return;
+                      }
                       if (s.liveMedia != null &&
                           (p == Panel.effects ||
                               p == Panel.background ||

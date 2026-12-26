@@ -63,6 +63,8 @@ final class _Signal implements SignalGateway {
   bool get connected => state == ServerConnectionState.connected;
   @override
   Stream<ServerConnectionState> get states => _states.stream;
+  @override
+  JsonMap? get capabilities => null;
   void transition(ServerConnectionState next) => _states.add(state = next);
 
   @override
@@ -125,7 +127,9 @@ void main() {
     session = SessionService(
       AppConfig(baseUrl: 'https://demo.test:9443'),
       client: MockClient((request) async {
-        controls.add(request);
+        if (request.url.path == '/api/v1/room-control') {
+          controls.add(request);
+        }
         return http.Response(
           jsonEncode({
             'success': httpFailure == null,

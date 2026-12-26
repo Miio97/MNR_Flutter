@@ -45,6 +45,9 @@ final class _FakeRoomSignal implements SignalGateway {
   Stream<ServerConnectionState> get states => _states.stream;
 
   @override
+  Json? get capabilities => null;
+
+  @override
   StreamSubscription<SignalEvent> onEvent(
     String type,
     void Function(SignalEvent) handler, {

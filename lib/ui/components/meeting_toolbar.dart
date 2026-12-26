@@ -14,10 +14,16 @@ class MeetingToolbar extends StatelessWidget {
     required this.onCamera,
     required this.open,
     required this.wide,
+    this.unreadChat = 0,
+    this.unreadFiles = 0,
   });
+
   final bool mic, camera, wide;
   final VoidCallback onMic, onCamera;
   final ValueChanged<Panel> open;
+  final int unreadChat;
+  final int unreadFiles;
+
   @override
   Widget build(BuildContext context) {
     Widget button(
@@ -26,6 +32,7 @@ class MeetingToolbar extends StatelessWidget {
       VoidCallback tap, {
       bool? active,
       bool leave = false,
+      int badgeCount = 0,
     }) => Expanded(
       child: Semantics(
         button: true,
@@ -33,109 +40,162 @@ class MeetingToolbar extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: tap,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 3,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: box(
-                  leave
-                      ? pink
-                      : switch (active) {
-                          true => const Color(0xc8bcf2de),
-                          false => const Color(0xd6ffe6e9),
-                          null => const Color(0xa6ffffff),
-                        },
-                  16,
-                  const Color(0xc0ffffff),
-                ),
-                child: active == false
-                    ? Icon(
-                        title == 'Micrô'
-                            ? Icons.mic_off_outlined
-                            : Icons.videocam_off_outlined,
-                        size: 19,
-                        color: pink,
-                      )
-                    : glyph(
-                        icon,
-                        20,
-                        leave
-                            ? surface
-                            : active == true
-                            ? mint
-                            : ink,
-                      ),
-              ),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(title, style: type(10, ink, FontWeight.w600)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    const radius = BorderRadius.all(Radius.circular(28));
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x2119473f),
-            blurRadius: 22,
-            offset: Offset(0, 8),
-          ),
-          BoxShadow(
-            color: Color(0x1019473f),
-            blurRadius: 4,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            height: wide ? 68 : 78,
-            constraints: BoxConstraints(maxWidth: wide ? 350 : 460),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(color: const Color(0xe6ffffff), width: 1.4),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xe6ffffff),
-                  Color(0xbfe2f6ef),
-                  Color(0xcdecf5fb),
-                  Color(0xddffffff),
-                ],
-                stops: [0, .38, .76, 1],
-              ),
-            ),
-            child: Row(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 3,
               children: [
-                button('Micrô', 'fa12d9bd', onMic, active: mic),
-                button('Camera', '73f3c687', onCamera, active: camera),
-                button('Thành viên', '3b389fbb', () => open(Panel.members)),
-                button('Thêm', '11d31763', () => open(Panel.tools)),
-                button(
-                  'Rời phòng',
-                  '4e89ea9a',
-                  () => open(Panel.leave),
-                  leave: true,
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: box(
+                        leave
+                            ? pink
+                            : switch (active) {
+                                true => const Color(0xc8bcf2de),
+                                false => const Color(0xd6ffe6e9),
+                                null => const Color(0xa6ffffff),
+                              },
+                        15,
+                        const Color(0xc0ffffff),
+                      ),
+                      child: active == false
+                          ? Icon(
+                              title == 'Micrô'
+                                  ? Icons.mic_off_outlined
+                                  : Icons.videocam_off_outlined,
+                              size: 19,
+                              color: pink,
+                            )
+                          : glyph(
+                              icon,
+                              19,
+                              leave
+                                  ? surface
+                                  : active == true
+                                  ? mint
+                                  : ink,
+                            ),
+                    ),
+                    if (badgeCount > 0)
+                      Positioned(
+                        right: -3,
+                        top: -3,
+                        child: Container(
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 16,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: pink,
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(color: surface, width: 1.5),
+                          ),
+                          child: Text(
+                            badgeCount > 9 ? '9+' : '$badgeCount',
+                            style: type(9, surface, FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(title, style: type(10, ink, FontWeight.w600)),
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+
+    const radius = BorderRadius.all(Radius.circular(28));
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tight = constraints.maxWidth < 330;
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            borderRadius: radius,
+            boxShadow: [
+              BoxShadow(
+                color: Color(0x2119473f),
+                blurRadius: 22,
+                offset: Offset(0, 8),
+              ),
+              BoxShadow(
+                color: Color(0x1019473f),
+                blurRadius: 4,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              child: Container(
+                height: wide ? 68 : 78,
+                constraints: BoxConstraints(maxWidth: wide ? 430 : 490),
+                padding: EdgeInsets.symmetric(horizontal: tight ? 2 : 6),
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: const Color(0xe6ffffff),
+                    width: 1.4,
+                  ),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xe6ffffff),
+                      Color(0xbfe2f6ef),
+                      Color(0xcdecf5fb),
+                      Color(0xddffffff),
+                    ],
+                    stops: [0, .38, .76, 1],
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    button('Micrô', 'fa12d9bd', onMic, active: mic),
+                    button('Camera', '73f3c687', onCamera, active: camera),
+                    button(
+                      'Chat',
+                      '838cb49c',
+                      () => open(Panel.chat),
+                      badgeCount: unreadChat,
+                    ),
+                    button('Thành viên', '3b389fbb', () => open(Panel.members)),
+                    button(
+                      'Thêm',
+                      '11d31763',
+                      () => open(Panel.tools),
+                      badgeCount: unreadFiles,
+                    ),
+                    button(
+                      'Rời phòng',
+                      '4e89ea9a',
+                      () => open(Panel.leave),
+                      leave: true,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

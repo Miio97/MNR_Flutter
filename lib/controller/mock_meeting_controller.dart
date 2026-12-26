@@ -4,8 +4,6 @@ import 'package:flutter/foundation.dart';
 
 import '../api/api_exception.dart';
 import '../api/notification_api.dart';
-import '../model/meeting_file.dart';
-import '../model/message.dart';
 import '../model/participant.dart';
 import '../model/room.dart';
 import '../services/room_session_service.dart';
@@ -50,10 +48,7 @@ enum Scenario {
   disconnected('Mất kết nối'),
   reconnecting('Đang kết nối lại'),
   denied('Quyền thiết bị bị từ chối'),
-  waiting('Đang chờ duyệt'),
-  chatLoading('Chat đang tải'),
-  chatEmpty('Chat trống'),
-  chatError('Lỗi chat');
+  waiting('Đang chờ duyệt');
 
   const Scenario(this.label);
   final String label;
@@ -134,8 +129,6 @@ enum Panel {
 }
 
 enum MeetingExit { left, ended }
-
-enum FileStatus { ready, sending, failed, simulated }
 
 const _people = [
   'Trần Đức Khang',
@@ -240,13 +233,6 @@ class MockMeetingController extends ChangeNotifier {
           photos['p_layout_$i'] = i;
         }
       }
-    }
-    if (scenario != Scenario.chatEmpty) {
-      // History and push describe the same message. Keep the client ID from push.
-      final byId = {for (final m in Message.history(_historySample)) m.id: m};
-      final push = Message.fromJson(_messageSample);
-      byId[push.id] = push;
-      messages.addAll(byId.values);
     }
   }
   // Immutable reference snapshot. The mutable roster below belongs to this preview.
@@ -396,11 +382,8 @@ class MockMeetingController extends ChangeNotifier {
 
   final photos = <String, int>{};
   final waiting = <AdmissionMember>[];
-  final messages = <Message>[];
   // Initial member permissions shown on the Figma permissions sheet (2:597).
   final permissions = {Panel.chat, Panel.reactions};
-  final files = FilePage.fromJson(_filesSample).files.toList();
-  final fileStates = <String, FileStatus>{};
   final blocked = <String>{};
   late bool locked, approval;
   bool muteOnEntry = true, allowUnmute = true, hand = false;
@@ -409,7 +392,7 @@ class MockMeetingController extends ChangeNotifier {
   double intensity = 35;
   String? reaction, stickerIcon;
   bool shareAudio = false, shareAppOnly = false;
-  Timer? _reactionTimer, _transferTimer;
+  Timer? _reactionTimer;
   String? focused;
   Participant get self => members.firstWhere((p) => p.participantId == selfId);
   Participant get speaker => members.firstWhere(
@@ -593,60 +576,6 @@ class MockMeetingController extends ChangeNotifier {
     );
   }
 
-  void send(String value) {
-    final text = value.trim();
-    if (text.isEmpty || !can(Panel.chat)) return;
-    final id = (messages.lastOrNull?.id ?? 0) + 1;
-    final draft = ChatSend(clientMessageId: 'preview_$id', content: text);
-    update(
-      () => messages.add(
-        Message(
-          id: id,
-          userId: selfUserId,
-          displayName: self.displayName,
-          content: draft.content,
-          clientMessageId: draft.clientMessageId,
-          sentAt: startedAt.add(Duration(seconds: id)),
-        ),
-      ),
-    );
-  }
-
-  MeetingFile addSample() {
-    final file = MeetingFile.fromJson({
-      ...files.first.toJson(),
-      'id': files.last.id + 1,
-      'originalName': 'ảnh mẫu.png',
-      'transport': 'server',
-    });
-    update(() => files.add(file));
-    return file;
-  }
-
-  void simulateFiles(Set<String> ids) {
-    if (_transferTimer?.isActive ?? false) return;
-    final rtcKeys = {
-      for (final f in files)
-        if (f.transport == 'rtc') f.catalogKey,
-    };
-    final retry = ids.where((i) => fileStates[i] == FileStatus.failed).toSet();
-    update(
-      () => fileStates.addEntries(
-        ids.map((i) => MapEntry(i, FileStatus.sending)),
-      ),
-    );
-    _transferTimer = Timer(
-      const Duration(seconds: 2),
-      () => update(() {
-        for (final i in ids) {
-          fileStates[i] = rtcKeys.contains(i) && !retry.contains(i)
-              ? FileStatus.failed
-              : FileStatus.simulated;
-        }
-      }),
-    );
-  }
-
   @override
   void dispose() {
     game?.dispose();
@@ -654,7 +583,6 @@ class MockMeetingController extends ChangeNotifier {
     liveMedia?.removeListener(_onLiveChanged);
     liveRecording?.removeListener(notifyListeners);
     _reactionTimer?.cancel();
-    _transferTimer?.cancel();
     super.dispose();
   }
 }

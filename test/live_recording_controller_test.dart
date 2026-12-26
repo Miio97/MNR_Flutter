@@ -62,6 +62,8 @@ class _Signal implements SignalGateway {
   bool get connected => true;
   @override
   Stream<ServerConnectionState> get states => const Stream.empty();
+  @override
+  JsonMap? get capabilities => null;
 
   @override
   StreamSubscription<SignalEvent> onEvent(

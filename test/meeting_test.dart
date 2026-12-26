@@ -4,10 +4,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mnr_flutter/meeting_preview.dart';
+import 'package:mnr_flutter/model/meeting_file.dart';
+import 'package:mnr_flutter/model/message.dart';
 import 'package:mnr_flutter/model/room.dart';
 import 'package:mnr_flutter/ui/components/video_grid.dart';
 import 'package:mnr_flutter/ui/components/video_tile.dart';
 import 'package:mnr_flutter/ui/components/meeting_widgets.dart';
+import 'package:mnr_flutter/ui/overlays/chat_file_drawer.dart';
 import 'package:mnr_flutter/ui/screens/meeting_screen.dart';
 import 'package:mnr_flutter/controller/mock_meeting_controller.dart';
 import 'package:mnr_flutter/ui/sheets/meeting_sheet.dart';
@@ -105,22 +108,20 @@ void main() {
       expect(s.approval, admission.state.room!.approval);
       expect(s.code, admission.state.room!.code);
       expect(s.selfId, admission.state.ticket);
-      expect(s.messages.single.toJson(), sample('message'));
-      expect(s.messages.single.id, sample('history')['messages'].single['id']);
+
+      final parsedMessage = Message.fromJson(sample('message'));
+      final parsedHistory = Message.history(sample('history'));
+      final parsedAck = ChatAck.fromJson(sample('chat'));
+      expect(parsedMessage.toJson(), sample('message'));
+      expect(parsedMessage.id, parsedHistory.single.id);
+      expect(parsedMessage.clientMessageId, parsedAck.clientMessageId);
+
+      final parsedFiles = FilePage.fromJson(sample('files')).files;
       expect(
-        s.messages.single.clientMessageId,
-        sample('chat')['clientMessageId'],
+        parsedFiles.map((f) => f.toJson()).toList(),
+        sample('files')['files'],
       );
-      s.send('Xin chào!');
-      expect(s.messages.last.userId, s.selfUserId);
-      expect(s.messages.last.id, isNot(s.messages.first.id));
-      expect(
-        s.messages.last.clientMessageId,
-        isNot(s.messages.first.clientMessageId),
-      );
-      expect(s.messages.last.sentAt.isUtc, true);
-      expect(s.files.map((f) => f.toJson()).toList(), sample('files')['files']);
-      expect(s.files.map((f) => f.catalogKey), ['server:44', 'rtc:44']);
+      expect(parsedFiles.map((f) => f.catalogKey), ['server:44', 'rtc:44']);
       s.admit(10, false);
       expect(s.waiting, isEmpty);
       expect(s.members, hasLength(1));
@@ -212,28 +213,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Trần Đức Khang'), findsOneWidget);
     await tap(t, 'Trần Đức Khang');
-    await tap(t, 'Thêm');
-    await tap(t, 'Trò chuyện');
-    expect(find.text('Xin chào!'), findsOneWidget);
-    final day = bar.s.messages.first.sentAt.toLocal();
-    expect(
-      find.text(
-        '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Riêng tư'), findsNothing);
-    expect(find.text('Mọi người'), findsNothing);
-    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
-    expect(
-      find.text('Mọi người trong phòng đều thấy tin nhắn.'),
-      findsOneWidget,
-    );
-    await t.enterText(find.byType(TextField), 'Tin mẫu');
-    await t.tap(find.byTooltip('Gửi'));
-    await t.pumpAndSettle();
-    expect(find.text('Tin mẫu'), findsOneWidget);
-    expect(bar.s.messages.last.content, 'Tin mẫu');
+    await tap(t, 'Chat');
+    expect(find.byType(ChatFileDrawer), findsOneWidget);
+    expect(find.text('Chưa kết nối máy chủ trò chuyện'), findsOneWidget);
+    expect(find.text('Xin chào!'), findsNothing);
+    await tap(t, 'Tệp chia sẻ');
+    expect(find.text('Chưa kết nối máy chủ tệp'), findsOneWidget);
     await t.tap(find.byTooltip('Đóng'));
     await t.pumpAndSettle();
     await t.binding.handlePopRoute();
@@ -321,42 +306,27 @@ void main() {
       expect(t.takeException(), isNull, reason: '$scenario');
     }
   });
-  testWidgets('Chat states, simulated upload failure and retry', (t) async {
-    viewport(t);
-    final s = MockMeetingController(
-      RoomDemo.team,
-      scenario: Scenario.chatEmpty,
+  testWidgets('Slide-over Chat & Files drawer has ~3/4 width and empty state without mock data', (t) async {
+    viewport(t, 400, 800);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: meetingTheme(),
+        home: const MeetingScreen(demo: RoomDemo.team),
+      ),
     );
-    Future<void> sheet(Panel p) async {
-      await t.pumpWidget(
-        MaterialApp(
-          theme: meetingTheme(),
-          home: Scaffold(
-            body: MeetingSheet(key: UniqueKey(), session: s, initial: p),
-          ),
-        ),
-      );
-      await t.pump();
-    }
-
-    await sheet(Panel.chat);
-    expect(find.text('Chưa có tin nhắn'), findsOneWidget);
-    s.update(() => s.scenario = Scenario.chatLoading);
-    await t.pump();
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    s.update(() => s.scenario = Scenario.chatError);
-    await t.pump();
-    await tap(t, 'Thử lại');
-    await sheet(Panel.files);
-    await tap(t, 'Gửi 2 tệp');
-    expect(s.fileStates['rtc:44'], FileStatus.sending);
-    await t.pump(const Duration(seconds: 2));
-    expect(s.fileStates['rtc:44'], FileStatus.failed);
-    expect(s.fileStates['server:44'], FileStatus.simulated);
-    await tap(t, 'Gửi 1 tệp');
-    await t.pump(const Duration(seconds: 2));
-    expect(s.fileStates['rtc:44'], FileStatus.simulated);
-    s.dispose();
+    await t.pumpAndSettle();
+    await tap(t, 'Thêm');
+    await tap(t, 'Chia sẻ tài liệu');
+    expect(find.byType(ChatFileDrawer), findsOneWidget);
+    expect(find.text('Chọn tệp từ thiết bị'), findsOneWidget);
+    expect(find.text('Chưa kết nối máy chủ tệp'), findsOneWidget);
+    final drawerBox = t.getSize(
+      find.descendant(
+        of: find.byType(ChatFileDrawer),
+        matching: find.byType(BackdropFilter),
+      ),
+    );
+    expect(drawerBox.width, closeTo(400 * 0.76, 4.0));
   });
   testWidgets('Member has no waiting, recording, settings or end controls', (
     t,
