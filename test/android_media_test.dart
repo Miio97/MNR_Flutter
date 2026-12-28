@@ -9,7 +9,10 @@ import 'package:mnr_flutter/services/effects/gestures.dart';
 import 'package:mnr_flutter/services/effects/vision.dart';
 import 'package:mnr_flutter/services/media_publisher.dart';
 
-class _Track extends Fake implements MediaStreamTrack {}
+class _Track extends Fake implements MediaStreamTrack {
+  @override
+  String get id => 'test-track';
+}
 
 class _Stream extends Fake implements MediaStream {
   final track = _Track();

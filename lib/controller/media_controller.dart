@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../api/media_api.dart';
+import '../api/collaboration_api.dart';
+import '../services/adaptive_video_service.dart';
 import '../api/signaling_client.dart';
 import '../model/participant.dart';
 import '../services/audio_service.dart';
@@ -96,12 +98,16 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   final AudioService audio;
   final ScreenService screen;
   bool _screenAudioPublished = false;
+  bool _sharePending = false;
+  int _shareEpoch = 0;
+  Future<void>? _shareClosing;
   String? _screenShareNotice;
 
   bool get sharing => screen.active;
   bool get sharingAudio => screen.active && _screenAudioPublished;
   bool get sharingAppOnly => screen.appOnly;
-  bool get shareStarting => screen.starting;
+  bool get shareStarting =>
+      _sharePending || screen.starting || _shareClosing != null;
   bool get isScreenShareSupported => screen.isSupportedPlatform;
   String? get screenShareNotice => _screenShareNotice;
   bool usingTurn = false;
@@ -112,6 +118,38 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   Iterable<ReceivedTrack> get receivedTracks =>
       _rtc?.receivedTracks ?? const [];
   Future<void>? _joiningMedia;
+  AdaptiveVideoService? _monitor;
+  AdaptiveVideoService? get monitor => _monitor;
+  String? stagePrimary;
+  int _stageRevision = -1;
+  void _stage(Map<String, dynamic> body) {
+    final revision = body['revision'], primary = body['primary'];
+    if (revision is! int ||
+        revision <= _stageRevision ||
+        (primary != null && primary is! String)) {
+      return;
+    }
+    _stageRevision = revision;
+    stagePrimary = primary as String?;
+    _notify();
+  }
+
+  Future<void> _watchStage(CollaborationApi api, int epoch) async {
+    try {
+      final initial = await api.watchStage();
+      if (!_closed && epoch == _rtcJoinEpoch && joined) _stage(initial);
+    } catch (_) {
+      // Local WebRTC audio levels are still available without stage support.
+    }
+  }
+
+  void _stopMonitor() {
+    _monitor?.dispose();
+    _monitor = null;
+    _stageRevision = -1;
+    stagePrimary = null;
+  }
+
   bool _micPending = false;
   int _cameraGeneration = 0;
   bool _requestingCamera = false;
@@ -224,6 +262,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       'DIRECT_TURN',
       'DIRECT_FAILED',
       'PUBLISH_STOPPED',
+      'MEETING_STAGE',
     ];
     for (final type in types) {
       _signalSubs.add(
@@ -404,16 +443,19 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       );
       return ScreenShareOutcome.unsupportedPlatform;
     }
-    if (_closed || !joined || !_roomMediaActive || screen.starting || sharing) {
+    if (_closed || !joined || !_roomMediaActive || shareStarting || sharing) {
       return ScreenShareOutcome.cancelled;
     }
-    final epoch = _deviceEpoch;
+    final epoch = ++_shareEpoch;
+    bool cancelled() => epoch != _shareEpoch || _closed || !joined;
+    _sharePending = true;
     error = null;
     _screenShareNotice = null;
+    _notify();
     try {
       if (shareAudio) {
         final perm = await permission.requestMicrophone();
-        if (epoch != _deviceEpoch || _closed || !joined) {
+        if (cancelled()) {
           return ScreenShareOutcome.cancelled;
         }
         if (perm == DevicePermissionResult.permanentlyDenied) {
@@ -431,20 +473,29 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       final capture = await screen.start(
         fullScreenOnly: !appOnly,
         shareAudio: shareAudio,
-        onEnded: () => unawaited(stopSharing()),
+        onEnded: () {
+          if (!cancelled()) unawaited(stopSharing());
+        },
       );
       if (capture == null) return ScreenShareOutcome.cancelled;
-      if (epoch != _deviceEpoch || _closed || !joined) {
+      if (cancelled()) {
         await screen.stop();
         return ScreenShareOutcome.cancelled;
       }
       _notify();
       await _syncServerMediaState();
+      if (cancelled()) return ScreenShareOutcome.cancelled;
       await _ensureRtcJoined();
+      if (cancelled()) return ScreenShareOutcome.cancelled;
       if (_rtc?.active != true) throw StateError('Media inactive');
 
       final screenOk = await _publish('SCREEN');
-      if (!screenOk || epoch != _deviceEpoch || !sharing) {
+      if (cancelled()) {
+        return error == null
+            ? ScreenShareOutcome.cancelled
+            : ScreenShareOutcome.failed;
+      }
+      if (!screenOk || !sharing) {
         await stopSharing();
         return ScreenShareOutcome.failed;
       }
@@ -455,12 +506,15 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
           'SCREEN_AUDIO',
           screenPublication: screenPubId,
         );
-        if (audioOk && epoch == _deviceEpoch && sharing) {
+        if (cancelled() || !sharing) return ScreenShareOutcome.cancelled;
+        if (audioOk && screen.audioActive) {
           _screenAudioPublished = true;
+          unawaited(screen.updateNotification(sharingAudio: true));
           _notify();
           return ScreenShareOutcome.started;
         }
-        await screen.stopAudioTrack();
+        await stopScreenAudio();
+        if (cancelled()) return ScreenShareOutcome.cancelled;
         _screenAudioPublished = false;
         _screenShareNotice = 'Không phát được âm thanh chia sẻ. Đang tiếp tục chia sẻ hình ảnh màn hình.';
         _notify();
@@ -474,12 +528,14 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       }
       return ScreenShareOutcome.started;
     } catch (_) {
+      if (cancelled()) return ScreenShareOutcome.cancelled;
       await stopSharing();
       _fail(
         'Không thể chia sẻ màn hình. Hãy kiểm tra quyền chia sẻ của phòng.',
       );
       return ScreenShareOutcome.failed;
     } finally {
+      _sharePending = false;
       _notify();
     }
   }
@@ -487,11 +543,11 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   /// Tắt riêng kênh âm thanh chia sẻ (`SCREEN_AUDIO_STOP`) mà không làm gián đoạn hình ảnh.
   Future<void> stopScreenAudio({bool server = true}) async {
     if (!sharing || (!_screenAudioPublished && !screen.audioActive)) return;
-    final wasPublished = _screenAudioPublished;
+    final epoch = _shareEpoch;
     _screenAudioPublished = false;
     _rtc?.stop('SCREEN_AUDIO');
     await screen.stopAudioTrack();
-    if (server && wasPublished && joined && _roomMediaActive) {
+    if (server && epoch == _shareEpoch && joined && _roomMediaActive) {
       await _stopSignal('SCREEN_AUDIO');
     }
     _notify();
@@ -499,6 +555,19 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Dừng toàn bộ phiên chia sẻ màn hình (`SCREEN_AUDIO_STOP` + `SCREEN_STOP`) và dịch vụ nền.
   Future<void> stopSharing({bool server = true}) async {
+    if (_shareClosing case final pending?) return pending;
+    _shareEpoch++;
+    final closing = _shareClosing = _closeSharing(server);
+    try {
+      await closing;
+    } finally {
+      _shareClosing = null;
+      _notify();
+    }
+  }
+
+  Future<void> _closeSharing(bool server) async {
+    final rtc = _rtc;
     final wasOn = sharing;
     final wasAudioOn = _screenAudioPublished || screen.audioActive;
     _screenAudioPublished = false;
@@ -506,14 +575,14 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     _rtc?.stop('SCREEN_AUDIO');
     _rtc?.stop('SCREEN');
     await screen.stop();
-    if (wasOn && server && joined && _roomMediaActive) {
+    if (wasOn && server && joined && _roomMediaActive && rtc == _rtc) {
       if (wasAudioOn) {
         await _stopSignal('SCREEN_AUDIO');
       }
+      if (rtc != _rtc) return;
       await _stopSignal('SCREEN');
       await _syncServerMediaState();
     }
-    _notify();
   }
 
   Future<bool> _publish(String kind, {String? screenPublication}) async {
@@ -874,12 +943,23 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await _rtc!.join(selfId, room.roomType == 'PERSONAL');
       if (_closed || joinEpoch != _rtcJoinEpoch) return;
+      _stopMonitor();
+      final api = CollaborationApi(sig, room.roomId);
+      final rtc = _rtc!;
+      _monitor = AdaptiveVideoService(
+        () => rtc.statsPeers,
+        _notify,
+        api.speech,
+        limitIncoming: rtc.limitIncomingVideo,
+      )..start();
+      unawaited(_watchStage(api, joinEpoch));
       await Future.wait([
         _publish('VIDEO'),
         _publish('AUDIO'),
-        _publish('SCREEN'),
+        if (!_sharePending) _publish('SCREEN'),
       ]);
       if (!_closed &&
+          !_sharePending &&
           joinEpoch == _rtcJoinEpoch &&
           screen.audioActive &&
           _rtc?.publicationOf('SCREEN') != null) {
@@ -901,6 +981,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _resetDevices() {
+    _stopMonitor();
     _deviceEpoch++;
     usingTurn = false;
     _joiningMedia = null;
@@ -960,6 +1041,10 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     if (!joined) return;
 
     final selfId = roomSession?.selfParticipantId;
+    if (type == 'MEETING_STAGE') {
+      _stage(body);
+      return;
+    }
     if (type == 'PUBLISH_STOPPED' && body['participantId'] == selfId) {
       final kind = body['kind'];
       if (kind == 'VIDEO') {
@@ -1024,6 +1109,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     _deviceEpoch++;
     await Future.wait([stop(), _disableMic(), stopSharing()]);
     await audio.releaseAll();
+    _stopMonitor();
     _rtcJoinEpoch++;
     _activeRoomId = null;
     _rtc?.reset();
@@ -1035,6 +1121,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _finish() {
     if (_closed) return;
+    _stopMonitor();
     _closed = true;
     _rtcJoinEpoch++;
     _slider?.cancel();

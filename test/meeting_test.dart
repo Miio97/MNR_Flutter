@@ -251,16 +251,32 @@ void main() {
     await t.pumpWidget(const MeetingPreview());
     await tap(t, 'Họp nhóm');
     await tap(t, 'Thêm');
-    await tap(t, 'Chia sẻ màn hình');
+    await tap(t, 'Chia sẻ');
     await tap(t, 'Bắt đầu chia sẻ');
     expect(find.text('Dừng chia sẻ'), findsOneWidget);
-    await tap(t, 'Dừng chia sẻ');
+    await tap(t, 'Thêm');
+    expect(find.text('Chia sẻ'), findsNothing);
+    await t.tap(find.text('Dừng chia sẻ').last);
+    await t.pumpAndSettle();
+    expect(find.text('Dừng chia sẻ'), findsNothing);
     await tap(t, 'Thêm');
     await tap(t, 'Cài đặt');
     await tap(t, 'Kết thúc cuộc họp');
     await tap(t, 'Kết thúc cho tất cả');
     expect(find.byType(MeetingScreen), findsNothing);
     expect(find.byKey(const ValueKey(RoomDemo.team)), findsOneWidget);
+  });
+  testWidgets('Camera, phông nền và nhãn dán nằm cùng một nhóm', (t) async {
+    viewport(t);
+    await t.pumpWidget(const MeetingPreview());
+    await tap(t, 'Họp nhóm');
+    await tap(t, 'Thêm');
+    expect(find.text('Hình nền ảo'), findsNothing);
+    expect(find.text('Nhãn dán'), findsNothing);
+    await tap(t, 'Camera và hiệu ứng');
+    expect(find.text('Nhãn dán'), findsOneWidget);
+    await tap(t, 'Hình nền ảo');
+    expect(find.text('Dùng hình nền'), findsOneWidget);
   });
   testWidgets('Single person, missing photo, access and data states', (
     t,
@@ -306,28 +322,31 @@ void main() {
       expect(t.takeException(), isNull, reason: '$scenario');
     }
   });
-  testWidgets('Slide-over Chat & Files drawer has ~3/4 width and empty state without mock data', (t) async {
-    viewport(t, 400, 800);
-    await t.pumpWidget(
-      MaterialApp(
-        theme: meetingTheme(),
-        home: const MeetingScreen(demo: RoomDemo.team),
-      ),
-    );
-    await t.pumpAndSettle();
-    await tap(t, 'Thêm');
-    await tap(t, 'Chia sẻ tài liệu');
-    expect(find.byType(ChatFileDrawer), findsOneWidget);
-    expect(find.text('Chọn tệp từ thiết bị'), findsOneWidget);
-    expect(find.text('Chưa kết nối máy chủ tệp'), findsOneWidget);
-    final drawerBox = t.getSize(
-      find.descendant(
-        of: find.byType(ChatFileDrawer),
-        matching: find.byType(BackdropFilter),
-      ),
-    );
-    expect(drawerBox.width, closeTo(400 * 0.76, 4.0));
-  });
+  testWidgets(
+    'Slide-over Chat & Files drawer has ~3/4 width and empty state without mock data',
+    (t) async {
+      viewport(t, 400, 800);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: meetingTheme(),
+          home: const MeetingScreen(demo: RoomDemo.team),
+        ),
+      );
+      await t.pumpAndSettle();
+      await tap(t, 'Thêm');
+      await tap(t, 'Tệp');
+      expect(find.byType(ChatFileDrawer), findsOneWidget);
+      expect(find.text('Chọn tệp từ thiết bị'), findsOneWidget);
+      expect(find.text('Chưa kết nối máy chủ tệp'), findsOneWidget);
+      final drawerBox = t.getSize(
+        find.descendant(
+          of: find.byType(ChatFileDrawer),
+          matching: find.byType(BackdropFilter),
+        ),
+      );
+      expect(drawerBox.width, closeTo(400 * 0.76, 4.0));
+    },
+  );
   testWidgets('Member has no waiting, recording, settings or end controls', (
     t,
   ) async {
@@ -344,7 +363,7 @@ void main() {
       'Cài đặt',
       'Ghi hình',
       'Quản lý phòng chờ',
-      'Chia sẻ màn hình',
+      'Chia sẻ',
       'Mời thành viên',
     ]) {
       expect(find.text(title), findsNothing);
@@ -427,7 +446,7 @@ void main() {
           meetsGuideline(androidTapTargetGuideline),
           reason: '$p $size',
         );
-        if (p == Panel.chat || p == Panel.notes || p == Panel.invite) {
+        if (p == Panel.chat || p == Panel.invite) {
           t.view.viewInsets = FakeViewPadding(bottom: size.height * .55);
           await t.pump();
           expect(t.takeException(), isNull, reason: 'keyboard $p');

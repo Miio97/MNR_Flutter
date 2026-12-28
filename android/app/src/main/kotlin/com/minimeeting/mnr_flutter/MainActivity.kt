@@ -15,10 +15,12 @@ class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
     private val mediaExecutor = Executors.newSingleThreadExecutor()
     private var recording: MeetingRecorder? = null
+    private var playback: ScreenPlayback? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         recording = MeetingRecorder(flutterEngine, applicationInfo.dataDir)
+        playback = ScreenPlayback(flutterEngine, applicationContext)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mmr/camera")
             .setMethodCallHandler { call, result ->
                 when {
@@ -147,6 +149,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        playback?.dispose()
+        playback = null
         recording?.dispose()
         recording = null
         mediaExecutor.shutdown()

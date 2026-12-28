@@ -46,11 +46,21 @@ Danh mục Java → EffectController → ảnh, tùy chọn → bộ xử lý
 - [VisionTasks](../lib/services/effects/vision.dart) gọi MediaPipe Tasks Vision Android 0.10.35 qua JNI. Chỉ yêu cầu các mô hình cần dùng trên ảnh thu nhỏ tối đa 256 px ở cạnh dài. Mỗi lần chỉ có một yêu cầu nhận diện, giãn thời gian lấy mẫu khi máy chậm. Bỏ kết quả quá 350 ms hoặc sai kích thước. Khi bật nền ảo mà chưa có mặt nạ, hiển thị nền thay thế hoặc khung tối. Tách nền bằng AI vẫn có thể nhận diện sai viền người.
 - Mục tiêu capture ban đầu là 640 × 480, 20 khung/giây. Tốc độ thực phụ thuộc camera, bộ mã hóa và thiết bị. Với hai ống kính, đổi bằng `Helper.switchCamera`, đợi khung mới tối đa 4 giây và thử khôi phục nếu ống kính mới không trả hình.
 
+## Người nói và chất lượng mạng
+
+[AdaptiveVideoService](../lib/services/adaptive_video_service.dart) lấy mức âm thanh WebRTC mỗi 700 ms và thống kê video mỗi ba chu kỳ. Chỉ mức mic chuẩn hóa từ 0 đến 1 được gửi qua `SPEECH_STATE`. Không gửi nội dung âm thanh hoặc bảng thống kê trong lệnh này. `STAGE_WATCH` và `MEETING_STAGE` cung cấp người được máy chủ ưu tiên. Ghim thủ công được ưu tiên trước chế độ tự động.
+
+Hai mẫu xấu liên tiếp hạ một mức camera. Năm mẫu tốt liên tiếp nâng một mức. Ba mức giới hạn lần lượt là 1.200, 480 và 180 kb/s ở 20, 15 và 10 FPS. Máy nhận có thể yêu cầu lớp video thấp qua SFU khi mất gói hoặc độ trễ cao. Mức thực tế phụ thuộc thiết bị và số lớp nguồn hỗ trợ. Chính sách không thay đổi luồng micro hoặc màn hình.
+
 ## Màn hình và âm thanh
 
 Android hỏi lại quyền cho từng lần chia sẻ. Sau khi đồng ý, ứng dụng khởi động `flutter_foreground_task` với loại `mediaProjection`, sau đó gọi `getDisplayMedia`. Khi chỉ muốn chia sẻ một ứng dụng, hãy kiểm tra lựa chọn mà hộp thoại hệ thống thực sự cung cấp. Hủy nếu phạm vi rộng hơn mong muốn.
 
-Đường phát màn hình hiện chỉ có video. Micro phát riêng qua `AUDIO`. Android có thể nhận `SCREEN_AUDIO` do client khác phát. Chưa có thu âm hệ thống, bộ đệm PCM nghe bù, trợ lý hoặc OCR. Không dùng camera thứ hai để quét màn hình.
+Khi người dùng bật chia sẻ tiếng, Android 10 trở lên dùng [AudioPlaybackCapture](https://developer.android.com/media/platform/av-capture) với cùng phiên MediaProjection. Chỉ thu nội dung mà ứng dụng nguồn cho phép trong cùng hồ sơ người dùng. Âm thanh có thể đến từ nhiều ứng dụng ngay cả khi chỉ chia sẻ hình ảnh của một ứng dụng. Luồng thu loại trừ UID của Mini Meeting Room để tránh phát lại tiếng phòng.
+
+Sau khi có mã publication của `SCREEN`, [ScreenPlayback](../lib/services/screen_playback.dart) tạo kết nối `SCREEN_AUDIO` bằng WebRTC Android với đầu vào PCM riêng. Micro vẫn đi qua `AUDIO`. Nếu không mở được luồng tiếng thì giữ hình ảnh và thông báo cho người dùng. Nguồn chặn thu có thể trả về im lặng dù kết nối vẫn hoạt động.
+
+`flutter_webrtc` 1.8.0 không cung cấp API lấy MediaProjection đang chạy. Khi nâng phiên bản, kiểm tra lại ba trường trong `ScreenPlayback.kt` và quy tắc R8 tương ứng ở `android/app/proguard-rules.pro`. Kiểm thử cả bản release và thao tác dừng từ thanh hệ thống.
 
 ## Khi nâng thư viện
 

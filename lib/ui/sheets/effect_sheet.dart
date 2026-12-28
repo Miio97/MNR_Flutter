@@ -41,6 +41,19 @@ extension _Effects on _SheetState {
       const effects = ['Tự nhiên', 'Ánh sáng mềm', 'Sắc nét'];
       return (
         [
+          row(
+            'Hình nền ảo',
+            '',
+            icon: '15511cdd',
+            tap: () => go(Panel.background),
+          ),
+          if (s.can(Panel.stickers))
+            row(
+              'Nhãn dán',
+              '',
+              icon: '1984709a',
+              tap: () => go(Panel.stickers),
+            ),
           Container(
             height: 156,
             clipBehavior: Clip.antiAlias,

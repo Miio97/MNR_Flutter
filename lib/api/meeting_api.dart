@@ -278,13 +278,14 @@ class MeetingApi {
     return body;
   }
 
-  Future<Map<String, dynamic>> mute({
+  Future<Map<String, dynamic>> stopPublish({
+    required String kind,
     required String roomId,
     required String targetParticipantId,
     required int sinceRevision,
   }) => request(roomId, 'STOP_PUBLISH', {
     'targetParticipantId': targetParticipantId,
-    'kind': 'AUDIO',
+    'kind': kind,
     'sinceRevision': sinceRevision,
   }, 'ROOM_SNAPSHOT');
 

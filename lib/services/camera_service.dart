@@ -179,13 +179,30 @@ class CameraService {
     }
   }
 
+  // flutter_webrtc lists Android Camera1 indices but opens Camera2 IDs.
+  // A numeric index can point to the opposite lens (e.g. IDs 1 and 10).
+  // Only disambiguate by index when several lenses face the same way.
+  static bool useSourceId(
+    MediaDeviceOption target,
+    List<MediaDeviceOption> available, {
+    required bool android,
+  }) {
+    if (target.deviceId.isEmpty ||
+        const {'front', 'back'}.contains(target.deviceId)) {
+      return false;
+    }
+    return !android ||
+        available.any(
+          (other) =>
+              other.isFrontFacing == target.isFrontFacing &&
+              other.deviceId != target.deviceId,
+        );
+  }
+
   Future<MediaStream> _acquireVideoStream(MediaDeviceOption target) async {
-    final hasRealId =
-        target.deviceId.isNotEmpty &&
-        !const {'front', 'back'}.contains(target.deviceId);
     final facing = target.isFrontFacing ? 'user' : 'environment';
 
-    if (hasRealId) {
+    if (useSourceId(target, devices, android: Platform.isAndroid)) {
       try {
         return await navigator.mediaDevices.getUserMedia({
           'audio': false,
@@ -266,9 +283,8 @@ class CameraService {
       }
 
       if (switchRear) {
-        final facing = await Helper.switchCamera(track).timeout(
-          const Duration(seconds: 5),
-        );
+        final facing = await Helper.switchCamera(track)
+            .timeout(const Duration(seconds: 5));
         if (facing) throw StateError('Rear camera unavailable');
         if (processor != null) {
           try {
@@ -301,9 +317,8 @@ class CameraService {
     final epoch = _epoch;
     _switching = true;
     try {
-      final facing = await Helper.switchCamera(track).timeout(
-        const Duration(seconds: 5),
-      );
+      final facing = await Helper.switchCamera(track)
+          .timeout(const Duration(seconds: 5));
       if (epoch != _epoch) return false;
       if (_frames != null) {
         try {
@@ -321,9 +336,8 @@ class CameraService {
     } catch (_) {
       if (epoch == _epoch) {
         try {
-          final facing = await Helper.switchCamera(track).timeout(
-            const Duration(seconds: 5),
-          );
+          final facing = await Helper.switchCamera(track)
+              .timeout(const Duration(seconds: 5));
           if (epoch != _epoch) return false;
           if (facing != isFrontCamera) throw StateError('Camera unavailable');
           if (_frames != null) {

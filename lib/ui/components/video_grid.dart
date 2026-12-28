@@ -4,13 +4,24 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/mock_meeting_controller.dart';
+import '../../controller/board_controller.dart';
+import '../overlays/whiteboard_overlay.dart';
 import 'meeting_widgets.dart';
 import '../../model/room.dart';
 import '../../model/participant.dart';
 import 'video_tile.dart';
 
 class VideoGrid extends StatelessWidget {
-  VideoGrid(this.s, this.open, {super.key, required this.wide});
+  VideoGrid(
+    this.s,
+    this.open, {
+    super.key,
+    required this.wide,
+    this.annotations,
+    this.onAnnotate,
+  });
+  final BoardController? annotations;
+  final VoidCallback? onAnnotate;
   final MockMeetingController s;
   final ValueChanged<Panel> open;
   final bool wide;
@@ -66,7 +77,9 @@ class VideoGrid extends StatelessWidget {
     return VideoTile(
       p,
       photo: s.photos[p.participantId],
-      active: p == s.speaker,
+      active: s.isLiveRoom
+          ? s.speaking(p) || s.focused == p.participantId
+          : p == s.speaker,
       onTap: () => s.select(p),
       radius: radius,
       caption: caption,
@@ -103,7 +116,7 @@ class VideoGrid extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         tile(speaker, radius: 25),
-        if (speaker.mediaState.micRequested) tag('4899744', 'Đang nói'),
+        if (s.speaking(speaker)) tag('4899744', 'Đang nói'),
         if (!wide && rest.isNotEmpty)
           Positioned(
             right: 14,
@@ -231,9 +244,14 @@ class VideoGrid extends StatelessWidget {
     );
   }
 
+  List<Participant> get _socialOrder {
+    final primary = s.speaker;
+    return [primary, ...s.members.where((p) => p != primary)];
+  }
+
   Widget social(BuildContext context) {
     final compact = wide && MediaQuery.sizeOf(context).height < 390;
-    final list = s.members;
+    final list = _socialOrder;
     final cols = compact && list.length > 6
         ? (list.length / 2).ceil().clamp(4, 6)
         : wide
@@ -300,12 +318,19 @@ class VideoGrid extends StatelessWidget {
               child: InteractiveViewer(
                 minScale: 1,
                 maxScale: 4,
-                child: RTCVideoView(
-                  remote,
-                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                ),
+                child: AnnotatedPresentation(remote, annotations),
               ),
             ),
+            if (annotations != null)
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: IconButton.filled(
+                  tooltip: 'Chú thích màn hình',
+                  onPressed: onAnnotate,
+                  icon: const Icon(Icons.draw_outlined),
+                ),
+              ),
             Positioned(
               left: 12,
               top: 12,
@@ -645,6 +670,8 @@ class VideoGrid extends StatelessWidget {
             color: muted,
           ),
           SizedBox(height: 124, child: tile(s.self)),
+          if (annotations != null && onAnnotate != null)
+            action('Chú thích màn hình', onAnnotate!, icon: '98e3f4dd'),
           if (s.sharingAudio && s.isLiveRoom)
             action(
               'Tắt âm thanh chia sẻ',
@@ -717,13 +744,13 @@ class VideoGrid extends StatelessWidget {
                       ),
                       action(
                         s.hand ? 'Hạ tay' : 'Giơ tay',
-                        () => s.update(() => s.hand = !s.hand),
+                        s.toggleHand,
                         icon: 'f293e5e1',
                         size: 12,
                       ),
                       action(
-                        'Ghi chú',
-                        () => open(Panel.notes),
+                        'Bảng trắng',
+                        () => open(Panel.board),
                         icon: '42400fd7',
                         size: 12,
                       ),
@@ -829,7 +856,7 @@ class VideoGrid extends StatelessWidget {
     // hoặc các bố cục dựng trực tiếp, tính toán tập thành viên khác đang hiển thị và ô tiêu điểm.
     final visibleRemotes = s.demo.type == RoomType.social
         ? {
-            for (final p in s.members.take(12))
+            for (final p in _socialOrder.take(12))
               if (p.participantId != s.selfId) p.participantId,
           }
         : {

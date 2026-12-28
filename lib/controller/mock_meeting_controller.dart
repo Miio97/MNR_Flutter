@@ -7,6 +7,7 @@ import '../api/notification_api.dart';
 import '../model/participant.dart';
 import '../model/room.dart';
 import '../services/room_session_service.dart';
+import 'collaboration_controller.dart';
 import 'game_controller.dart';
 import 'live_recording_controller.dart';
 import 'media_controller.dart';
@@ -55,7 +56,7 @@ enum Scenario {
 }
 
 enum Panel {
-  tools('Thêm chức năng', 'Công cụ để cộng tác và điều phối cuộc họp.'),
+  tools('Công cụ cuộc họp', 'Công cụ để cộng tác và điều phối cuộc họp.'),
   chat('Trò chuyện', 'Mọi người trong phòng đều thấy tin nhắn.'),
   members('Danh sách thành viên', ''),
   waiting(
@@ -65,8 +66,8 @@ enum Panel {
   ),
   reactions('Biểu cảm', 'Gửi biểu cảm mà không làm gián đoạn người đang nói.'),
   share('Chia sẻ màn hình', 'Chọn nội dung mọi người có thể xem.'),
-  board('Bảng trắng', 'Mọi người đều có thể vẽ và ghi chú.'),
-  notes('Ghi chú', 'Chỉ bạn có thể xem ghi chú cá nhân.'),
+  board('Bảng trắng', 'Vẽ cùng các thành viên trong phòng.'),
+  network('Chất lượng mạng', 'Số liệu WebRTC đo trên thiết bị này.'),
   files('Chia sẻ tài liệu', 'Tệp mẫu chỉ hiển thị trên thiết bị này.'),
   effects('Hiệu ứng camera', 'Tinh chỉnh hình ảnh của bạn khi bật camera.'),
   background('Hình nền ảo', 'Chọn phông nền hiển thị phía sau bạn.'),
@@ -164,6 +165,8 @@ class MockMeetingController extends ChangeNotifier {
   }) : _fallbackSelfName = selfDisplayName,
        game = roomSession == null ? null : GameController(roomSession) {
     if (roomSession != null) {
+      interactions = CollaborationController(roomSession!)
+        ..addListener(notifyListeners);
       _syncFromLiveSession(notify: false);
       roomSession!.addListener(_onLiveChanged);
       liveMedia?.addListener(_onLiveChanged);
@@ -243,6 +246,7 @@ class MockMeetingController extends ChangeNotifier {
   final MediaController? liveMedia;
   final LiveRecordingController? liveRecording;
   final GameController? game;
+  CollaborationController? interactions;
   final String? _fallbackSelfName;
   String? _liveSelfId;
 
@@ -386,8 +390,18 @@ class MockMeetingController extends ChangeNotifier {
   final permissions = {Panel.chat, Panel.reactions};
   final blocked = <String>{};
   late bool locked, approval;
-  bool muteOnEntry = true, allowUnmute = true, hand = false;
-  String notes = '';
+  bool muteOnEntry = true, allowUnmute = true, _previewHand = false;
+  bool get hand => interactions?.raised(selfId) ?? _previewHand;
+  int get otherHands =>
+      others.where((p) => interactions?.raised(p.participantId) == true).length;
+  void toggleHand() {
+    if (interactions case final live?) {
+      unawaited(live.toggle());
+    } else {
+      update(() => _previewHand = !_previewHand);
+    }
+  }
+
   int background = 0, effect = 0;
   double intensity = 35;
   String? reaction, stickerIcon;
@@ -395,10 +409,26 @@ class MockMeetingController extends ChangeNotifier {
   Timer? _reactionTimer;
   String? focused;
   Participant get self => members.firstWhere((p) => p.participantId == selfId);
-  Participant get speaker => members.firstWhere(
-    (p) => p.participantId == focused,
-    orElse: () => members.first,
-  );
+  bool speaking(Participant p) => isLiveRoom
+      ? liveMedia?.monitor?.speaking(p.participantId) == true
+      : p == speaker && p.mediaState.micRequested;
+  Participant get speaker {
+    final primary = liveMedia?.stagePrimary;
+    final monitor = liveMedia?.monitor;
+    for (final id in [
+      focused,
+      if (primary != null && monitor?.speaking(primary) == true) primary,
+      monitor?.loudest,
+      primary,
+    ]) {
+      if (id == null) continue;
+      for (final p in members) {
+        if (p.participantId == id) return p;
+      }
+    }
+    return members.first;
+  }
+
   Participant? get owner => members.where((p) => p.isHost).firstOrNull;
   Iterable<Participant> get others =>
       members.where((p) => p.participantId != selfId);
@@ -432,6 +462,7 @@ class MockMeetingController extends ChangeNotifier {
 
   bool can(Panel p) {
     if (p == Panel.record) return isLiveRoom;
+    if (p == Panel.share && isLiveRoom) return roomSession!.inRoom;
     return isHost ||
         (!p.host &&
             switch (p) {
@@ -442,6 +473,7 @@ class MockMeetingController extends ChangeNotifier {
               _ => true,
             });
   }
+
   static MediaState _media({
     required bool mic,
     required bool camera,
@@ -609,6 +641,10 @@ class MockMeetingController extends ChangeNotifier {
   }
 
   void react(String value, {String? icon}) {
+    if (interactions case final live?) {
+      unawaited(live.react(value));
+      return;
+    }
     _reactionTimer?.cancel();
     update(() {
       reaction = value;
@@ -626,6 +662,7 @@ class MockMeetingController extends ChangeNotifier {
   @override
   void dispose() {
     game?.dispose();
+    interactions?.dispose();
     roomSession?.removeListener(_onLiveChanged);
     liveMedia?.removeListener(_onLiveChanged);
     liveRecording?.removeListener(notifyListeners);

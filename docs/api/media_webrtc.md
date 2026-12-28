@@ -2,7 +2,7 @@
 
 [Chỉ mục](README.md) · [Kết nối WSS](signaling.md) · [Model thống kê](../../lib/model/network_stats.dart)
 
-[MediaApi](../../lib/api/media_api.dart) ghép yêu cầu và phản hồi WSS. [WebRtcService](../../lib/services/webrtc_service.dart) quản lý đăng ký nguồn. [MediaPublisher](../../lib/services/media_publisher.dart) tạo PeerConnection phát riêng cho từng loại. Android phát `VIDEO`, `AUDIO`, `SCREEN` và nhận thêm `SCREEN_AUDIO`. Phiên bản hiện tại chưa thu âm thanh hệ thống. Xem [kiến trúc Android](../MEDIA_ARCHITECTURE.md).
+[MediaApi](../../lib/api/media_api.dart) ghép yêu cầu và phản hồi WSS. [WebRtcService](../../lib/services/webrtc_service.dart) quản lý đăng ký nguồn. [MediaPublisher](../../lib/services/media_publisher.dart) điều phối một PeerConnection riêng cho từng loại. Android phát và nhận `VIDEO`, `AUDIO`, `SCREEN` và `SCREEN_AUDIO`. Luồng phát âm thanh hệ thống yêu cầu Android 10 trở lên và quyền thu âm. Xem [kiến trúc Android](../MEDIA_ARCHITECTURE.md).
 
 ## Khởi tạo
 

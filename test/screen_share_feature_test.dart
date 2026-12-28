@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -15,6 +16,7 @@ import 'package:mnr_flutter/services/camera_service.dart';
 import 'package:mnr_flutter/services/media_publisher.dart';
 import 'package:mnr_flutter/services/permission_service.dart';
 import 'package:mnr_flutter/services/room_session_service.dart';
+import 'package:mnr_flutter/services/screen_playback.dart';
 import 'package:mnr_flutter/services/screen_share_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/ui/components/meeting_widgets.dart';
@@ -24,6 +26,8 @@ import 'package:mnr_flutter/ui/screens/meeting_screen.dart';
 
 class _FakeTrack extends Fake implements MediaStreamTrack {
   _FakeTrack(this.kind);
+  @override
+  String get id => 'track-$kind';
   @override
   final String kind;
   bool stopped = false;
@@ -388,6 +392,70 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   group('MediaPublisher & MediaController SCREEN + SCREEN_AUDIO', () {
+    testWidgets('Android phát tiếng từ phiên màn hình, không lấy track micro', (
+      tester,
+    ) async {
+      const channel = MethodChannel('mmr/screen_playback');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'attach' => true,
+          'offer' => 'playback-offer',
+          _ => null,
+        };
+      });
+      final api = _FakeMediaApi();
+      final errors = <String>[];
+      final publisher = MediaPublisher(api, errors.add);
+      var ended = false;
+      final playback = ScreenPlayback('track-video', () => ended = true);
+      addTearDown(() async {
+        publisher.close();
+        await playback.detach();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      expect(await playback.attach(true), isTrue);
+      expect(
+        await publisher.publish(
+          'SCREEN_AUDIO',
+          _FakeStream(withAudio: false),
+          [],
+          direct: false,
+          relay: true,
+          screenPublication: 'pub_screen_1',
+        ),
+        isTrue,
+      );
+      expect(api.sent.single.$2, {
+        'publication': 'pub_screen_1',
+        'sdp': 'playback-offer',
+      });
+      expect(calls[1].arguments['relay'], isTrue);
+      expect(calls.last.method, 'answer');
+      expect(calls.last.arguments['sdp'], contains('screen-audio-answer'));
+      final peer = calls.last.arguments['peer'] as int;
+      Future<void> emit(String method, int id) async {
+        await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(
+            MethodCall(method, {'videoId': 'track-video', 'peer': id}),
+          ),
+          (_) {},
+        );
+        await tester.pump();
+      }
+
+      await emit('failed', peer - 1);
+      expect(errors, isEmpty);
+      await emit('failed', peer);
+      expect(errors, ['SCREEN_AUDIO']);
+      expect(calls.last.method, 'closePeer');
+      expect(ended, isFalse);
+      await emit('ended', peer);
+      expect(ended, isTrue);
+    });
     test(
       'MediaPublisher gửi SCREEN_AUDIO_PUBLISH kèm publication của SCREEN',
       () async {
@@ -450,7 +518,14 @@ void main() {
         env.signal.dispose();
       });
 
-      final outcome = await media.startSharing(appOnly: true, shareAudio: true);
+      final start = media.startSharing(appOnly: true, shareAudio: true);
+      expect(media.shareStarting, isTrue);
+      expect(
+        await media.startSharing(appOnly: false),
+        ScreenShareOutcome.cancelled,
+      );
+      final outcome = await start;
+      expect(fakeScreen.startCalls, 1);
       expect(outcome, ScreenShareOutcome.started);
       expect(media.sharing, isTrue);
       expect(media.sharingAudio, isTrue);
@@ -477,6 +552,11 @@ void main() {
       expect(media.sharing, isFalse);
       expect(api.sent.any((e) => e.$1 == 'SCREEN_STOP'), isTrue);
       expect(fakeScreen.stopCalls, greaterThanOrEqualTo(1));
+      final pending = media.startSharing(appOnly: false, shareAudio: true);
+      await media.stopSharing();
+      expect(await pending, ScreenShareOutcome.cancelled);
+      expect(fakeScreen.startCalls, 1);
+      expect(media.sharing, isFalse);
     });
 
     test('Fallback chỉ chia sẻ hình ảnh khi thiết bị không cung cấp âm thanh hệ thống', () async {
@@ -619,10 +699,33 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        final state = tester.widget<VideoGrid>(find.byType(VideoGrid)).s;
+        media.handleRoomEvent('MEETING_STAGE', 'r_share_1', null, {
+          'primary': 'p_other',
+          'revision': 2,
+        });
+        media.handleRoomEvent('MEETING_STAGE', 'r_share_1', null, {
+          'primary': 'p_self',
+          'revision': 1,
+        });
+        expect(state.speaker.participantId, 'p_other');
+        expect(state.speaking(state.speaker), isFalse);
+        state.select(state.self);
+        expect(state.speaker.participantId, 'p_self');
+        state.select(state.self);
+        await tester.pumpAndSettle();
+        expect(find.text('Tốt'), findsNothing);
+        await tester.tap(find.byTooltip('Chất lượng mạng'));
+        await tester.pumpAndSettle();
+        expect(find.text('Chất lượng mạng'), findsOneWidget);
+        expect(find.textContaining('Chưa có số liệu'), findsOneWidget);
+        await tester.tapAt(const Offset(10, 20));
+        await tester.pumpAndSettle();
         // Mở Thêm -> Chia sẻ màn hình
         await tester.tap(find.text('Thêm'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Chia sẻ màn hình'));
+        expect(find.text('Chất lượng mạng'), findsNothing);
+        await tester.tap(find.text('Chia sẻ'));
         await tester.pumpAndSettle();
 
         // Cảnh báo người đang trình chiếu và công tắc Chia sẻ âm thanh hiển thị ngay cả ở phòng thật

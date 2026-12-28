@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../controller/mock_meeting_controller.dart';
 import 'meeting_widgets.dart';
+import 'network_indicator.dart';
 import '../../model/room.dart';
 
 class MeetingHeader extends StatelessWidget {
@@ -71,7 +72,15 @@ class MeetingHeader extends StatelessWidget {
                             lines: 1,
                           ),
                         ),
-                        label('·  ${d.time}', size: 10, color: muted),
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: label(
+                            '·  ${d.time}',
+                            size: 10,
+                            color: muted,
+                            lines: 1,
+                          ),
+                        ),
                       ],
                     ),
                     label(
@@ -130,9 +139,11 @@ class MeetingHeader extends StatelessWidget {
                 Panel.approve,
                 gold,
               ),
-            )
-          else
-            chip('306ae245', 'Tốt', Panel.info, mint),
+            ),
+          NetworkIndicator(
+            stats: session.liveMedia?.monitor?.linkStats,
+            onTap: () => open(Panel.network),
+          ),
           chip('d07190e9', '${session.members.length}', Panel.members, ink),
         ],
       ),

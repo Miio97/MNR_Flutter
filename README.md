@@ -24,6 +24,20 @@ Trên Trang chủ, **Vào phòng** mở lịch qua máy chủ. Trong **Phòng g�
 
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
 
+**Công cụ cuộc họp** mở từ **Thêm**. Tùy quyền của bạn, các ô nhanh gồm Giơ tay, Biểu cảm, Chia sẻ, Bảng trắng, Tệp và Ghi hình. Khi đang phát, chọn **Dừng chia sẻ** để kết thúc ngay. Mở **Camera và hiệu ứng** để chọn hình nền, bộ lọc hoặc nhãn dán. Dùng nút **Chat** trên thanh chính để trò chuyện và chạm tên phòng để xem thông tin.
+
+**Bảng trắng** mở từ **Thêm → Bảng trắng**. Thanh công cụ nổi ở cạnh dưới khi cầm dọc và chuyển sang trái khi xoay ngang. Chạm vào tỷ lệ ở góc trên bên phải để chọn **Vừa bảng** (xem đủ bảng 16∶9), **Lấp đầy** (mặc định 100%) hoặc **Toàn màn hình** (ẩn các thanh công cụ). Dùng hai ngón tay để thu phóng và di chuyển hoặc chọn **Kéo** để di chuyển bằng một ngón. Thao tác xem chỉ ảnh hưởng đến thiết bị của bạn.
+
+Chạm lại **Bút** để ẩn hoặc hiện bảng màu nhanh khi cầm dọc, hoặc mở phần chỉnh nét khi cầm ngang. Menu **⋮** có các tùy chọn theo công cụ như màu, độ dày, tô hình và độ rộng tẩy. **Hình học** gồm đường thẳng, mũi tên, chữ nhật và elip. Chọn **Tẩy → Xóa nét** hoặc **Tẩy một phần**. Hoàn tác và Làm lại ở đầu bảng. Đưa ảnh JPEG hoặc PNG tối đa 512 KB vào Tệp của phòng trước khi chèn. Chủ phòng mở **⋮ → Quyền vẽ** để cấp quyền cho mọi người hoặc từng người. **⋮ → Xuất ảnh PNG** chia sẻ toàn bộ bảng, không kèm lưới chấm và công cụ nổi.
+
+**Văn bản trên bảng trắng**. Chọn **T** rồi chạm vào bảng để mở khung nhập. Kéo biểu tượng bốn mũi tên để đổi vị trí, bấm **✓** để lưu hoặc **×** để hủy. Khi vẫn chọn **T**, chạm chữ đã lưu để sửa hoặc kéo trực tiếp chữ để di chuyển. Chủ phòng và người viết có thể sửa khi có quyền vẽ.
+
+**Chú thích màn hình** mở từ nút bút ở khung trình chiếu hoặc **Thêm → Chú thích màn hình**. Nét vẽ trên màn hình và trên bảng trắng được lưu ở hai lớp riêng. Trên máy phát toàn màn hình, trình chỉnh sửa chỉ hiện lớp nét để tránh lặp hình. Thiết bị nhận hiển thị nét trên video.
+
+**Chất lượng mạng** hiển thị bằng ba vạch sóng ở đầu phòng. Chạm vào biểu tượng để xem độ trễ, dao động và tỷ lệ mất gói. Chỉ số nào chưa đo được sẽ được ẩn. Khi cả ba vạch màu xám, ứng dụng đang chờ số liệu. Ứng dụng tự giảm chất lượng camera khi mạng yếu.
+
+Chủ phòng có thể cấp hoặc thu hồi quyền dùng nhãn dán cho từng người trong **Thêm → Cài đặt → Phân quyền**. Chạm ô video của thành viên để ưu tiên người đó, chạm lại để theo dõi người nói tự động.
+
 Trong phòng thật, mở **Thêm → Cài đặt** để bật duyệt, khóa phòng, tắt micro, cấp quyền nhãn dán, chuyển quyền chủ phòng hoặc mời thành viên rời phòng. Vào **Thành viên → Quản lý phòng chờ** để duyệt hoặc từ chối yêu cầu. Thành viên có thể bật lại micro sau khi bị tắt. Chạm tên phòng để sao chép mã. Chủ phòng có thể chọn **Mời thành viên** để gửi thông báo trong ứng dụng theo địa chỉ email.
 
 Mở **Thêm → Mini Game** để xem [trò chơi trong phòng](docs/api/game.md). Chủ phòng chọn Vòng quay, Đua vịt hoặc Roulette, thời lượng từ 1 đến 60 giây và ít nhất hai người chơi. Máy chủ quyết định kết quả. Khi vào muộn hoặc kết nối lại, ứng dụng phát tiếp theo thời gian máy chủ.
@@ -187,7 +201,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`schedule_api.dart`](lib/api/schedule_api.dart) | F | Gửi yêu cầu xem, đặt, sửa, hủy và mở lịch hẹn qua WSS. |
 | [`notification_api.dart`](lib/api/notification_api.dart) | F | Đồng bộ hộp thư, lời mời, trạng thái đã đọc và yêu cầu xóa thông báo. |
 | [`effect_api.dart`](lib/api/effect_api.dart) | G | Trao đổi danh mục hiệu ứng và nhận thay đổi từ máy chủ. |
-| [`collaboration_api.dart`](lib/api/collaboration_api.dart) | G | Đồng bộ bảng trắng, tài liệu, ghi chú và nét vẽ theo phiên họp. |
+| [`collaboration_api.dart`](lib/api/collaboration_api.dart) | G | Giơ tay, biểu cảm, bảng trắng, chú thích và tín hiệu người nói qua WSS. |
 | [`game_api.dart`](lib/api/game_api.dart) | G | Gửi lệnh trò chơi và nhận trạng thái do máy chủ xác nhận. |
 
 ### `lib/controller/` · 16 file
@@ -208,7 +222,8 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`live_recording_controller.dart`](lib/controller/live_recording_controller.dart) | G | Đồng bộ quyền và trạng thái ghi trong phòng, điều khiển bộ ghi Android. |
 | [`recording_controller.dart`](lib/controller/recording_controller.dart) | G | Quản lý thư viện bản ghi theo tài khoản. |
 | [`effect_controller.dart`](lib/controller/effect_controller.dart) | G | Quản lý lựa chọn sticker, bộ lọc và nền theo quyền của thành viên. |
-| [`collaboration_controller.dart`](lib/controller/collaboration_controller.dart) | G | Quản lý phiên bản và trạng thái bảng trắng, tài liệu, ghi chú, nét vẽ. |
+| [`collaboration_controller.dart`](lib/controller/collaboration_controller.dart) | G | Theo dõi tay đang giơ và biểu cảm theo phiên phòng, tải lại sau khi nối lại. |
+| [`board_controller.dart`](lib/controller/board_controller.dart) | G | Phân trang, đồng bộ từng lớp, xếp hàng nét vẽ, xử lý quyền và nối lại. |
 | [`game_controller.dart`](lib/controller/game_controller.dart) | G | Quản lý lượt chơi, đồng hồ và kết quả đã được máy chủ đồng bộ. |
 | [`settings_controller.dart`](lib/controller/settings_controller.dart) | B | Quản lý giao diện, thiết bị ưu tiên và các tùy chọn trên máy. |
 
@@ -220,6 +235,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`audio_service.dart`](lib/services/audio_service.dart) | E | Quản lý micro, đường phát âm thanh, loa, tai nghe và gián đoạn âm thanh. |
 | [`webrtc_service.dart`](lib/services/webrtc_service.dart) | E | Điều phối ICE, kết nối nhận và đăng ký theo bố cục. [MediaPublisher](lib/services/media_publisher.dart) quản lý kết nối phát. |
 | [`screen_share_service.dart`](lib/services/screen_share_service.dart) | E | Xin phép MediaProjection và quản lý dịch vụ chạy trước của Android khi chia sẻ màn hình. |
+| [`screen_playback.dart`](lib/services/screen_playback.dart) | E | Theo dõi khi Android dừng chia sẻ và nối luồng âm thanh hệ thống với WebRTC. |
 | [`adaptive_video_service.dart`](lib/services/adaptive_video_service.dart) | E | Đánh giá mẫu mạng, điều chỉnh video tự động và ưu tiên thoại. |
 | [`effect_service.dart`](lib/services/effect_service.dart) | G | Tải và kiểm tra tài nguyên. [Bộ xử lý ảnh](lib/services/effects/) áp dụng hiệu ứng vào video. |
 | [`recording_capture.dart`](lib/services/recording_capture.dart) | G | Cập nhật các nguồn WebRTC cho bộ ghi Android. |

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/chat_controller.dart';
+import '../../controller/board_controller.dart';
+import '../overlays/whiteboard_overlay.dart';
 import '../../controller/file_controller.dart';
 import '../../controller/media_controller.dart';
 import '../../controller/live_recording_controller.dart';
@@ -96,6 +98,47 @@ class _MeetingScreenState extends State<MeetingScreen> {
   late final FileController _files;
   late final bool _ownsFiles;
   late final Listenable _listenable;
+  BoardController? _annotations;
+  BoardController? _demoBoard;
+  Object? _source;
+
+  void _syncAnnotations() {
+    final media = widget.media;
+    final source = media?.remoteScreen ?? media?.screen.stream;
+    if (source == _source) return;
+    _source = source;
+    _annotations?.dispose();
+    _annotations = source == null
+        ? null
+        : BoardController(widget.roomSession, screen: true);
+  }
+
+  Future<void> _draw(bool screen) async {
+    if (!mounted) return;
+    final board = screen
+        ? _annotations
+        : widget.roomSession == null
+        ? (_demoBoard ??= BoardController(null))
+        : BoardController(widget.roomSession);
+    if (board == null) return;
+    try {
+      await showDialog<void>(
+        context: context,
+        useSafeArea: false,
+        builder: (_) => WhiteboardOverlay(
+          board: board,
+          files: _files,
+          media: widget.media,
+          renderer: screen ? widget.media?.remoteScreen : null,
+        ),
+      );
+    } finally {
+      if (!screen && widget.roomSession != null) {
+        await board.flushed;
+        board.dispose();
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -113,17 +156,16 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
     _ownsChat = widget.chatController == null;
     _chat =
-        widget.chatController ?? ChatController(roomSession: widget.roomSession);
+        widget.chatController ??
+        ChatController(roomSession: widget.roomSession);
     _ownsFiles = widget.fileController == null;
     _files =
-        widget.fileController ?? FileController(roomSession: widget.roomSession);
+        widget.fileController ??
+        FileController(roomSession: widget.roomSession);
 
-    _listenable = Listenable.merge([
-      s,
-      _chat,
-      _files,
-      ?widget.media,
-    ]);
+    _listenable = Listenable.merge([s, _chat, _files, ?widget.media]);
+    media?.addListener(_syncAnnotations);
+    _syncAnnotations();
     if (widget.media == null &&
         (widget.initialMic != null || widget.initialCamera != null)) {
       s.media(mic: widget.initialMic, camera: widget.initialCamera);
@@ -132,6 +174,9 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
   @override
   void dispose() {
+    widget.media?.removeListener(_syncAnnotations);
+    _annotations?.dispose();
+    _demoBoard?.dispose();
     if (_ownsChat) _chat.dispose();
     if (_ownsFiles) _files.dispose();
     s.dispose();
@@ -168,6 +213,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
   Future<void> open(Panel panel) async {
     if (!s.can(panel)) return;
+    if (panel == Panel.board) return _draw(false);
     if (panel == Panel.chat) {
       await _openSideDrawer(ChatFileTab.chat);
       return;
@@ -196,12 +242,11 @@ class _MeetingScreenState extends State<MeetingScreen> {
           session: s,
           initial: panel,
           onOpenGame: _openGame,
+          onDraw: _draw,
           onOpenSidePanel: (sidePanel) {
             unawaited(
               _openSideDrawer(
-                sidePanel == Panel.files
-                    ? ChatFileTab.files
-                    : ChatFileTab.chat,
+                sidePanel == Panel.files ? ChatFileTab.files : ChatFileTab.chat,
               ),
             );
           },
@@ -348,16 +393,25 @@ class _MeetingScreenState extends State<MeetingScreen> {
                         children: [
                           Padding(
                             padding: EdgeInsets.only(bottom: overlay ? 16 : 0),
-                            child: VideoGrid(s, open, wide: wide),
+                            child: VideoGrid(
+                              s,
+                              open,
+                              wide: wide,
+                              annotations: _annotations,
+                              onAnnotate: () => _draw(true),
+                            ),
                           ),
                           if (overlay)
                             Align(
                               alignment: Alignment.bottomCenter,
                               child: bar,
                             ),
-                          if (s.reaction != null)
+                          if (s.interactions?.feedback case final text?)
+                            ReactionOverlay(text, null)
+                          else if (s.reaction != null)
                             ReactionOverlay(s.reaction!, s.stickerIcon),
                           if (s.hand ||
+                              s.otherHands > 0 ||
                               s.scenario == Scenario.denied ||
                               widget.media?.sharing == true ||
                               widget.media?.usingTurn == true ||
@@ -377,6 +431,13 @@ class _MeetingScreenState extends State<MeetingScreen> {
                                           : 'Đang chia sẻ màn hình',
                                     ),
                                   if (s.hand) badge('✋ Giơ tay'),
+                                  if (s.otherHands > 0)
+                                    InkWell(
+                                      onTap: () => open(Panel.members),
+                                      child: badge(
+                                        '✋ ${s.otherHands} người giơ tay',
+                                      ),
+                                    ),
                                   if (s.scenario == Scenario.denied)
                                     badge(
                                       'Thiếu quyền micrô, camera',

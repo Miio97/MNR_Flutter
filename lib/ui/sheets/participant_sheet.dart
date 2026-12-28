@@ -27,10 +27,23 @@ extension _Participants on _SheetState {
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (_, i) {
               final p = people.elementAt(i);
+              final id = p.participantId;
+              final raised = s.interactions?.raised(id) == true;
+              final camera =
+                  p.mediaState.cameraRequested || p.mediaState.videoPublishing;
+              final screen =
+                  p.mediaState.shareRequested || p.mediaState.sharePublishing;
+              final manage = s.isLiveRoom && s.isHost && id != s.selfId;
+              final cameraIcon = Icon(
+                camera ? Icons.videocam_outlined : Icons.videocam_off_outlined,
+                size: 16,
+                color: camera ? mint : muted,
+              );
               final desc = [
+                if (raised) '✋ Giơ tay',
                 if (p.isHost)
                   'Chủ phòng'
-                else if (p == s.speaker && p.mediaState.micRequested)
+                else if (s.speaking(p))
                   'Đang phát biểu'
                 else if (!p.mediaState.micRequested)
                   'Đã tắt micro'
@@ -50,34 +63,54 @@ extension _Participants on _SheetState {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 6,
                   children: [
-                    if (s.isLiveRoom && s.isHost && p.participantId != s.selfId)
-                      Tooltip(
-                        message: p.stickersAllowed
-                            ? 'Cho phép nhãn dán: Bật'
-                            : 'Cho phép nhãn dán: Tắt',
-                        child: SizedBox(
-                          height: 28,
-                          child: Switch(
-                            key: ValueKey('sticker-switch-${p.participantId}'),
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            value: p.stickersAllowed,
-                            onChanged: (v) => setStickers(p, v),
-                          ),
-                        ),
-                      ),
                     if (p.isHost) glyph('c8537c1f', 16),
                     glyph(
                       p.mediaState.micRequested ? 'f444c0e8' : '56894fd6',
                       16,
                     ),
-                    Icon(
-                      p.mediaState.cameraRequested
-                          ? Icons.videocam_outlined
-                          : Icons.videocam_off_outlined,
-                      size: 16,
-                      color: p.mediaState.cameraRequested ? mint : muted,
-                    ),
+                    if (manage && (raised || camera || screen))
+                      PopupMenuButton<String>(
+                        key: ValueKey('manage-$id'),
+                        tooltip: 'Quản lý ${p.displayName}',
+                        enabled: !busy,
+                        padding: EdgeInsets.zero,
+                        onSelected: (action) => runAction(
+                          () => switch (action) {
+                            'hand' => s.interactions!.lower(id),
+                            'video' => s.roomSession!.stopCamera(id),
+                            _ => s.roomSession!.stopScreen(id),
+                          },
+                        ),
+                        itemBuilder: (_) => [
+                          if (raised)
+                            const PopupMenuItem(
+                              value: 'hand',
+                              child: Text('Hạ tay'),
+                            ),
+                          if (camera)
+                            const PopupMenuItem(
+                              value: 'video',
+                              child: Text('Tắt camera'),
+                            ),
+                          if (screen)
+                            const PopupMenuItem(
+                              value: 'screen',
+                              child: Text('Dừng chia sẻ màn hình'),
+                            ),
+                        ],
+                        child: SizedBox(
+                          height: 42,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              cameraIcon,
+                              const Icon(Icons.more_vert, size: 20),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      cameraIcon,
                   ],
                 ),
               );
