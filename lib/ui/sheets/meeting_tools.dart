@@ -4,51 +4,115 @@ extension _Tools on _SheetState {
   _Body tools() {
     switch (page) {
       case Panel.tools:
+        final recorder = s.liveRecording;
+        final recording = recorder != null && recorder.recording;
         return (
           [
-            grid([
-              for (final (p, id, color) in [
-                (Panel.chat, '838cb49c', 0),
-                (Panel.reactions, '6d440f0e', 1),
-                (Panel.share, 'f92851e4', 2),
-                (Panel.board, '98e3f4dd', 3),
-                (Panel.notes, '44172921', 1),
-                (Panel.files, 'e9a00dc7', 0),
-                (Panel.effects, 'e0fe15ed', 4),
-                (Panel.background, '15511cdd', 2),
-                (Panel.stickers, '1984709a', 6),
-                (Panel.record, '7fdd3071', 5),
-                (Panel.info, '3694087', 2),
-                (Panel.settings, '2e1030d1', 0),
-              ])
-                if (s.can(p))
+            grid(
+              [
+                if (s.can(Panel.reactions)) ...[
                   (
-                    p == Panel.settings ? 'Cài đặt' : p.title,
-                    id,
-                    color,
+                    s.hand ? 'Hạ tay' : 'Giơ tay',
+                    '39c0aa80',
+                    0,
                     () {
-                      if ((p == Panel.chat || p == Panel.files) &&
-                          widget.onOpenSidePanel != null) {
-                        final cb = widget.onOpenSidePanel!;
-                        Navigator.of(context).pop();
-                        cb(p);
-                        return;
-                      }
-                      if (s.liveMedia != null &&
-                          (p == Panel.effects ||
-                              p == Panel.background ||
-                              p == Panel.stickers)) {
-                        final live = s.liveMedia!;
-                        final nav = Navigator.of(context);
-                        final hostCtx = nav.context;
-                        nav.pop();
-                        showCameraEffects(hostCtx, live);
-                        return;
-                      }
-                      go(p);
+                      s.toggleHand();
+                      close();
                     },
                   ),
-            ]),
+                  ('Biểu cảm', '6d440f0e', 1, () => go(Panel.reactions)),
+                ],
+                if (s.can(Panel.share))
+                  (
+                    s.sharing ? 'Dừng chia sẻ' : 'Chia sẻ',
+                    'f92851e4',
+                    s.sharing ? 5 : 2,
+                    () {
+                      if (s.sharing) {
+                        s.media(share: false);
+                        close();
+                      } else {
+                        go(Panel.share);
+                      }
+                    },
+                  ),
+                if (s.can(Panel.board))
+                  (
+                    'Bảng trắng',
+                    '98e3f4dd',
+                    3,
+                    () {
+                      final draw = widget.onDraw;
+                      if (draw == null) return go(Panel.board);
+                      close();
+                      draw(false);
+                    },
+                  ),
+                if (s.can(Panel.files))
+                  (
+                    'Tệp',
+                    'e9a00dc7',
+                    0,
+                    () {
+                      final open = widget.onOpenSidePanel;
+                      if (open == null) return go(Panel.files);
+                      close();
+                      open(Panel.files);
+                    },
+                  ),
+                if (s.can(Panel.record))
+                  (
+                    recording
+                        ? (recorder.paused ? 'Tạm dừng' : 'Đang ghi')
+                        : 'Ghi hình',
+                    '7fdd3071',
+                    5,
+                    () => go(Panel.record),
+                  ),
+              ],
+              selected: s.hand ? 'Hạ tay' : null,
+              quick: true,
+              iconOverrides: {
+                if (recording) '7fdd3071': RecordingTimer(recorder),
+                if (s.sharing)
+                  'f92851e4': const Icon(
+                    Icons.stop_screen_share_outlined,
+                    color: pink,
+                  ),
+              },
+            ),
+            if (s.sharing && s.sharingAudio)
+              row(
+                'Âm thanh chia sẻ',
+                'Đang phát âm thanh hệ thống',
+                icon: 'd804ab58',
+                tap: () => go(Panel.share),
+              ),
+            if (s.liveMedia != null &&
+                (s.sharing || s.hasRemoteScreen) &&
+                widget.onDraw != null)
+              row(
+                'Chú thích màn hình',
+                'Vẽ trên nội dung đang chia sẻ',
+                leading: const Icon(Icons.draw_outlined, color: mint),
+                tap: () {
+                  close();
+                  widget.onDraw!(true);
+                },
+              ),
+            if (s.can(Panel.effects))
+              row(
+                'Camera và hiệu ứng',
+                'Hình nền, bộ lọc, nhãn dán',
+                leading: const Icon(Icons.auto_awesome_outlined, color: mint),
+                tap: () {
+                  final live = s.liveMedia;
+                  if (live == null) return go(Panel.effects);
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  showCameraEffects(nav.context, live);
+                },
+              ),
             if (s.game != null && widget.onOpenGame != null)
               row(
                 'Mini Game',
@@ -60,6 +124,13 @@ extension _Tools on _SheetState {
                 },
               ),
             if (s.isHost) waitingRow(),
+            if (s.can(Panel.settings))
+              row(
+                'Cài đặt',
+                '',
+                leading: const Icon(Icons.settings_outlined, color: mint),
+                tap: () => go(Panel.settings),
+              ),
           ],
           inviteButton(secondary: true),
         );
@@ -213,45 +284,18 @@ extension _Tools on _SheetState {
           ),
         );
       case Panel.board:
-        return board();
-      case Panel.notes:
         return (
           [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: box(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  label(s.title, size: 18, bold: true),
-                  label(
-                    '${s.startedAt.toLocal().day} tháng ${s.startedAt.toLocal().month} · ${s.startTime}',
-                    size: 12,
-                    color: muted,
-                  ),
-                  TextFormField(
-                    initialValue: s.notes,
-                    minLines: 4,
-                    maxLines: 8,
-                    onChanged: (v) => s.notes = v,
-                    style: type(14, ink, FontWeight.w400),
-                    decoration: const InputDecoration(
-                      isCollapsed: true,
-                      filled: false,
-                      contentPadding: EdgeInsets.zero,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      hintText: 'Nhập thêm ghi chú…',
-                    ),
-                  ),
-                ],
-              ),
+            hint(
+              'Vẽ cùng nhau',
+              'Dùng bút, hình, chữ và ảnh trên bảng chung.',
+              '98e3f4dd',
             ),
-            label('●  Chỉ giữ trong phiên mẫu', size: 12, color: muted),
           ],
-          primaryButton('Hoàn tất', close, icon: 'd2aa9561'),
+          primaryButton('Mở bảng', () => widget.onDraw?.call(false)),
         );
+      case Panel.network:
+        return ([NetworkStatsOverlay(s.liveMedia?.monitor?.linkStats)], null);
       case Panel.files:
         return filePanel();
       case Panel.effects:

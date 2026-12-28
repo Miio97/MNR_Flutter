@@ -10,6 +10,7 @@ import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart'
 import 'dart:io';
 
 import 'media_publisher.dart';
+import 'adaptive_video_service.dart';
 
 import '../api/media_api.dart';
 import 'camera_service.dart';
@@ -278,6 +279,31 @@ final class WebRtcService {
       _channels['SCREEN_AUDIO']?.hasAnyActiveTrack ?? false;
   String? publicationOf(String kind) => publisher.publication(kind);
 
+  void limitIncomingVideo(bool limited) {
+    final video = _video;
+    if (video == null || !active || _direct || video.limited == limited) return;
+    video.limited = limited;
+    video._reconcileSubscriptions();
+  }
+
+  List<MediaPeer> get statsPeers => [
+    if (active)
+      for (final c in _channels.values) ...[
+        if (publisher.activePeer(c.kind) case final pc?)
+          (kind: c.kind, participant: c._self!, sending: true, pc: pc),
+        for (final sub in c._subscriptions.values)
+          if (!sub.closed &&
+              !sub.negotiating &&
+              sub.receiver is _FlutterWebRtcReceiver)
+            (
+              kind: c.kind,
+              participant: sub.participantId,
+              sending: false,
+              pc: (sub.receiver as _FlutterWebRtcReceiver).pc,
+            ),
+      ],
+  ];
+
   /// Only tracks already received by this room. No new subscriptions for capture.
   Iterable<ReceivedTrack> get receivedTracks sync* {
     for (final channel in _channels.values) {
@@ -302,6 +328,7 @@ final class WebRtcService {
       }
     }
   }
+
   bool hasRemoteVideo(String participantId) =>
       _video?.hasRemoteVideo(participantId) ?? false;
   Set<String> get subscribedParticipants =>
@@ -395,7 +422,7 @@ final class WebRtcService {
   }
 
   Future<void> _probeInitialKindStates(int epoch) async {
-    for (final kind in const ['VIDEO', 'AUDIO', 'SCREEN']) {
+    for (final kind in const ['VIDEO', 'AUDIO', 'SCREEN', 'SCREEN_AUDIO']) {
       if (!active || epoch != _epoch) return;
       try {
         final state = await api.send('${kind}_STATE');
@@ -482,6 +509,7 @@ class _Channel {
   );
   final String kind;
   bool get visual => kind == 'VIDEO' || kind == 'SCREEN';
+  bool limited = false;
   static const int maxConcurrentVideoSubscriptions = 12;
   static const int _unsubscribeBatchLimit = 6;
 
@@ -617,6 +645,7 @@ class _Channel {
   }
 
   String _desiredLayerFor(String participantId, int totalDesired) {
+    if (limited && !_direct && kind == 'VIDEO') return 'low';
     if (!visual || _direct || totalDesired <= 1) return 'high';
     if (_highPriorityParticipantId != null) {
       return participantId == _highPriorityParticipantId ? 'high' : 'low';

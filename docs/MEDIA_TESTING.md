@@ -2,6 +2,20 @@
 
 [Kiến trúc](MEDIA_ARCHITECTURE.md) · [Kết nối máy chủ](api/bridge.md) · [Giao thức](api/media_webrtc.md)
 
+## Chia sẻ và tương tác giữa hai thiết bị
+
+1. Đăng nhập bằng hai tài khoản thử nghiệm. Trên máy thành viên, chọn **Thêm → Chia sẻ**, hủy một lần rồi thử lại. Chỉ dùng nội dung thử nghiệm. Kiểm tra máy chủ phòng thấy đúng hình, kể cả khi để yên một trang trong 30 giây.
+2. Trên Android 10 trở lên, tắt micro, bật chia sẻ âm thanh và phát một đoạn thoại thử trong ứng dụng cho phép thu. Xác nhận đầu kia nghe rõ, không có tiếng phòng phát lại. Tắt riêng âm thanh chia sẻ, kiểm tra hình ảnh vẫn chạy và micro hoạt động độc lập.
+3. Dừng từ thanh hệ thống, từ ứng dụng và từ máy chủ phòng trong ba lần chia sẻ riêng. Kiểm tra cả hai luồng đều dừng, thông báo nền biến mất và lần sau cần cấp lại quyền. Lặp lại với phòng cá nhân và phòng nhóm.
+4. Chọn **Thêm → Biểu cảm** để gửi từng biểu cảm và **Thêm → Giơ tay** để giơ tay. Kiểm tra tên người gửi, số tay, danh sách khi vào muộn và sau khi kết nối lại. Chủ phòng mở **Thành viên → ⋮** để hạ tay, tắt camera hoặc dừng chia sẻ của đúng người. Kiểm tra quyền sau khi chuyển chủ phòng.
+
+## Bảng trắng, chú thích và chất lượng cuộc gọi
+
+1. Mở **Thêm → Bảng trắng** bằng hai tài khoản. Chọn **Vừa bảng**, vẽ ở bốn góc, phóng to bằng hai ngón rồi kéo bảng. Kiểm tra không có nét thừa. Thử vẽ hình tô màu, sửa chữ, chèn ảnh, tẩy một phần, hoàn tác rồi làm lại. Xuất PNG khi đang phóng to và kiểm tra đủ bốn góc. Mở lại trên máy thứ hai, bật toàn màn hình, xoay ngang máy và kiểm tra vị trí nét. Chủ phòng tắt quyền chung, cấp lại cho một người, rồi thử chuyển chủ phòng.
+2. Chia sẻ một ứng dụng thử, mở **Chú thích màn hình** ở bên nhận và đánh dấu bốn góc. Phóng to khung nhận để kiểm tra nét bám theo hình. Xóa chú thích, kiểm tra bảng trắng còn nguyên. Dừng rồi chia sẻ phiên mới, kiểm tra nét cũ đã hết.
+3. Luân phiên nói, im lặng và tắt mic. Ghim một thành viên rồi bỏ ghim để theo dõi người nói tự động. Chạm **biểu tượng sóng ở đầu phòng** để xem chất lượng mạng. So sánh độ trễ, dao động và mất gói với giá trị cao nhất của từng chỉ số trên các luồng WebRTC. Kiểm tra ẩn chỉ số chưa đo được, không liệt kê từng luồng và vẫn có biểu tượng khi chủ phòng nhận yêu cầu vào phòng.
+4. Thử giảm băng thông trong môi trường kiểm thử rồi khôi phục. Quan sát các mức camera, kiểm tra micro và trình chiếu vẫn hoạt động. Rời phòng và kiểm tra không còn gửi mức tiếng nói. Thử lại với phòng cá nhân và phòng dùng SFU.
+
 ## Ghi hình trong phòng trên Android
 
 1. Dùng hai tài khoản thử nghiệm vào cùng phòng. Thành viên chọn **Thêm → Ghi hình → Xin quyền ghi hình**. Kiểm tra từ chối, xin lại và cấp quyền trên máy chủ phòng.

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../api/media_api.dart';
+import 'screen_playback.dart';
 
 /// The signaling server expects a single complete description, no trickle ICE.
 /// Trên điện thoại thật có nhiều giao diện mạng (4G/Wi-Fi/IPv6), WebRTC có thể
@@ -87,6 +88,7 @@ final class _Sender {
   _Sender(this.stream);
   final MediaStream stream;
   RTCPeerConnection? pc;
+  ScreenPlayback? playback;
   String? id;
   bool answered = false;
   Timer? monitor;
@@ -107,6 +109,11 @@ class MediaPublisher {
   final _early = <String, String>{};
   String? publication(String kind) => _senders[kind]?.id;
   bool isPublishing(String kind) => _senders.containsKey(kind);
+  RTCPeerConnection? activePeer(String kind) {
+    final sender = _senders[kind];
+    return sender?.answered == true ? sender?.pc : null;
+  }
+
   Future<bool> publish(
     String kind,
     MediaStream stream,
@@ -139,52 +146,69 @@ class MediaPublisher {
   }) async {
     bool current() => _senders[kind] == sender;
     try {
-      final pc = await createPeer({
-        'iceServers': ice,
-        'sdpSemantics': 'unified-plan',
-        if (relay) 'iceTransportPolicy': 'relay',
-      });
-      if (!current()) {
-        await closePeer(pc);
-        return false;
-      }
-      sender.pc = pc;
-      if (direct) {
-        pc.onSelectedCandidatePairChanged = (pair) {
-          if (current() &&
-              [
-                pair.local,
-                pair.remote,
-              ].any((c) => c.candidate?.contains(' typ relay') == true)) {
-            unawaited(_notice('DIRECT_TURN'));
-          }
-        };
-      }
-      pc.onConnectionState = (state) {
-        if (current() &&
-            state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+      final String offer;
+      if (kind == 'SCREEN_AUDIO' && sender.stream.getAudioTracks().isEmpty) {
+        final videoId = sender.stream.getVideoTracks().first.id!;
+        final playback = sender.playback = ScreenPlayback.forVideo(videoId);
+        if (playback == null ||
+            screenPublication == null ||
+            screenPublication.isEmpty) {
+          throw StateError('Missing screen publication');
+        }
+        offer = await playback.offer(ice, relay, () {
+          if (!current()) return;
           if (direct) unawaited(_notice('DIRECT_FAILED'));
           stop(kind);
           failure(kind);
+        });
+      } else {
+        final pc = await createPeer({
+          'iceServers': ice,
+          'sdpSemantics': 'unified-plan',
+          if (relay) 'iceTransportPolicy': 'relay',
+        });
+        if (!current()) {
+          await closePeer(pc);
+          return false;
         }
-      };
-      final isAudioKind = kind == 'AUDIO' || kind == 'SCREEN_AUDIO';
-      final tracks = isAudioKind
-          ? sender.stream.getAudioTracks()
-          : sender.stream.getVideoTracks();
-      if (tracks.isEmpty) {
-        throw StateError('Missing $kind track');
+        sender.pc = pc;
+        if (direct) {
+          pc.onSelectedCandidatePairChanged = (pair) {
+            if (current() &&
+                [
+                  pair.local,
+                  pair.remote,
+                ].any((c) => c.candidate?.contains(' typ relay') == true)) {
+              unawaited(_notice('DIRECT_TURN'));
+            }
+          };
+        }
+        pc.onConnectionState = (state) {
+          if (current() &&
+              state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+            if (direct) unawaited(_notice('DIRECT_FAILED'));
+            stop(kind);
+            failure(kind);
+          }
+        };
+        final isAudioKind = kind == 'AUDIO' || kind == 'SCREEN_AUDIO';
+        final tracks = isAudioKind
+            ? sender.stream.getAudioTracks()
+            : sender.stream.getVideoTracks();
+        if (tracks.isEmpty) {
+          throw StateError('Missing $kind track');
+        }
+        final track = tracks.first;
+        await pc.addTransceiver(
+          track: track,
+          init: RTCRtpTransceiverInit(
+            direction: TransceiverDirection.SendOnly,
+            streams: [sender.stream],
+          ),
+        );
+        if (!current()) return false;
+        offer = await completeSdp(pc);
       }
-      final track = tracks.first;
-      await pc.addTransceiver(
-        track: track,
-        init: RTCRtpTransceiverInit(
-          direction: TransceiverDirection.SendOnly,
-          streams: [sender.stream],
-        ),
-      );
-      if (!current()) return false;
-      final offer = await completeSdp(pc);
       if (!current()) return false;
       final reply = await api.send('${kind}_PUBLISH', {
         'sdp': offer,
@@ -196,7 +220,13 @@ class MediaPublisher {
       });
       if (!current()) return false;
       final id = sender.id = reply['transport'] as String;
-      if (kind == 'SCREEN') _watchProjection(sender, pc);
+      if (kind == 'SCREEN') {
+        final videoId = sender.stream.getVideoTracks().first.id;
+        if (videoId == null ||
+            ScreenPlayback.forVideo(videoId)?.observing != true) {
+          _watchProjection(sender, sender.pc!);
+        }
+      }
       final answer = direct ? _early.remove(id) : reply['sdp'] as String?;
       if (answer != null) {
         await _answer(sender, answer);
@@ -216,6 +246,9 @@ class MediaPublisher {
   Future<void> _answer(_Sender sender, String answer) async {
     if (sender.answered) return;
     sender.answered = true;
+    if (sender.playback case final playback?) {
+      return playback.answer(answer);
+    }
     await sender.pc!.setRemoteDescription(
       RTCSessionDescription(answer, 'answer'),
     );
@@ -290,6 +323,7 @@ class MediaPublisher {
   void stop(String kind) {
     final sender = _senders.remove(kind);
     sender?.monitor?.cancel();
+    unawaited(sender?.playback?.closePeer());
     if (sender?.pc case final pc?) unawaited(closePeer(pc));
   }
 

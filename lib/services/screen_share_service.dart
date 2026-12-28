@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import 'screen_playback.dart';
+
 const String _stopNotificationButtonId = 'mmr_stop_screen_share';
 const String _stopNotificationAction = 'stop_screen_share';
 
@@ -55,6 +57,7 @@ class ScreenService {
   bool starting = false;
   bool _foreground = false;
   bool _audioActive = false;
+  ScreenPlayback? _playback;
   bool _appOnly = false;
   void Function()? _onEnded;
   bool _taskCallbackRegistered = false;
@@ -65,7 +68,7 @@ class ScreenService {
   bool get appOnly => _appOnly;
 
   void _handleTaskData(Object data) {
-    if (data == _stopNotificationAction && active) {
+    if (data == _stopNotificationAction && (active || starting)) {
       _onEnded?.call();
     }
   }
@@ -119,9 +122,7 @@ class ScreenService {
       final status = await FlutterForegroundTask.startService(
         serviceTypes: [ForegroundServiceTypes.mediaProjection],
         notificationTitle: 'Đang chia sẻ màn hình',
-        notificationText: shareAudio
-            ? 'Đang phát màn hình và âm thanh hệ thống.'
-            : 'Mở Mini Meeting Room hoặc nhấn Dừng để kết thúc.',
+        notificationText: 'Mở Mini Meeting Room hoặc nhấn Dừng để kết thúc.',
         notificationButtons: const [
           NotificationButton(
             id: _stopNotificationButtonId,
@@ -137,48 +138,30 @@ class ScreenService {
         return null;
       }
 
-      MediaStream input;
-      String? audioNotice;
-      if (shareAudio) {
-        try {
-          input = await navigator.mediaDevices.getDisplayMedia({
-            'video': true,
-            'audio': true,
-          });
-          if (input.getAudioTracks().isEmpty) {
-            audioNotice = 'Thiết bị hoặc ứng dụng đang mở không cung cấp âm thanh hệ thống. Đang chia sẻ hình ảnh màn hình.';
-          }
-        } catch (_) {
-          input = await navigator.mediaDevices.getDisplayMedia({
-            'video': true,
-            'audio': false,
-          });
-          audioNotice = 'Thiết bị không hỗ trợ thu âm thanh hệ thống. Đang chia sẻ hình ảnh màn hình.';
-        }
-      } else {
-        input = await navigator.mediaDevices.getDisplayMedia({
-          'video': true,
-          'audio': false,
-        });
+      // flutter_webrtc 1.8.0 chỉ tạo video trên Android. Không dùng mic thay
+      // thế âm thanh hệ thống và không xin thêm một phiên MediaProjection.
+      final input = await navigator.mediaDevices.getDisplayMedia({
+        'video': true,
+        'audio': false,
+      });
+      stream = input;
+      final video = input.getVideoTracks().first;
+      void ended() {
+        if (epoch == _epoch) onEnded();
       }
 
-      stream = input;
-      _audioActive = shareAudio && input.getAudioTracks().isNotEmpty;
+      video.onEnded = ended;
+      final playback = _playback = ScreenPlayback(video.id!, ended);
+      final attached = await playback.attach(shareAudio);
       if (epoch != _epoch) {
         await stop();
         return null;
       }
+      _audioActive = shareAudio && attached;
+      final audioNotice = shareAudio && !_audioActive
+          ? 'Không thể thu âm thanh hệ thống. Đang chia sẻ hình ảnh màn hình.'
+          : null;
 
-      if (shareAudio && !_audioActive) {
-        await updateNotification(sharingAudio: false);
-      }
-
-      final videoTracks = input.getVideoTracks();
-      if (videoTracks.isNotEmpty) {
-        videoTracks.first.onEnded = () {
-          if (epoch == _epoch) onEnded();
-        };
-      }
       return ScreenShareCapture(
         stream: input,
         hasAudio: _audioActive,
@@ -197,6 +180,7 @@ class ScreenService {
     final current = stream;
     if (current == null || !_audioActive) return;
     _audioActive = false;
+    await _playback?.closePeer();
     for (final track in current.getAudioTracks().toList()) {
       track.onEnded = null;
       try {
@@ -228,6 +212,13 @@ class ScreenService {
     _onEnded = null;
     final old = stream;
     stream = null;
+    final playback = _playback;
+    _playback = null;
+    if (_taskCallbackRegistered) {
+      FlutterForegroundTask.removeTaskDataCallback(_handleTaskData);
+      _taskCallbackRegistered = false;
+    }
+    await playback?.detach();
     for (final track in old?.getTracks() ?? <MediaStreamTrack>[]) {
       track.onEnded = null;
       try {

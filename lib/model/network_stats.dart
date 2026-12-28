@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+enum LinkQuality { unknown, good, fair, weak }
+
 /// Một mẫu cho một chiều của một luồng WebRTC. Chỉ xử lý trên thiết bị.
 /// Số đo thiếu hoặc ngoài miền hợp lệ là null, khác với giá trị đo bằng 0.
 final class NetworkStats {
@@ -45,6 +49,34 @@ final class NetworkStats {
   static int? _dimension(int? n) => n != null && n > 0 && n <= 7680 ? n : null;
 
   double? get bitrateKbps => bitrateBps == null ? null : bitrateBps! / 1000;
+
+  /// Tổng hợp theo chỉ số cao nhất để không che lấp một luồng đang gián đoạn.
+  /// Không cộng bitrate hay suy ra chất lượng mạng từ tốc độ khung hình.
+  factory NetworkStats.worstLink(Iterable<NetworkStats> samples) {
+    double? worst(double? Function(NetworkStats) select) {
+      final values = samples.map(select).whereType<double>();
+      return values.isEmpty ? null : values.reduce(math.max);
+    }
+
+    return NetworkStats(
+      lossPct: worst((s) => s.lossPct),
+      rttMs: worst((s) => s.rttMs),
+      jitterMs: worst((s) => s.jitterMs),
+    );
+  }
+
+  LinkQuality get linkQuality {
+    if (lossPct == null && rttMs == null && jitterMs == null) {
+      return LinkQuality.unknown;
+    }
+    if ((lossPct ?? 0) >= 5 || (rttMs ?? 0) > 450 || (jitterMs ?? 0) > 80) {
+      return LinkQuality.weak;
+    }
+    if ((lossPct ?? 0) >= 2 || (rttMs ?? 0) >= 220 || (jitterMs ?? 0) >= 35) {
+      return LinkQuality.fair;
+    }
+    return LinkQuality.good;
+  }
 
   factory NetworkStats.fromJson(Map<String, dynamic> json) => NetworkStats(
     rttMs: json['rttMs'] as num?,

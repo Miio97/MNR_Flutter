@@ -190,7 +190,9 @@ class _ScreenSharePermissionCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Mọi nội dung hiển thị (kể cả thông báo, mật khẩu hoặc tin nhắn) có thể xuất hiện trước cả phòng. Quyền này chỉ áp dụng cho một lần chia sẻ.',
+                    'Thông báo, mật khẩu hoặc tin nhắn có thể xuất hiện trước cả phòng. '
+                    '${shareAudio ? "Âm thanh có thể bao gồm cả ứng dụng khác đang phát, kể cả khi chỉ chia sẻ hình ảnh một ứng dụng. Một số ứng dụng chặn thu âm. " : ""}'
+                    'Quyền này chỉ áp dụng cho một lần chia sẻ.',
                     style: AppTextStyles.caption.copyWith(
                       color: tokens.textPrimary,
                     ),

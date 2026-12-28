@@ -446,10 +446,15 @@ final class RoomSessionService extends ChangeNotifier {
     _applySnapshotReply(body, gen);
   }
 
-  Future<void> mute(String targetParticipantId) async {
+  Future<void> mute(String id) => _stopPublish(id, 'AUDIO');
+  Future<void> stopCamera(String id) => _stopPublish(id, 'VIDEO');
+  Future<void> stopScreen(String id) => _stopPublish(id, 'SCREEN');
+
+  Future<void> _stopPublish(String targetParticipantId, String kind) async {
     final current = _requireHost(targetParticipantId);
     final gen = _generation;
-    final body = await _meetingApi.mute(
+    final body = await _meetingApi.stopPublish(
+      kind: kind,
       roomId: current.roomId,
       targetParticipantId: targetParticipantId,
       sinceRevision: current.revision,

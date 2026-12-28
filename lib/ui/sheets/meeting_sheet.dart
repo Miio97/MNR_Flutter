@@ -17,10 +17,10 @@ import '../components/meeting_widgets.dart';
 import '../dialogs/permission_dialog.dart';
 import '../dialogs/screen_share_permission_dialog.dart';
 import '../overlays/recording_overlay.dart';
+import '../overlays/network_stats_overlay.dart';
 
 part '../dialogs/leave_room_dialog.dart';
 part '../dialogs/transfer_host_dialog.dart';
-part '../overlays/whiteboard_overlay.dart';
 part 'admission_sheet.dart';
 part 'chat_sheet.dart';
 part 'effect_sheet.dart';
@@ -39,11 +39,13 @@ class MeetingSheet extends StatefulWidget {
     required this.initial,
     this.onOpenSidePanel,
     this.onOpenGame,
+    this.onDraw,
   });
   final MockMeetingController session;
   final Panel initial;
   final ValueChanged<Panel>? onOpenSidePanel;
   final VoidCallback? onOpenGame;
+  final ValueChanged<bool>? onDraw;
   @override
   State<MeetingSheet> createState() => _SheetState();
 }
@@ -65,7 +67,6 @@ class _SheetState extends State<MeetingSheet> {
   final invited = <int>{};
   String? notice;
   bool busy = false, failed = false;
-  final marks = <Offset>[];
   void change(VoidCallback edit) => setState(edit);
   void close() => Navigator.pop(context);
   void show(String message, {bool error = false}) {
@@ -201,6 +202,8 @@ class _SheetState extends State<MeetingSheet> {
           builder: (_, _) => LayoutBuilder(
             builder: (_, c) {
               final compact = c.maxHeight < 520 || bottom > 0;
+              final simpleHeader =
+                  compact || page == Panel.tools || page == Panel.network;
               final subtitle = page == Panel.members
                   ? '${s.members.length} người trong cuộc họp${s.isHost && s.hasAdmissionView ? " · ${s.waiting.length} người đang chờ" : ""}'
                   : page.subtitle;
@@ -258,7 +261,7 @@ class _SheetState extends State<MeetingSheet> {
                               Expanded(
                                 child: Align(
                                   alignment: Alignment.centerLeft,
-                                  child: compact
+                                  child: simpleHeader
                                       ? label(
                                           title,
                                           size: 18,
@@ -304,7 +307,7 @@ class _SheetState extends State<MeetingSheet> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 spacing: 12,
                                 children: [
-                                  if (!compact) ...[
+                                  if (!simpleHeader) ...[
                                     label(title, size: 24, bold: true),
                                     label(subtitle, color: muted),
                                   ],
@@ -400,9 +403,16 @@ class _SheetState extends State<MeetingSheet> {
   Widget grid(
     List<(String, String, int, VoidCallback)> items, {
     String? selected,
+    bool emoji = false,
+    bool quick = false,
+    Map<String, Widget> iconOverrides = const {},
   }) => LayoutBuilder(
     builder: (_, c) {
-      final cols = c.maxWidth < 290 ? 2 : 3;
+      final cols =
+          c.maxWidth < 290 ||
+              (quick && MediaQuery.textScalerOf(context).scale(12) > 17)
+          ? 2
+          : 3;
       return Wrap(
         spacing: 8,
         runSpacing: 12,
@@ -422,7 +432,18 @@ class _SheetState extends State<MeetingSheet> {
                   child: Column(
                     spacing: 8,
                     children: [
-                      iconBox(icon, color),
+                      if (emoji)
+                        Text(icon, style: const TextStyle(fontSize: 28))
+                      else if (iconOverrides[icon] case final replacement?)
+                        SizedBox(
+                          height: 38,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: replacement,
+                          ),
+                        )
+                      else
+                        iconBox(icon, color),
                       label(text, size: 12, align: TextAlign.center),
                     ],
                   ),
