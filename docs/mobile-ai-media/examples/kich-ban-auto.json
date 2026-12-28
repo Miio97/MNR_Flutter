@@ -1,0 +1,97 @@
+{
+  "tickSeconds": 1,
+  "historyCapacity": 40,
+  "defaultCapture": [1280,720,30],
+  "cases": [
+    {
+      "id": "degrade-cooldown-recover",
+      "segments": [
+        {"fromSec":0,"toSec":14,"uplink":{"jitterMs":60},"voiceDown":{}},
+        {"fromSec":15,"toSec":45,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000},"voiceDown":{}}
+      ],
+      "expectedChanges": {"0":"HD","4":"LOW","14":"SAVING","30":"LOW","45":"HD"}
+    },
+    {
+      "id": "critical-bypasses-cooldown",
+      "segments": [
+        {"fromSec":0,"toSec":10,"uplink":{"lossPct":12},"voiceDown":{}}
+      ],
+      "expectedChanges": {"0":"HD","2":"LOW","3":"SAVING"}
+    },
+    {
+      "id": "voice-down-and-recover-without-camera-stats",
+      "segments": [
+        {"fromSec":0,"toSec":5,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000},"voiceDown":{"lossPct":8}},
+        {"fromSec":6,"toSec":21,"uplink":{},"voiceDown":{"rttMs":65,"jitterMs":12,"lossPct":0}},
+        {"fromSec":22,"toSec":51,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000},"voiceDown":{"rttMs":65,"jitterMs":12,"lossPct":0}}
+      ],
+      "expectedChanges": {"0":"HD","5":"VOICE_PRIORITY","21":"SAVING","37":"LOW"}
+    },
+    {
+      "id": "voice-up-poor-uplink-blocks-exit",
+      "segments": [
+        {"fromSec":0,"toSec":5,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000},"voiceDown":{},"voiceUp":{"jitterMs":80}},
+        {"fromSec":6,"toSec":21,"uplink":{"jitterMs":60},"voiceDown":{"rttMs":65,"jitterMs":12,"lossPct":0}},
+        {"fromSec":22,"toSec":22,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000},"voiceDown":{"rttMs":65,"jitterMs":12,"lossPct":0}}
+      ],
+      "expectedChanges": {"0":"HD","5":"VOICE_PRIORITY","22":"SAVING"}
+    },
+    {
+      "id": "rtt-only-and-idle-scene",
+      "segments": [
+        {"fromSec":0,"toSec":15,"uplink":{"rttMs":550,"bitrateBps":30000},"voiceDown":{}}
+      ],
+      "expectedChanges": {"0":"HD"}
+    },
+    {
+      "id": "gap-breaks-evidence",
+      "segments": [
+        {"fromSec":0,"toSec":3,"uplink":{"jitterMs":60},"voiceDown":{}},
+        {"fromSec":7,"toSec":11,"uplink":{"jitterMs":60},"voiceDown":{}}
+      ],
+      "expectedChanges": {"0":"HD","11":"LOW"}
+    },
+    {
+      "id": "headroom-and-capture",
+      "segments": [
+        {"fromSec":0,"toSec":4,"uplink":{"jitterMs":60},"voiceDown":{}},
+        {"fromSec":5,"toSec":20,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":749999},"voiceDown":{}},
+        {"fromSec":21,"toSec":21,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":750000},"voiceDown":{},"capture":[640,360,30]},
+        {"fromSec":22,"toSec":22,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":750000},"voiceDown":{},"capture":[640,480,20]}
+      ],
+      "expectedChanges": {"0":"HD","4":"LOW","22":"HD"}
+    },
+    {
+      "id": "cpu-not-network",
+      "segments": [
+        {"fromSec":0,"toSec":4,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000,"limitation":"CPU_LIMITED"},"voiceDown":{}},
+        {"fromSec":5,"toSec":20,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000},"voiceDown":{}}
+      ],
+      "expectedChanges": {"0":"HD","4":"LOW","20":"HD"}
+    },
+    {
+      "id": "unknown-does-not-upgrade",
+      "segments": [
+        {"fromSec":0,"toSec":4,"uplink":{"jitterMs":60},"voiceDown":{}},
+        {"fromSec":5,"toSec":24,"uplink":{"availableBitrateBps":3000000},"voiceDown":{}}
+      ],
+      "expectedChanges": {"0":"HD","4":"LOW"}
+    },
+    {
+      "id": "threshold-available-is-strict",
+      "segments": [
+        {"fromSec":0,"toSec":5,"uplink":{"availableBitrateBps":350000,"rttMs":200},"voiceDown":{}},
+        {"fromSec":6,"toSec":10,"uplink":{"availableBitrateBps":349999,"rttMs":200},"voiceDown":{}}
+      ],
+      "expectedChanges": {"0":"HD","10":"LOW"}
+    },
+    {
+      "id": "voice-unobserved-but-camera-healthy",
+      "segments": [
+        {"fromSec":0,"toSec":5,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000},"voiceDown":{"rttMs":600}},
+        {"fromSec":6,"toSec":21,"uplink":{"rttMs":65,"jitterMs":9,"lossPct":0,"availableBitrateBps":800000},"voiceDown":{}}
+      ],
+      "expectedChanges": {"0":"HD","5":"VOICE_PRIORITY","21":"SAVING"}
+    }
+  ]
+}
