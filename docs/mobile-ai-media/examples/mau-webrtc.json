@@ -1,0 +1,40 @@
+{
+  "description": "Synthetic Android reports for two different PeerConnections. Group reports by pc, then by StatsReport.id. Elapsed clock and SDK timestamps are in microseconds.",
+  "samples": [
+    {
+      "atUs": 1000000,
+      "pcs": [
+        {"pc":"cam-tx","kind":"VIDEO","direction":"up","reports":[
+          {"id":"tr","type":"transport","timestamp":9000000,"values":{"selectedCandidatePairId":"pair1","dtlsState":"connected"}},
+          {"id":"pair1","type":"candidate-pair","timestamp":9000000,"values":{"currentRoundTripTime":0.08,"availableOutgoingBitrate":1050000}},
+          {"id":"v1","type":"outbound-rtp","timestamp":9000000,"values":{"ssrc":111,"kind":"video","bytesSent":100000,"framesEncoded":50,"frameWidth":640,"frameHeight":480,"qualityLimitationReason":"none"}},
+          {"id":"r1","type":"remote-inbound-rtp","timestamp":9000000,"values":{"localId":"v1","kind":"video","jitter":0.009,"roundTripTime":0.075,"fractionLost":0.01}}
+        ]},
+        {"pc":"mic-rx","kind":"AUDIO","direction":"down","reports":[
+          {"id":"v1","type":"inbound-rtp","timestamp":9000000,"values":{"ssrc":222,"kind":"audio","bytesReceived":25000,"packetsLost":20,"packetsReceived":1980,"jitter":0.01}}
+        ]}
+      ]
+    },
+    {
+      "atUs": 2000000,
+      "pcs": [
+        {"pc":"cam-tx","kind":"VIDEO","direction":"up","reports":[
+          {"id":"tr","type":"transport","timestamp":10000000,"values":{"selectedCandidatePairId":"pair1","dtlsState":"connected"}},
+          {"id":"unused","type":"candidate-pair","timestamp":10000000,"values":{"nominated":true,"currentRoundTripTime":1.0,"availableOutgoingBitrate":10000}},
+          {"id":"pair1","type":"candidate-pair","timestamp":10000000,"values":{"currentRoundTripTime":0.08,"availableOutgoingBitrate":1100000}},
+          {"id":"v1","type":"outbound-rtp","timestamp":10000000,"values":{"ssrc":111,"kind":"video","bytesSent":175000,"framesEncoded":70,"frameWidth":640,"frameHeight":480,"qualityLimitationReason":"none"}},
+          {"id":"r1","type":"remote-inbound-rtp","timestamp":10000000,"values":{"localId":"v1","kind":"video","jitter":0.009,"roundTripTime":0.075,"fractionLost":0.01}}
+        ]},
+        {"pc":"mic-rx","kind":"AUDIO","direction":"down","reports":[
+          {"id":"v1","type":"inbound-rtp","timestamp":10000000,"values":{"ssrc":222,"kind":"audio","bytesReceived":29000,"packetsLost":21,"packetsReceived":2029,"jitter":0.018}}
+        ]}
+      ]
+    }
+  ],
+  "expectedAtLastSample": {
+    "uplink":{"rttMs":80,"jitterMs":9,"lossPct":1,"bitrateBps":600000,"availableBitrateBps":1100000,"fps":20,"width":640,"height":480,"connectionState":"connected","limitation":"NONE"},
+    "voiceDown":{"jitterMs":18,"lossPct":2,"bitrateBps":32000,"fps":null},
+    "cameraQuality":"GOOD",
+    "badge":{"rttMs":80,"jitterMs":18,"lossPct":2,"sendKbps":600,"receiveKbps":32,"quality":"FAIR"}
+  }
+}

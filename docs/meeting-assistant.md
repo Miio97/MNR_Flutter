@@ -1,16 +1,18 @@
 # Trợ lý cuộc họp trên Flutter Mobile
 
+[Hướng dẫn tích hợp chi tiết](mobile-ai-media/01-tro-ly-ai.md) · [Bộ câu mẫu tiếng Việt](mobile-ai-media/examples/voice_cases.txt) · [Kiểm thử](mobile-ai-media/04-kiem-thu.md)
+
 Thiết kế cho Android trước. iOS thực hiện sau khi Android ổn định. Phần này chưa được cài vào app Mobile. Nhóm có thể viết và kiểm thử bộ quy tắc, trạng thái và giao diện bằng sự kiện Dart ngay trong repo này. Khi họp thật cần luồng WSS và WebRTC của ứng dụng. Không cần đọc source Java, thêm bảng MySQL hoặc tạo endpoint AI.
 
 ## 1. Điểm nối trong dự án
 
-Hiện màn hình xem trước dùng `MockMeetingController`. Các tệp `meeting_controller.dart`, `chat_api.dart` và `media_api.dart` mới có mô tả. Đừng coi thao tác trong màn hình xem trước là một lệnh đã được máy chủ xác nhận.
+Màn hình họp còn dùng `MockMeetingController` cho một số trạng thái hiển thị. Phòng thật đã có `RoomSessionService`, `ChatController`, `MediaController`, `ChatApi` và `MediaApi`. Lấy trạng thái xác nhận từ các lớp này. Tệp `meeting_controller.dart` còn là khung mô tả.
 
 | Nơi làm việc trong lib | Nhiệm vụ |
 | --- | --- |
-| `controller/meeting_controller.dart` | Giữ một trợ lý cho mỗi phiên phòng. Cấp ID người dùng, ID thành viên, trạng thái kết nối và trạng thái chia sẻ thật. Dừng toàn bộ khi rời phòng. |
+| `services/room_session_service.dart` và `controller/media_controller.dart` | Gắn một trợ lý cho mỗi phiên phòng. Cấp ID người dùng, ID thành viên, trạng thái kết nối và trạng thái chia sẻ thật. Dừng toàn bộ khi rời phòng. |
 | `controller/assistant_controller.dart` đề xuất | Nhận sự kiện, quản lý các mốc thời gian, câu hỏi, chấm đỏ, đếm ngược. Dùng một đồng hồ đơn điệu có thể thay bằng đồng hồ kiểm thử. |
-| `model/message.dart` và `api/chat_api.dart` | Dùng `Message.fromJson`, lọc tin theo phiên, chỉ chuyển tin mới đến trợ lý. |
+| `model/message.dart` và `controller/chat_controller.dart` | Chuyển tin trực tiếp mới của người khác sau bước chống trùng trong `_handleIncomingMessage`. |
 | `api/signaling_client.dart` và `api/collaboration_api.dart` | Dùng chung socket của phiên, gửi và nhận trạng thái giơ tay bên dưới. |
 | `services/camera_service.dart`, `audio_service.dart`, `webrtc_service.dart` | Một chủ sở hữu thiết bị. Cho phép lấy mẫu khung hình thô trước hiệu ứng và PCM đã giải mã. Chỉ gắn đầu vào đã được cho phép. |
 | `services/screen_share_service.dart` | Báo sự kiện bắt đầu sau khi publish thành công. Dừng khi hệ điều hành thu hồi quyền, track kết thúc hoặc người dùng dừng. |
@@ -28,7 +30,7 @@ Viết một bộ nhận sự kiện Dart có các đầu vào sau. Đây là t�
 | Hàm | Dữ liệu | Kết quả |
 | --- | --- | --- |
 | `onMessage(message, live)` | `Message`, cờ tin trực tiếp | Cập nhật hộp câu hỏi và tín hiệu gọi tên hoặc chia sẻ |
-| `onSpeech(own, text)` | Câu đang nói hoặc vừa kết thúc, phân biệt mic của mình | Thông báo cục bộ, không tạo câu hỏi chat |
+| `onSpeech(own, text)` | Kết quả cuối câu, phân biệt mic của mình | Thông báo cục bộ, không tạo câu hỏi chat |
 | `onVision(timeMs, face, palm)` | Mẫu hợp lệ, thời điểm lấy mẫu, hai cờ boolean | Đếm ngược, yêu cầu tắt camera hoặc đặt tay |
 | `onHands(ids)` | Tập ID thành viên đang giơ tay | Xác nhận hiển thị, tôn trọng host hạ tay |
 | `onVisibility(isSelected, appActive)` | Tab phòng và vòng đời ứng dụng | Nhắc chia sẻ, dừng camera cục bộ, xóa chấm khi xem |
@@ -39,16 +41,9 @@ Dùng `StreamController` hoặc gọi trực tiếp các hàm trên trong test. 
 
 ## 3. Ghép WSS khi đã có phiên họp
 
-Đọc [signaling](api/signaling.md), [chat](api/chat.md) và [tương tác](api/collaboration.md) trong cùng repo. Mẫu dưới dùng đúng chữ ký hiện có của `SignalingClient`. Nếu controller đã nhận sự kiện này, dùng lại luồng đó để tránh đăng ký trùng.
+Đọc [signaling](api/signaling.md), [chat](api/chat.md) và [tương tác](api/collaboration.md) trong cùng repo. Dùng luồng chat đã có trong `ChatController`. Tại `_handleIncomingMessage`, sau khi có `wasNew`, gọi `assistant.onMessage(msg, true)` cho tin mới hợp lệ của người khác, độc lập với việc panel chat có đang mở. Không đăng ký thêm `CHAT_MESSAGE`. Mẫu dưới dành riêng cho tay.
 
 ```dart
-final chatSub = signal.onEvent('CHAT_MESSAGE', (event) {
-  final message = Message.fromJson(event.body);
-  if (message.userId != myUserId && message.userId > 0) {
-    assistant.onMessage(message, true);
-  }
-}, roomId: roomId);
-
 final handSub = signal.onEvent('HAND_CHANGED', (event) {
   assistant.onHands((event.body['raised'] as List).cast<String>().toSet());
 }, roomId: roomId);
@@ -59,7 +54,7 @@ Future<void> setHand(bool value) async {
 }
 ```
 
-Sau join hoặc resume, dùng `hands` từ kết quả `INTERACTION_SYNC` đang có. Nếu chưa lấy, gửi body `{"after":0,"includeBoard":false}` và chờ `INTERACTION_REPLY`. So sánh với `selfParticipantId` dạng chuỗi. Phân biệt với `userId` dạng số trong chat. Đọc `raised` từ push, không đảo cờ theo mỗi lần nhận ACK. Tối đa một lệnh tay đang chờ. Lỗi hoặc timeout thì đồng bộ lại, không tự phát lại. Hủy `chatSub.cancel()`, `handSub.cancel()` khi giải phóng phiên.
+Sau join hoặc resume, dùng `hands` từ kết quả `INTERACTION_SYNC` đang có. Nếu chưa lấy, gửi body `{"after":0,"includeBoard":false}` và chờ `INTERACTION_REPLY`. So sánh với `selfParticipantId` dạng chuỗi. Phân biệt với `userId` dạng số trong chat. Đọc `raised` từ push, không đảo cờ theo mỗi lần nhận ACK. Tối đa một lệnh tay đang chờ. Lỗi hoặc timeout thì đồng bộ lại, không tự phát lại. Gọi `handSub.cancel()` và tháo callback trợ lý khỏi chat khi giải phóng phiên.
 
 Tin mẫu để thử độc lập với `Message.fromJson`
 
@@ -84,7 +79,7 @@ Lưu các lựa chọn theo tài khoản, ví dụ `assistant-42-privacy`. Chỉ
 - **Giọng nói tiếng Việt** dùng [vosk-model-small-vn-0.4](https://alphacephei.com/vosk/models) cho nhận diện cục bộ. Đây là chức năng chuyển lời nói thành văn bản, độc lập với lọc ồn micro. Web đóng gói `vosk-browser@0.0.8` và mô hình cùng bản build, tải nền khoảng 39 MB sau đăng nhập. Desktop Windows x64 đi kèm bốn DLL từ `com.alphacephei:vosk:0.3.45` và mô hình, tổng khoảng 107 MB. Trên cả hai bản, người dùng chỉ cần bật nhận diện trong cài đặt.
 - **Kế hoạch Android** hiện chưa có SDK Vosk và mô hình trong ứng dụng. Khi triển khai, đóng gói mô hình vào assets cùng ứng dụng và chọn SDK Android tương thích ABI. Không dùng DLL Windows, JS Web hay yêu cầu tải thêm trong phòng. Kiểm tra giấy phép, kèm thông báo và giấy phép tương ứng. Bản ZIP gốc 33.656.337 byte có SHA-256 `EFE5C8494212110471A79BEFC48C79DA679E5B1FC52A4FFB500222FF86D622E5`. Kiểm tra khi build, trước khi giải nén. Mô hình giải nén chiếm 53.290.365 byte, chưa gồm SDK.
 - Giữ nhận diện **tắt mặc định**. Chỉ khởi tạo từ tài nguyên trong ứng dụng khi bật và có âm thanh hợp lệ. Nếu SDK cần đường dẫn thật, giải nén vào thư mục riêng theo phiên bản ở luồng nền, kiểm tra đầy đủ trước khi dùng. Nếu nạp lỗi, thông báo và giữ cuộc họp hoạt động. Không mở mic chỉ để chuẩn bị mô hình. Đo RAM thực tế khi nạp.
-- Trộn kênh về mono, resample đúng 16 kHz nếu đầu vào cần chuyển. Không trộn lẫn người nói. Tách decoder mic mình và tối đa hai người có tiếng mỗi phòng, ưu tiên phòng người dùng chọn khi thiếu tài nguyên. Không chặn audio callback, giới hạn hàng đợi dưới 1 giây. Dùng kết quả tạm và hoàn chỉnh, bỏ kết quả lặp. Bỏ transcript sau khi xét quy tắc.
+- Trộn kênh về mono, resample đúng 16 kHz nếu đầu vào cần chuyển. Không trộn lẫn người nói. Tách decoder mic mình và tối đa hai người có tiếng mỗi phòng, ưu tiên phòng người dùng chọn khi thiếu tài nguyên. Không chặn audio callback, giới hạn hàng đợi dưới 1 giây. Chỉ kích hoạt nhắc từ kết quả cuối câu, bỏ kết quả lặp. Bỏ transcript sau khi xét quy tắc.
 - Khi app bị đưa xuống nền, dừng camera cục bộ và hủy xử lý khi mất quyền. Không cam kết hệ điều hành duy trì nhận diện khi app bị treo. Nếu chỉ chuyển tab nội bộ, giữ nhận âm thanh theo lựa chọn, tắt đầu phát ra loa của phòng nền. Chỉ nhận giọng nói khi được bật. Cấp quyền camera, mic và thông báo đúng lúc người dùng sử dụng từng tính năng. Cài đặt từ chối phải có đường quay lại mà vẫn họp được.
 
 ## 6. Tiêu chí bàn giao

@@ -2,6 +2,8 @@
 
 [README](../README.md) · [Giao thức](api/media_webrtc.md) · [Khám phá](EXPLORE.md) · [Kiểm thử](MEDIA_TESTING.md)
 
+[Bàn giao AI và media](mobile-ai-media/README.md) · [Đọc getStats](mobile-ai-media/02-thong-ke-mang.md) · [Video AUTO](mobile-ai-media/03-video-thich-ung.md) · [Dữ liệu kiểm thử](mobile-ai-media/04-kiem-thu.md)
+
 Android là nền tảng triển khai trước. Ứng dụng dùng Dart và `flutter_webrtc` 1.8.0. `MainActivity` đăng ký kênh điều khiển ghi hình, đọc thông tin MP4 và tạo ảnh xem trước. Chưa có bộ ghi hình cho iOS.
 
 ## Ai quản lý tài nguyên
