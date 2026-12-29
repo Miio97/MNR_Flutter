@@ -4,10 +4,10 @@
 
 ## Chia sẻ và tương tác giữa hai thiết bị
 
-1. Đăng nhập bằng hai tài khoản thử nghiệm. Trên máy thành viên, chọn **Thêm → Chia sẻ**, hủy một lần rồi thử lại. Chỉ dùng nội dung thử nghiệm. Kiểm tra máy chủ phòng thấy đúng hình, kể cả khi để yên một trang trong 30 giây.
+1. Đăng nhập bằng hai tài khoản thử nghiệm. Trên máy thành viên, chọn **Chia sẻ** ở thanh điều khiển, hủy một lần rồi thử lại. Chỉ dùng nội dung thử nghiệm. Kiểm tra máy chủ phòng thấy đúng hình, kể cả khi để yên một trang trong 30 giây. Chọn **Dừng** trên thanh điều khiển rồi kiểm tra cả hai máy đã ngừng trình chiếu.
 2. Trên Android 10 trở lên, tắt micro, bật chia sẻ âm thanh và phát một đoạn thoại thử trong ứng dụng cho phép thu. Xác nhận đầu kia nghe rõ, không có tiếng phòng phát lại. Tắt riêng âm thanh chia sẻ, kiểm tra hình ảnh vẫn chạy và micro hoạt động độc lập.
 3. Dừng từ thanh hệ thống, từ ứng dụng và từ máy chủ phòng trong ba lần chia sẻ riêng. Kiểm tra cả hai luồng đều dừng, thông báo nền biến mất và lần sau cần cấp lại quyền. Lặp lại với phòng cá nhân và phòng nhóm.
-4. Chọn **Thêm → Biểu cảm** để gửi từng biểu cảm và **Thêm → Giơ tay** để giơ tay. Kiểm tra tên người gửi, số tay, danh sách khi vào muộn và sau khi kết nối lại. Chủ phòng mở **Thành viên → ⋮** để hạ tay, tắt camera hoặc dừng chia sẻ của đúng người. Kiểm tra quyền sau khi chuyển chủ phòng.
+4. Chọn **Thêm → Biểu cảm** để gửi từng biểu cảm và **Thêm → Giơ tay** để giơ tay. Kiểm tra tên người gửi, số tay, danh sách khi vào muộn và sau khi kết nối lại. Chủ phòng chạm số người ở đầu phòng rồi chọn **⋮** trên thẻ thành viên để hạ tay, tắt micro hoặc camera, dừng chia sẻ hoặc đổi quyền nhãn dán và ghi hình. Kiểm tra menu vẫn hiện khi cả micro và camera đều tắt. Thử chuyển chủ phòng và mời ra khỏi phòng, kiểm tra tên ở bước xác nhận và quyền của chủ phòng cũ sau khi chuyển.
 
 ## Bảng trắng, chú thích và chất lượng cuộc gọi
 
@@ -19,9 +19,9 @@
 ## Ghi hình trong phòng trên Android
 
 1. Dùng hai tài khoản thử nghiệm vào cùng phòng. Thành viên chọn **Thêm → Ghi hình → Xin quyền ghi hình**. Kiểm tra từ chối, xin lại và cấp quyền trên máy chủ phòng.
-2. Bắt đầu ghi trên máy thành viên. Kiểm tra cả hai thiết bị thấy chỉ báo. Lần lượt nói từ mỗi máy, tắt mic, bật camera, chia sẻ rồi dừng chia sẻ màn hình.
+2. Bắt đầu ghi trên máy thành viên. Kiểm tra cả hai thiết bị thấy chỉ báo. Lần lượt nói từ mỗi máy, tắt mic, bật camera, ghim người khác, chia sẻ rồi dừng chia sẻ màn hình. Lặp lại với máy dọc và ngang. So sánh vị trí ô chính, ô nổi, nhãn tên, avatar người tắt camera và toàn bộ vùng trình chiếu trong MP4. Với bản ghi ngang, chia sẻ nội dung 16:9 và tắt cả hai camera. Kiểm tra bốn góc nội dung hiển thị đầy đủ và hai thẻ tên cùng kích thước nằm bên dưới. Đổi nguồn sang 4:3 để kiểm tra cột bên phải, bật lại camera và dừng chia sẻ để kiểm tra bố cục phòng được khôi phục. Thử xoay giữa bản ghi và kiểm tra video không méo. Chat và hộp thoại riêng không được tự ghép vào bản ghi.
 3. Chạm chỉ báo để tạm dừng vài giây, tiếp tục rồi **Dừng và lưu bản ghi**. Mở **Bản ghi** trên máy vừa ghi, kiểm tra hình, tiếng, đoạn tắt mic, thời lượng trừ lúc tạm dừng, tua và phát lại sau khi mở lại ứng dụng.
-4. Thử từng trường hợp thu hồi quyền, rời phòng, mất kết nối và đưa ứng dụng vào nền khi đang ghi. Kiểm tra video kết thúc và không tự bắt đầu lại. Đổi tài khoản để kiểm tra thư viện riêng.
+4. Thử từng trường hợp thu hồi quyền, rời phòng, mất kết nối và ẩn hoàn toàn ứng dụng khi đang ghi. Nếu đang dùng Hình trong hình, kiểm tra chỉ báo ghi vẫn hiện rồi đóng cửa sổ nổi. Kiểm tra video kết thúc và không tự bắt đầu lại. Đổi tài khoản để kiểm tra thư viện riêng.
 
 Các bài [live_recording_controller_test.dart](../test/live_recording_controller_test.dart) và [recording_feature_test.dart](../test/recording_feature_test.dart) kiểm tra trạng thái ghi, quyền và vòng đời tệp.
 
@@ -35,7 +35,7 @@ flutter build apk --debug --no-pub
 flutter build apk --release --no-pub
 ```
 
-Bài [android_media_test.dart](../test/android_media_test.dart) kiểm tra SDP sau khi gom ICE, lệnh phát ba loại, hủy yêu cầu, ghép DIRECT_ANSWER và phép xử lý ảnh. [effects_camera_test.dart](../test/effects_camera_test.dart) kiểm tra quyền, phòng chờ, lệnh chủ phòng và chọn nguồn theo bố cục. Bài tích hợp [bridge_live_test.dart](../test/bridge_live_test.dart) cần cấu hình thử nghiệm riêng. Không đưa mật khẩu hoặc chứng chỉ cá nhân vào Git.
+Bài [recording_layout_test.dart](../test/recording_layout_test.dart) kiểm tra vùng trình chiếu, vị trí thẻ thành viên và bố cục khi dừng chia sẻ. Bài [android_media_test.dart](../test/android_media_test.dart) kiểm tra SDP sau khi gom ICE, lệnh phát ba loại, hủy yêu cầu, ghép DIRECT_ANSWER và phép xử lý ảnh. [effects_camera_test.dart](../test/effects_camera_test.dart) kiểm tra quyền, phòng chờ, lệnh chủ phòng và chọn nguồn theo bố cục. Bài tích hợp [bridge_live_test.dart](../test/bridge_live_test.dart) cần cấu hình thử nghiệm riêng. Không đưa mật khẩu hoặc chứng chỉ cá nhân vào Git.
 
 ## Thử hai kết nối trên một thiết bị
 
@@ -87,4 +87,16 @@ Dùng hai tài khoản thử, một điện thoại Android ARM64 và Web hoặc
 | Nền, khóa máy, đăng xuất, rời phòng | Camera dừng khi về nền. Rời phòng phải đóng peer, track và dịch vụ foreground. |
 | Bản release | Thử R8, quyền, hiệu ứng và hiệu năng trên thiết bị thật. Đo FPS, độ trễ, bộ nhớ và nhiệt trong cuộc gọi dài. |
 
-Bản release của cấu hình phát triển hiện ký bằng khóa debug. Không phát hành bản này lên cửa hàng.
+## Nhãn dán trên khung hình cận mặt
+
+Chạy `flutter test --no-pub test/sticker_frame_test.dart` để thử trường hợp có điểm mắt nhưng thiếu điểm tư thế, nhãn trên đầu, kích hoạt bằng tay, thay đổi danh mục và thu hồi quyền. Trên Android, dùng ảnh mẫu trong ứng dụng để thử riêng bước xử lý ảnh. Khi thử với camera thật, chọn lần lượt kính và vương miện. Đưa mặt gần mép trên khung, nghiêng đầu, bật thêm bộ lọc, tắt rồi mở camera và kiểm tra cả hình ở máy nhận.
+
+Trong lần thử bằng MediaPipe trên Android với ba ảnh cắt cận mặt, mỗi ảnh được đưa qua bộ lọc 18 lần, cách nhau khoảng 100 ms. Vương miện tác động đến 0/54 khung hình trước khi sửa và 50/54 khung hình sau khi sửa, tính cả lúc khởi động nhận diện. Đây là phép thử ảnh tĩnh trên máy ảo, chưa đo luồng video từ webcam vật lý.
+
+## Ký bản Android và xác minh liên kết
+
+Khi thiếu cấu hình ký, Gradle tạo APK release **chưa ký**. Dùng APK debug để cài thử. Muốn cài bản release, cung cấp đủ bốn biến môi trường `MMR_STORE_FILE`, `MMR_STORE_PASSWORD`, `MMR_KEY_ALIAS`, `MMR_KEY_PASSWORD` hoặc các khóa `storeFile`, `storePassword`, `keyAlias`, `keyPassword` trong `android/key.properties` cục bộ. Đường dẫn tệp khóa là đường dẫn tuyệt đối hoặc tương đối với thư mục `android`. Không đưa tệp khóa và mật khẩu vào Git. Kiểm tra chữ ký bằng `apksigner verify --print-certs` trước khi cài. Các bước cài release ở phần lịch sử chỉ áp dụng với APK đã ký cùng khóa.
+
+Khi ứng dụng báo mã xác minh 1024, kiểm tra URL [assetlinks.json](https://minimeetingroom.duckdns.org/.well-known/assetlinks.json) trên đúng tên miền. Lần kiểm tra này nhận HTTP 404. Phía triển khai tên miền cần phục vụ trực tiếp JSON ở đường dẫn đó, gắn quyền `delegate_permission/common.handle_all_urls` cho `android_app` có package `com.minimeeting.mnr_flutter` và SHA-256 của chứng chỉ ký bản cài đặt. Sau khi triển khai, chạy `adb shell pm verify-app-links --re-verify com.minimeeting.mnr_flutter`, chờ và kiểm tra lại bằng `adb shell pm get-app-links com.minimeeting.mnr_flutter`. Mở liên kết mời thực tế để kiểm tra hành vi. Không ép trạng thái verified qua ADB.
+
+Trong quá trình build, Flutter cảnh báo `flutter_webrtc` 1.8.0 còn áp dụng Kotlin Gradle Plugin. Kiểm tra [changelog của plugin](https://pub.dev/packages/flutter_webrtc/changelog) và kiểm thử lại JNI, R8, ghi hình, hiệu ứng, camera và chia sẻ trước khi nâng phiên bản.

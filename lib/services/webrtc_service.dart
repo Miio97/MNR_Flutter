@@ -272,6 +272,17 @@ final class WebRtcService {
   RTCVideoRenderer? rendererFor(String participantId) =>
       _video?.rendererFor(participantId);
   RTCVideoRenderer? get screen => _channels['SCREEN']?.firstRenderer;
+  String? get remoteScreenPublication => _channels['SCREEN']
+      ?._subscriptions
+      .values
+      .where(
+        (sub) =>
+            !sub.closed &&
+            sub.participantId == screenSharerParticipantId &&
+            identical(sub.receiver?.renderer, screen),
+      )
+      .firstOrNull
+      ?.publication;
   String? get screenSharerParticipantId =>
       _channels['SCREEN']?.firstParticipantId;
   bool get hasRemoteScreen => _channels['SCREEN']?.hasAnyActiveTrack ?? false;

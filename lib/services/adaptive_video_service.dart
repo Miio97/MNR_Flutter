@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../model/network_stats.dart';
+import 'app_policy.dart';
 
 typedef MediaPeer = ({
   String kind,
@@ -161,8 +162,11 @@ class AdaptiveVideoService {
     this.changed,
     this.reportSpeech, {
     this.limitIncoming,
+    this.limits,
   });
   final void Function(bool)? limitIncoming;
+  final AppPolicy Function()? limits;
+  (int, int, double)? _applied;
   CameraPolicy _incoming = CameraPolicy();
   final List<MediaPeer> Function() peers;
   final void Function() changed;
@@ -214,7 +218,16 @@ class AdaptiveVideoService {
   Future<void> _adapt(RTCPeerConnection pc, NetworkStats stats) async {
     final policy = _policy;
     final target = policy.target(stats);
-    if (target == policy.current) return;
+    final cap = limits?.call() ?? const AppPolicy();
+    final settings = (
+      math.min(target.bitrate, cap.kbps * 1000),
+      math.min(target.fps, cap.fps),
+      math.max(target.scale, 480 / cap.height),
+    );
+    if (settings == _applied) {
+      policy.current = target;
+      return;
+    }
     try {
       final senders = await pc.getSenders();
       if (pc != _camera || _timer == null) return;
@@ -225,14 +238,15 @@ class AdaptiveVideoService {
         throw StateError('Missing encoding');
       }
       for (final e in encodings) {
-        e.maxBitrate = target.bitrate;
-        e.maxFramerate = target.fps;
-        e.scaleResolutionDownBy = target.scale;
+        e.maxBitrate = settings.$1;
+        e.maxFramerate = settings.$2;
+        e.scaleResolutionDownBy = settings.$3;
       }
       if (!await sender.setParameters(parameters)) {
         throw StateError('Encoding rejected');
       }
       if (pc == _camera) {
+        _applied = settings;
         policy.current = target;
         unsupported = false;
       }
@@ -253,6 +267,7 @@ class AdaptiveVideoService {
           ?.pc;
       if (camera != _camera) {
         _camera = camera;
+        _applied = null;
         _policy = CameraPolicy();
         unsupported = false;
       }

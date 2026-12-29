@@ -554,13 +554,39 @@ class MockMeetingController extends ChangeNotifier {
     await live.stopScreenAudio();
   }
 
-  void _replace(Participant p, {MediaState? media, String? role}) {
+  void _replace(
+    Participant p, {
+    MediaState? media,
+    String? role,
+    bool? stickers,
+  }) {
     members[members.indexOf(p)] = Participant(
       participantId: p.participantId,
       displayName: p.displayName,
       role: role ?? p.role,
       mediaState: media ?? p.mediaState,
-      stickersAllowed: p.stickersAllowed,
+      stickersAllowed: stickers ?? p.stickersAllowed,
+    );
+  }
+
+  void managePreviewMember(
+    Participant p, {
+    bool? stickers,
+    bool stopVideo = false,
+  }) {
+    if (isLiveRoom || !isHost || !others.contains(p)) return;
+    update(
+      () => _replace(
+        p,
+        stickers: stickers,
+        media: stopVideo
+            ? _media(
+                mic: p.mediaState.micRequested,
+                camera: false,
+                share: p.mediaState.shareRequested,
+              )
+            : null,
+      ),
     );
   }
 

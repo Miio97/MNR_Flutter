@@ -6,10 +6,49 @@ import 'package:material_ui/material_ui.dart';
 import '../../controller/mock_meeting_controller.dart';
 import '../../controller/board_controller.dart';
 import '../overlays/whiteboard_overlay.dart';
+import '../sheets/screen_scan_sheet.dart';
 import 'meeting_widgets.dart';
 import '../../model/room.dart';
 import '../../model/participant.dart';
 import 'video_tile.dart';
+import 'recording_stage.dart';
+
+class _ZoomPresentation extends StatefulWidget {
+  const _ZoomPresentation({super.key, required this.child});
+  final Widget child;
+  @override
+  State<_ZoomPresentation> createState() => _ZoomPresentationState();
+}
+
+class _ZoomPresentationState extends State<_ZoomPresentation> {
+  final transform = TransformationController();
+
+  @override
+  void dispose() {
+    transform.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onDoubleTapDown: (tap) {
+      final p = tap.localPosition;
+      transform.value = transform.value.getMaxScaleOnAxis() > 1.01
+          ? Matrix4.identity()
+          : (Matrix4.identity()
+              ..setEntry(0, 0, 2)
+              ..setEntry(1, 1, 2)
+              ..setEntry(0, 3, -p.dx)
+              ..setEntry(1, 3, -p.dy));
+    },
+    child: InteractiveViewer(
+      transformationController: transform,
+      minScale: 1,
+      maxScale: 4,
+      child: widget.child,
+    ),
+  );
+}
 
 class VideoGrid extends StatelessWidget {
   VideoGrid(
@@ -19,12 +58,14 @@ class VideoGrid extends StatelessWidget {
     required this.wide,
     this.annotations,
     this.onAnnotate,
+    this.allowSelection = true,
   });
   final BoardController? annotations;
   final VoidCallback? onAnnotate;
   final MockMeetingController s;
   final ValueChanged<Panel> open;
   final bool wide;
+  final bool allowSelection;
   final Set<String> _renderedTileIds = <String>{};
 
   Widget? _liveVideoFor(Participant p, {required bool mine}) {
@@ -80,7 +121,7 @@ class VideoGrid extends StatelessWidget {
       active: s.isLiveRoom
           ? s.speaking(p) || s.focused == p.participantId
           : p == s.speaker,
-      onTap: () => s.select(p),
+      onTap: allowSelection ? () => s.select(p) : null,
       radius: radius,
       caption: caption,
       small: small,
@@ -309,15 +350,15 @@ class VideoGrid extends StatelessWidget {
     if (remote != null) {
       final presenterName = s.remoteScreenSharer?.displayName ?? 'Thành viên';
       return ClipRRect(
+        key: presentationKey,
         borderRadius: BorderRadius.circular(22),
         child: Stack(
           fit: StackFit.expand,
           children: [
             ColoredBox(
               color: Colors.black,
-              child: InteractiveViewer(
-                minScale: 1,
-                maxScale: 4,
+              child: _ZoomPresentation(
+                key: ValueKey(s.liveMedia?.remoteScreenPublicationId ?? remote),
                 child: AnnotatedPresentation(remote, annotations),
               ),
             ),
@@ -334,7 +375,7 @@ class VideoGrid extends StatelessWidget {
             Positioned(
               left: 12,
               top: 12,
-              right: 12,
+              right: 62,
               child: Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -396,6 +437,8 @@ class VideoGrid extends StatelessWidget {
                 ],
               ),
             ),
+            if (s.liveMedia case final media?)
+              Positioned(right: 8, top: 8, child: ScanButton(media)),
           ],
         ),
       );
@@ -409,6 +452,7 @@ class VideoGrid extends StatelessWidget {
           : 'Không âm thanh';
       final notice = s.liveMedia?.screenShareNotice;
       return Container(
+        key: presentationKey,
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
@@ -444,6 +488,7 @@ class VideoGrid extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: type(16, surface, FontWeight.w700),
                 ),
+                ScanButton(s.liveMedia!),
                 Wrap(
                   alignment: WrapAlignment.center,
                   spacing: 8,

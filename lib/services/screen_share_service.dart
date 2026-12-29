@@ -101,6 +101,7 @@ class ScreenService {
             fullScreenOnly: fullScreenOnly,
           ) ||
           epoch != _epoch) {
+        _onEnded = null;
         return null;
       }
 
@@ -145,6 +146,10 @@ class ScreenService {
         'audio': false,
       });
       stream = input;
+      if (epoch != _epoch) {
+        await stop();
+        return null;
+      }
       final video = input.getVideoTracks().first;
       void ended() {
         if (epoch == _epoch) onEnded();

@@ -11,15 +11,20 @@ class EffectPicker extends StatelessWidget {
     this.effects, {
     super.key,
     this.allowed = true,
-    this.onApplied,
+    this.inMeeting = false,
   });
   final EffectController effects;
   final bool allowed;
-  final VoidCallback? onApplied;
+  final bool inMeeting;
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final c = effects;
+    void change(VoidCallback edit) {
+      edit();
+      if (inMeeting) c.applyInMeeting();
+    }
+
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
@@ -145,7 +150,9 @@ class EffectPicker extends StatelessWidget {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      onTap: canPick ? () => c.choose(item) : null,
+                      onTap: canPick
+                          ? () => change(() => c.choose(item))
+                          : null,
                       child: Column(
                         children: [
                           Expanded(
@@ -223,10 +230,21 @@ class EffectPicker extends StatelessWidget {
                     child: Slider(
                       value: c.amount.toDouble(),
                       max: 100,
-                      onChanged: busy ? null : (v) => c.setAmount(v.round()),
+                      onChanged: busy
+                          ? null
+                          : (v) => change(() => c.setAmount(v.round())),
                     ),
                   ),
                 ],
+              ),
+            if (c.kind == EffectKind.sticker && selected != null && !restricted)
+              Text(
+                c.automatic
+                    ? 'Giữ khuôn mặt trong khung và thực hiện cử chỉ đã chọn.'
+                    : 'Nhãn dán hiện khi camera nhận diện được khuôn mặt.',
+                style: AppTextStyles.cardSubtitle.copyWith(
+                  color: colors.textSecondary,
+                ),
               ),
             if (c.kind == EffectKind.sticker &&
                 selected != null &&
@@ -236,38 +254,41 @@ class EffectPicker extends StatelessWidget {
                 title: const Text('Kích hoạt bằng cử chỉ'),
                 subtitle: Text(selected.options['trigger'].toString()),
                 value: c.automatic,
-                onChanged: restricted || busy ? null : c.toggleAuto,
+                onChanged: restricted || busy
+                    ? null
+                    : (v) => change(() => c.toggleAuto(v)),
               ),
             Wrap(
               alignment: WrapAlignment.end,
               children: [
-                if (c.dirty)
+                if (!inMeeting && c.dirty)
                   TextButton(
                     onPressed: busy ? null : c.discard,
                     child: const Text('Hoàn tác'),
                   ),
                 TextButton(
-                  onPressed: busy ? null : c.reset,
-                  child: const Text('Đặt lại'),
+                  onPressed: busy ? null : () => change(c.reset),
+                  child: Text(inMeeting ? 'Gỡ tất cả hiệu ứng' : 'Đặt lại'),
                 ),
               ],
             ),
-            AppButton(
-              label: 'Áp dụng',
-              loading: c.saving,
-              onPressed: busy || !c.dirty
-                  ? null
-                  : () async {
-                      if (await c.apply() && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Đã lưu hiệu ứng camera.'),
-                          ),
-                        );
-                        onApplied?.call();
-                      }
-                    },
-            ),
+            if (inMeeting && c.saveError != null) Text(c.saveError!),
+            if (!inMeeting)
+              AppButton(
+                label: 'Áp dụng',
+                loading: c.saving,
+                onPressed: busy || !c.dirty
+                    ? null
+                    : () async {
+                        if (await c.apply() && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Đã lưu hiệu ứng camera.'),
+                            ),
+                          );
+                        }
+                      },
+              ),
           ],
         );
       },

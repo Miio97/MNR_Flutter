@@ -1,8 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keys = Properties()
+val keyFile = rootProject.file("key.properties")
+if (keyFile.isFile) keyFile.inputStream().use { keys.load(it) }
+val releaseKeys = mapOf(
+    "storeFile" to "MMR_STORE_FILE", "storePassword" to "MMR_STORE_PASSWORD",
+    "keyAlias" to "MMR_KEY_ALIAS", "keyPassword" to "MMR_KEY_PASSWORD"
+).mapValues { (key, env) -> System.getenv(env) ?: keys.getProperty(key) }
 
 android {
     namespace = "com.minimeeting.mnr_flutter"
@@ -32,11 +42,19 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKeys.values.all { !it.isNullOrBlank() }) {
+            create("distribution") {
+                storeFile = rootProject.file(requireNotNull(releaseKeys["storeFile"]))
+                storePassword = releaseKeys["storePassword"]
+                keyAlias = releaseKeys["keyAlias"]
+                keyPassword = releaseKeys["keyPassword"]
+            }
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("distribution")
             proguardFiles("proguard-rules.pro")
         }
     }
@@ -56,5 +74,7 @@ dependencies {
     // Native recording taps the same WebRTC tracks as flutter_webrtc 1.8.0.
     implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

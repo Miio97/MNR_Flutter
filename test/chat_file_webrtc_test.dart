@@ -439,11 +439,18 @@ void main() {
 
       // Hai tin có cùng nội dung "Chào buổi sáng" nhưng ID 10 và 11 khác nhau vẫn giữ đủ 2 tin
       expect(chat.entries.map((e) => e.serverId), [10, 11]);
+      chat.pin(11);
+      expect(chat.pinned?.serverId,11);
+      chat.pin(999);
+      expect(chat.pinned?.serverId,11);
       expect(chat.hasMoreHistory, isTrue);
 
       // Phân trang cũ với beforeId = 10
       await chat.loadMoreHistory();
       expect(chat.entries.map((e) => e.serverId), [8, 10, 11]);
+      expect(chat.pinned?.serverId,11);
+      chat.pin(null);
+      expect(chat.pinned,isNull);
       expect(chat.hasMoreHistory, isFalse);
 
       // 1. Push trước ACK -> không bị nhân đôi tin ID 12
@@ -1105,6 +1112,21 @@ void main() {
       expect(find.byType(ChatFileDrawer), findsOneWidget);
       expect(find.text('Mọi người nghe rõ không?'), findsOneWidget);
       expect(chat.unreadCount, 0);
+
+      await t.tap(find.byTooltip('Tìm tin nhắn'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).first, 'nguoi nghe ro');
+      await t.pumpAndSettle();
+      expect(find.text('Mọi người nghe rõ không?'), findsOneWidget);
+      await t.tap(find.byTooltip('Dừng tìm kiếm'));
+      await t.pumpAndSettle();
+      await t.longPress(find.text('Mọi người nghe rõ không?'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Trả lời bằng trích dẫn'));
+      await t.pumpAndSettle();
+      final input = t.widget<TextField>(find.byType(TextField));
+      expect(input.controller!.text, contains('Minh «Mọi người nghe rõ không?»'));
+      expect(chat.entries, hasLength(1));
 
       // Gửi tin nhắn thật
       await t.enterText(find.byType(TextField), 'Nghe rất rõ!');

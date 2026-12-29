@@ -14,11 +14,15 @@ class MeetingToolbar extends StatelessWidget {
     required this.onCamera,
     required this.open,
     required this.wide,
+    this.canShare = true,
+    this.sharing = false,
+    this.shareBusy = false,
     this.unreadChat = 0,
     this.unreadFiles = 0,
   });
 
   final bool mic, camera, wide;
+  final bool canShare, sharing, shareBusy;
   final VoidCallback onMic, onCamera;
   final ValueChanged<Panel> open;
   final int unreadChat;
@@ -29,91 +33,103 @@ class MeetingToolbar extends StatelessWidget {
     Widget button(
       String title,
       String icon,
-      VoidCallback tap, {
+      VoidCallback? tap, {
       bool? active,
+      Widget? symbol,
+      String? tooltip,
       bool leave = false,
       int badgeCount = 0,
     }) => Expanded(
-      child: Semantics(
-        button: true,
-        toggled: active,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: tap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 3,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
+      child: Tooltip(
+        message: tooltip ?? title,
+        excludeFromSemantics: tooltip == null,
+        child: Semantics(
+          button: true,
+          enabled: tap != null,
+          toggled: active,
+          child: Opacity(
+            opacity: tap == null ? .5 : 1,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: tap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 3,
                   children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      alignment: Alignment.center,
-                      decoration: box(
-                        leave
-                            ? pink
-                            : switch (active) {
-                                true => const Color(0xc8bcf2de),
-                                false => const Color(0xd6ffe6e9),
-                                null => const Color(0xa6ffffff),
-                              },
-                        15,
-                        const Color(0xc0ffffff),
-                      ),
-                      child: active == false
-                          ? Icon(
-                              title == 'Micrô'
-                                  ? Icons.mic_off_outlined
-                                  : Icons.videocam_off_outlined,
-                              size: 19,
-                              color: pink,
-                            )
-                          : glyph(
-                              icon,
-                              19,
-                              leave
-                                  ? surface
-                                  : active == true
-                                  ? mint
-                                  : ink,
-                            ),
-                    ),
-                    if (badgeCount > 0)
-                      Positioned(
-                        right: -3,
-                        top: -3,
-                        child: Container(
-                          constraints: const BoxConstraints(
-                            minWidth: 16,
-                            minHeight: 16,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: pink,
-                            borderRadius: BorderRadius.circular(99),
-                            border: Border.all(color: surface, width: 1.5),
+                          decoration: box(
+                            leave
+                                ? pink
+                                : switch (active) {
+                                    true => const Color(0xc8bcf2de),
+                                    false => const Color(0xd6ffe6e9),
+                                    null => const Color(0xa6ffffff),
+                                  },
+                            15,
+                            const Color(0xc0ffffff),
                           ),
-                          child: Text(
-                            badgeCount > 9 ? '9+' : '$badgeCount',
-                            style: type(9, surface, FontWeight.w700),
-                          ),
+                          child:
+                              symbol ??
+                              (active == false
+                                  ? Icon(
+                                      title == 'Micrô'
+                                          ? Icons.mic_off_outlined
+                                          : Icons.videocam_off_outlined,
+                                      size: 19,
+                                      color: pink,
+                                    )
+                                  : glyph(
+                                      icon,
+                                      19,
+                                      leave
+                                          ? surface
+                                          : active == true
+                                          ? mint
+                                          : ink,
+                                    )),
                         ),
-                      ),
+                        if (badgeCount > 0)
+                          Positioned(
+                            right: -3,
+                            top: -3,
+                            child: Container(
+                              constraints: const BoxConstraints(
+                                minWidth: 16,
+                                minHeight: 16,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: pink,
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(color: surface, width: 1.5),
+                              ),
+                              child: Text(
+                                badgeCount > 9 ? '9+' : '$badgeCount',
+                                style: type(9, surface, FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(title, style: type(10, ink, FontWeight.w600)),
+                    ),
                   ],
                 ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(title, style: type(10, ink, FontWeight.w600)),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -174,15 +190,40 @@ class MeetingToolbar extends StatelessWidget {
                       'Chat',
                       '838cb49c',
                       () => open(Panel.chat),
-                      badgeCount: unreadChat,
+                      badgeCount: unreadChat + unreadFiles,
                     ),
-                    button('Thành viên', '3b389fbb', () => open(Panel.members)),
                     button(
-                      'Thêm',
-                      '11d31763',
-                      () => open(Panel.tools),
-                      badgeCount: unreadFiles,
+                      shareBusy
+                          ? 'Đang xử lý'
+                          : sharing
+                          ? 'Dừng'
+                          : 'Chia sẻ',
+                      'f92851e4',
+                      shareBusy || (!sharing && !canShare)
+                          ? null
+                          : () => open(Panel.share),
+                      active: sharing ? true : null,
+                      tooltip: shareBusy
+                          ? 'Đang xử lý chia sẻ màn hình'
+                          : sharing
+                          ? 'Dừng chia sẻ màn hình'
+                          : canShare
+                          ? 'Chia sẻ màn hình'
+                          : 'Bạn chưa có quyền chia sẻ màn hình',
+                      symbol: shareBusy
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : sharing
+                          ? const Icon(
+                              Icons.stop_screen_share_outlined,
+                              size: 21,
+                              color: mint,
+                            )
+                          : null,
                     ),
+                    button('Thêm', '11d31763', () => open(Panel.tools)),
                     button(
                       'Rời phòng',
                       '4e89ea9a',

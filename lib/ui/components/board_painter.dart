@@ -135,6 +135,23 @@ class BoardPainter extends CustomPainter {
     canvas.restore();
   }
 
+  static Rect bounds(BoardStroke item, Size size) {
+    final points = item.points.map(
+      (p) => Offset(p.dx * size.width, p.dy * size.height),
+    );
+    if (item.kind == 'TEXT') {
+      final text = _text(item, size.width, points.first.dx);
+      final rect = points.first & text.size;
+      text.dispose();
+      return rect;
+    }
+    var result = points.first & Size.zero;
+    for (final point in points.skip(1)) {
+      result = result.expandToInclude(point & Size.zero);
+    }
+    return result;
+  }
+
   static BoardStroke? hit(
     Iterable<BoardStroke> items,
     Offset normalized,

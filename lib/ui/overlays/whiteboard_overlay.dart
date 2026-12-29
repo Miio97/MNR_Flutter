@@ -13,6 +13,7 @@ import '../../controller/media_controller.dart';
 import '../../model/board_stroke.dart';
 import '../../model/meeting_file.dart';
 import '../components/board_painter.dart';
+import '../components/board_pointers.dart';
 import '../components/board_controls.dart';
 import '../components/board_text_editor.dart';
 import '../components/board_viewport.dart';
@@ -89,6 +90,9 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
   BoardStroke? _textTarget;
   BoardStroke? _editing;
   Offset _imageOrigin = Offset.zero;
+  BoardStroke? _selected;
+  bool _resizing = false;
+  int _textSize = 32;
   bool _full = false;
   int eraserWidth = 20;
   String? message;
@@ -99,6 +103,8 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
       ? board.acceptsStroke
       : canEdit;
   static const tools = {
+    'SELECT': (Icons.near_me_outlined, 'Chọn đối tượng'),
+    'LASER': (Icons.adjust, 'Con trỏ laser'),
     'PAN': (Icons.pan_tool_outlined, 'Kéo'),
     'RUBBER': (Icons.auto_fix_normal, 'Tẩy một phần'),
     'PEN': (Icons.edit_outlined, 'Bút'),
@@ -165,6 +171,15 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
   void _changed() {
     if (!mounted) return;
     final target = _textTarget;
+    if (_selected case final previous?) {
+      final current = board.strokes
+          .where((item) => item.id == previous.id)
+          .firstOrNull;
+      if (!board.canDraw || current != previous) {
+        if (_draft.value?.id == previous.id) _cancel();
+        _selected = board.canDraw ? current : null;
+      }
+    }
     if (!board.canDraw ||
         (target != null &&
             (!board.owns(target) || !board.strokes.contains(target)))) {
@@ -331,7 +346,7 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
     }
     _start = null;
     setState(() {
-      _editing = target ?? BoardStroke.local('TEXT', [start], color, 32);
+      _editing = target ?? BoardStroke.local('TEXT', [start], color, _textSize);
     });
   }
 
@@ -425,9 +440,38 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
 
   void _begin(Offset point, Size size) {
     if (!_canStart) return;
+    board.pointAt(point, laser: tool == 'LASER');
     if (message != null) setState(() => message = null);
     area = size;
     _start = point;
+    if (tool == 'LASER') return;
+    if (tool == 'SELECT') {
+      final previous = _selected;
+      _resizing = false;
+      if (previous != null &&
+          previous.kind == 'IMAGE' &&
+          board.owns(previous)) {
+        final d = previous.points.last - point;
+        _resizing =
+            Offset(d.dx * size.width, d.dy * size.height).distance <= 22;
+      }
+      final hit = _resizing
+          ? previous
+          : BoardPainter.hit(board.strokes, point, area);
+      setState(() => _selected = hit);
+      if (hit == null) return;
+      if (!board.owns(hit)) {
+        setState(() => message = 'Chỉ chủ phòng hoặc người tạo có thể sửa.');
+      } else if (hit.kind == 'TEXT') {
+        _textTarget = hit;
+      } else if (hit.kind == 'IMAGE') {
+        _imageOrigin = hit.points.first;
+        _draft.value = hit;
+      } else {
+        setState(() => message = 'Chỉ có thể di chuyển chữ và ảnh.');
+      }
+      return;
+    }
     if (tool == 'TEXT') {
       if (!board.screen) {
         _textTarget = BoardPainter.hit(
@@ -458,7 +502,9 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
   }
 
   void _move(Offset point) {
-    if (tool == 'TEXT') {
+    if (_start == null) return;
+    board.pointAt(point, laser: tool == 'LASER');
+    if (tool == 'TEXT' || _textTarget != null) {
       final target = _textTarget;
       if (target == null || !board.owns(target)) return;
       final delta = point - _start!;
@@ -478,6 +524,19 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
     final item = _draft.value;
     if (item == null) return;
     if (item.kind == 'IMAGE') {
+      if (_resizing) {
+        final a = item.points.first;
+        _draft.value = item.copy(
+          points: [
+            a,
+            Offset(
+              point.dx.clamp((a.dx + .02).clamp(0.0, 1.0), 1.0),
+              point.dy.clamp((a.dy + .02).clamp(0.0, 1.0), 1.0),
+            ),
+          ],
+        );
+        return;
+      }
       final extent = item.points.last - item.points.first;
       final origin = _imageOrigin + (point - _start!);
       final a = Offset(
@@ -498,6 +557,7 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
   }
 
   void _cancel() {
+    _resizing = false;
     _draft.value = null;
     _start = null;
     _textTarget = null;
@@ -509,7 +569,7 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
     _move(point);
     final item = _draft.value;
     // Wait for release so a second finger can still cancel a text gesture.
-    if (_canStart && tool == 'TEXT') {
+    if (_canStart && (tool == 'TEXT' || _textTarget != null)) {
       _finishText(start, item);
       return;
     }
@@ -530,6 +590,7 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
     }
     if (item == null) return;
     if (item.kind == 'IMAGE') {
+      if (start == point) return;
       final delta = item.points.last - item.points.first;
       unawaited(
         board.edit(
@@ -556,9 +617,54 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
       startFitted: board.screen,
       showGrid: !board.screen,
       pan: editing != null || tool == 'PAN' || !board.canDraw,
-      overlayBuilder: editing == null
-          ? null
-          : (sheet) => BoardTextEditor(
+      overlayBuilder: (sheet) => Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!board.screen) BoardPointers(board.presence, sheet),
+          if (_selected != null && editing == null)
+            IgnorePointer(
+              child: ValueListenableBuilder<BoardStroke?>(
+                valueListenable: _draft,
+                builder: (_, moving, _) {
+                  final selected = moving ?? _selected!;
+                  final bounds = BoardPainter.bounds(
+                    selected,
+                    sheet.size,
+                  ).shift(sheet.topLeft);
+                  return Stack(
+                    children: [
+                      Positioned.fromRect(
+                        rect: bounds.inflate(3),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: AppColors.primary,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (selected.kind == 'IMAGE' && board.owns(selected))
+                        Positioned(
+                          left: bounds.right - 13,
+                          top: bounds.bottom - 13,
+                          child: const CircleAvatar(
+                            radius: 13,
+                            backgroundColor: AppColors.primary,
+                            child: Icon(
+                              Icons.open_in_full,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          if (editing != null)
+            BoardTextEditor(
               key: ValueKey(editing.id),
               sheet: sheet,
               initial: editing,
@@ -566,6 +672,8 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
               onSave: _saveText,
               onCancel: _closeEditor,
             ),
+        ],
+      ),
       onStart: _begin,
       onMove: _move,
       onEnd: _end,
@@ -619,6 +727,7 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
     _cancel();
     setState(() {
       tool = next;
+      _selected = null;
       _paletteOpen = next == 'PEN';
       message = null;
     });
@@ -698,7 +807,19 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
                           ),
                       ],
                     ),
-                  if (tool != 'TEXT')
+                  if (tool == 'TEXT')
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final n in [16, 24, 32, 48, 64])
+                          ChoiceChip(
+                            label: Text('$n px'),
+                            selected: n == _textSize,
+                            onSelected: (_) => update(() => _textSize = n),
+                          ),
+                      ],
+                    )
+                  else
                     Wrap(
                       spacing: 6,
                       alignment: WrapAlignment.center,
@@ -792,7 +913,10 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
     }
 
     return [
-      button('PAN'),
+      button(
+        ['SELECT', 'LASER'].contains(tool) ? tool : 'PAN',
+        tap: () => _choose('PAN'),
+      ),
       button(
         'PEN',
         tap: () {
@@ -825,7 +949,8 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
   }
 
   bool get _showStyle =>
-      board.canDraw && !['PAN', 'IMAGE', 'ERASE'].contains(tool);
+      board.canDraw &&
+      !['PAN', 'IMAGE', 'ERASE', 'LASER', 'SELECT'].contains(tool);
 
   Widget _zoomMenu() => BoardPanel(
     radius: 24,
@@ -885,6 +1010,9 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
     tooltip: 'Tùy chọn bảng',
     onSelected: (action) {
       switch (action) {
+        case 'SELECT':
+        case 'LASER':
+          _choose(action);
         case 'style':
           _style();
         case 'permissions':
@@ -902,10 +1030,19 @@ class _WhiteboardState extends State<WhiteboardOverlay> {
       }
     },
     itemBuilder: (_) => [
+      if (board.canDraw && !board.screen)
+        for (final key in ['SELECT', 'LASER'])
+          PopupMenuItem(value: key, child: Text(tools[key]!.$2)),
       if (_showStyle)
         PopupMenuItem(
           value: 'style',
-          child: Text(tool == 'RUBBER' ? 'Độ rộng tẩy' : 'Màu và độ dày'),
+          child: Text(
+            tool == 'RUBBER'
+                ? 'Độ rộng tẩy'
+                : tool == 'TEXT'
+                ? 'Màu và cỡ chữ'
+                : 'Màu và độ dày',
+          ),
         ),
       if (board.host && board.room != null)
         const PopupMenuItem(value: 'permissions', child: Text('Quyền vẽ')),

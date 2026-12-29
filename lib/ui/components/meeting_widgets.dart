@@ -73,33 +73,34 @@ Widget row(
   );
 }
 
-Widget iconBox(String icon, int color) => Container(
-  width: 38,
-  height: 38,
-  alignment: Alignment.center,
-  decoration: BoxDecoration(
-    color: const [
-      tint,
-      warningTint,
-      Color(0xffe1f3ff),
-      Color(0xffe6edff),
-      Color(0xfff0eaff),
-      dangerTint,
-      Color(0xffffe9f3),
-    ][color],
-    borderRadius: BorderRadius.circular(13),
-  ),
-  child: glyph(
-    icon,
-    19,
-    const [
-      mint,
-      gold,
-      Color(0xff156290),
-      Color(0xff3054a0),
-      Color(0xff68459c),
-      pink,
-      Color(0xff9a3467),
-    ][color],
-  ),
-);
+Widget iconBox(String icon, int color, {IconData? symbol}) {
+  final foreground = const [
+    mint,
+    gold,
+    Color(0xff156290),
+    Color(0xff3054a0),
+    Color(0xff68459c),
+    pink,
+    Color(0xff9a3467),
+  ][color];
+  return Container(
+    width: 38,
+    height: 38,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: const [
+        tint,
+        warningTint,
+        Color(0xffe1f3ff),
+        Color(0xffe6edff),
+        Color(0xfff0eaff),
+        dangerTint,
+        Color(0xffffe9f3),
+      ][color],
+      borderRadius: BorderRadius.circular(13),
+    ),
+    child: symbol != null
+        ? Icon(symbol, size: 23, color: foreground)
+        : glyph(icon, 19, foreground),
+  );
+}

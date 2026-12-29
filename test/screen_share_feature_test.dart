@@ -21,6 +21,8 @@ import 'package:mnr_flutter/services/screen_share_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/ui/components/meeting_widgets.dart';
 import 'package:mnr_flutter/ui/components/video_grid.dart';
+import 'package:mnr_flutter/ui/components/recording_stage.dart';
+import 'package:mnr_flutter/ui/components/video_tile.dart';
 import 'package:mnr_flutter/ui/dialogs/screen_share_permission_dialog.dart';
 import 'package:mnr_flutter/ui/screens/meeting_screen.dart';
 
@@ -31,6 +33,8 @@ class _FakeTrack extends Fake implements MediaStreamTrack {
   @override
   final String kind;
   bool stopped = false;
+  @override
+  bool get enabled => !stopped;
   @override
   Function()? onEnded;
 
@@ -659,6 +663,103 @@ void main() {
     });
   });
 
+  testWidgets('Home thu nhỏ phòng, che bảng công cụ và khôi phục khi mở lại', (
+    tester,
+  ) async {
+    const pip = MethodChannel('mmr/pip');
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(pip, (call) async {
+      calls.add(call);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(pip, null));
+    final env = await _createJoinedRoom();
+    final media = MediaController.offline(
+      roomSession: env.room,
+      permission: PermissionService(gateway: _FakePermissionGateway()),
+      audio: AudioService(gateway: _FakeAudioGateway()),
+      screen: _FakeScreenService(),
+      createCamera: _FakeCameraService.new,
+      createMediaApi: (_, _) => _FakeMediaApi(),
+      createPeer: (_) async => _FakePeer(),
+      activateRoomImmediately: true,
+    );
+    addTearDown(() {
+      media.dispose();
+      env.room.dispose();
+      env.session.dispose();
+      env.signal.dispose();
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: meetingTheme(),
+        home: MeetingScreen(
+          demo: RoomDemo.team,
+          roomSession: env.room,
+          media: media,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(calls.firstWhere((call) => call.method == 'active').arguments, true);
+    final grid = tester.widget<VideoGrid>(find.byType(VideoGrid));
+    final stage = measureStage(
+      grid.key! as GlobalKey,
+      selfId: env.room.selfParticipantId,
+      mirror: true,
+      presenter: null,
+    )!;
+    expect(stage.tiles.length, 2);
+    expect(stage.tiles.first.bounds.overlaps(stage.tiles.last.bounds), isTrue);
+    expect(stage.tiles.last.small, isTrue);
+    final sources = stage.compose(
+      [
+        {'kind': 'AUDIO', 'key': 'AUDIO/p_self', 'trackId': 'mic'},
+        {'kind': 'VIDEO', 'key': 'VIDEO/p_self', 'trackId': 'camera'},
+        {'kind': 'VIDEO', 'key': 'VIDEO/invisible', 'trackId': 'hidden'},
+      ],
+      {'p_self', 'p_other'},
+    );
+    expect(sources.map((s) => s['kind']), ['STAGE', 'AUDIO', 'VIDEO', 'VIDEO']);
+    expect(
+      sources.singleWhere((s) => s['key'] == 'VIDEO/p_self')['mirror'],
+      'true',
+    );
+    expect(
+      sources.singleWhere((s) => s['key'] == 'VIDEO/p_other')['trackId'],
+      isNull,
+    );
+    expect(sources.any((s) => s['trackId'] == 'hidden'), isFalse);
+    await tester.tap(find.text('Thêm'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cửa sổ nổi'), findsNothing);
+    Future<void> change(bool active) async {
+      await messenger.handlePlatformMessage(
+        pip.name,
+        pip.codec.encodeMethodCall(MethodCall('changed', active)),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await change(true);
+    tester.view.physicalSize = const Size(240, 135);
+    await tester.pumpAndSettle();
+    expect(find.text('Công cụ cuộc họp'), findsNothing);
+    expect(find.byType(VideoTile), findsOneWidget);
+    tester.view.physicalSize = const Size(390, 844);
+    await change(false);
+    expect(find.text('Công cụ cuộc họp'), findsOneWidget);
+    expect(calls.any((call) => call.method == 'enter'), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(calls.last.method, 'ended');
+  });
+
   group('Giao diện Panel.share, hộp thoại hỏi quyền & VideoGrid', () {
     testWidgets(
       'Hỏi quyền trước mỗi lần chia sẻ, bật âm thanh chia sẻ và tắt nhanh trên VideoGrid',
@@ -721,9 +822,8 @@ void main() {
         expect(find.textContaining('Chưa có số liệu'), findsOneWidget);
         await tester.tapAt(const Offset(10, 20));
         await tester.pumpAndSettle();
-        // Mở Thêm -> Chia sẻ màn hình
-        await tester.tap(find.text('Thêm'));
-        await tester.pumpAndSettle();
+        // Chia sẻ màn hình ngay trên thanh điều khiển.
+        expect(find.byTooltip('Chia sẻ màn hình'), findsOneWidget);
         expect(find.text('Chất lượng mạng'), findsNothing);
         await tester.tap(find.text('Chia sẻ'));
         await tester.pumpAndSettle();
@@ -761,6 +861,8 @@ void main() {
         expect(fakeScreen.startCalls, 1);
         expect(media.sharing, isTrue);
         expect(media.sharingAudio, isTrue);
+        expect(media.scanSource?.id, 'track-video');
+        expect(find.byTooltip('Dừng chia sẻ màn hình'), findsOneWidget);
 
         // VideoGrid hiển thị thẻ trạng thái trực quan + nút Tắt âm thanh chia sẻ + Dừng chia sẻ
         expect(find.byType(VideoGrid), findsOneWidget);
@@ -783,6 +885,7 @@ void main() {
         await tester.tap(find.text('Dừng chia sẻ'));
         await tester.pumpAndSettle();
         expect(media.sharing, isFalse);
+        expect(media.scanSource, isNull);
       },
     );
 

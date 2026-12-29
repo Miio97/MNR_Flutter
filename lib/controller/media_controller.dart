@@ -114,7 +114,51 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   RTCVideoRenderer? get remoteScreen => _rtc?.screen;
   String? get remoteScreenSharerId => _rtc?.screenSharerParticipantId;
   bool get hasRemoteScreen => _rtc?.hasRemoteScreen ?? false;
+  String? get remoteScreenPublicationId => _rtc?.remoteScreenPublication;
   bool get hasRemoteScreenAudio => _rtc?.hasRemoteScreenAudio ?? false;
+  ({String room, String owner, String id, String peer, String publication})?
+  get scanSource {
+    final session = roomSession;
+    final room = session?.room?.roomId;
+    if (_closed ||
+        room == null ||
+        !joined ||
+        session?.signal.connected != true) {
+      return null;
+    }
+    final remote = remoteScreenSharerId;
+    if (remote != null) {
+      final source = receivedTracks
+          .where((t) => t.kind == 'SCREEN' && t.participantId == remote)
+          .firstOrNull;
+      final publication = _rtc?.remoteScreenPublication;
+      if (source == null || publication == null) return null;
+      return (
+        room: room,
+        owner: remote,
+        id: source.id,
+        peer: source.peer,
+        publication: publication,
+      );
+    }
+    final track = screen.stream?.getVideoTracks().firstOrNull;
+    final publication = _rtc?.publicationOf('SCREEN');
+    if (track == null ||
+        track.id == null ||
+        !track.enabled ||
+        !sharing ||
+        publication == null) {
+      return null;
+    }
+    return (
+      room: room,
+      owner: session!.selfParticipantId!,
+      id: track.id!,
+      peer: '',
+      publication: publication,
+    );
+  }
+
   Iterable<ReceivedTrack> get receivedTracks =>
       _rtc?.receivedTracks ?? const [];
   Future<void>? _joiningMedia;
@@ -288,6 +332,24 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     _notify();
   }
 
+  int _brightness = 0, _smooth = 0;
+  int get brightness => _brightness;
+  int get smooth => _smooth;
+
+  void tuneCamera({int? brightness, int? smooth}) {
+    if (_closed) return;
+    _brightness = (brightness ?? _brightness).clamp(-25, 25);
+    _smooth = (smooth ?? _smooth).clamp(0, 60);
+    _configure(force: true);
+    _notify();
+  }
+
+  Map<String, dynamic> _cameraRecipe(bool preview) => {
+    ...effects.recipe(preview: preview),
+    if (_brightness != 0 || _smooth != 0)
+      'tuning': {'brightness': _brightness, 'smooth': _smooth},
+  };
+
   void _configure({bool force = false}) {
     if (_closed || !camera.ready || effects.restoring) {
       return;
@@ -303,7 +365,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     _slider?.cancel();
     _slider = Timer(const Duration(milliseconds: 80), () {
       if (!_closed) {
-        unawaited(camera.configure(effects.recipe(preview: preview)));
+        unawaited(camera.configure(_cameraRecipe(preview)));
       }
     });
   }
@@ -675,7 +737,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     await toggleCamera();
   }
 
-  Future<MediaToggleOutcome> _startInternal() async {
+  Future<MediaToggleOutcome> _startInternal({(bool, String?)? fallback}) async {
     if (_closed) return MediaToggleOutcome.hardwareFailed;
     final generation = ++_cameraGeneration;
     bool stale() => generation != _cameraGeneration || _closed;
@@ -705,7 +767,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       _slider?.cancel();
       if (!effects.restoring && effects.choiceError == null) {
         try {
-          await camera.configure(effects.recipe(preview: preview));
+          await camera.configure(_cameraRecipe(preview));
         } catch (_) {}
       }
       if (!_wantCamera || stale()) return MediaToggleOutcome.disabled;
@@ -721,6 +783,15 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {
       if (stale()) return MediaToggleOutcome.disabled;
       await stop();
+      if (fallback != null && !_closed && _cameraGeneration == generation + 1) {
+        _front = fallback.$1;
+        _selectedCameraDeviceId = fallback.$2;
+        final restored = await _startInternal();
+        if (restored == MediaToggleOutcome.enabled) {
+          _fail('Không mở được camera mới. Đã khôi phục camera trước đó.');
+        }
+        return restored;
+      }
       _fail('Không thể bật camera. Hãy thử lại.');
       _completePendingStart(MediaToggleOutcome.hardwareFailed);
       return MediaToggleOutcome.hardwareFailed;
@@ -739,13 +810,32 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       }
       return;
     }
-    _front = !_front;
     final target = camera.devices
-        .where((d) => d.isFrontFacing == _front)
+        .where((d) => d.isFrontFacing != _front)
         .firstOrNull;
-    _selectedCameraDeviceId = target?.deviceId;
-    await stop();
-    if (!_closed) await _startInternal();
+    if (target == null) {
+      _fail('Không có camera khác trên thiết bị.');
+      return;
+    }
+    await _replaceCamera(target);
+  }
+
+  bool _changingDevice = false;
+
+  Future<void> _replaceCamera(MediaDeviceOption target) async {
+    if (_changingDevice || starting || _closed) return;
+    _changingDevice = true;
+    final previous = (_front, _selectedCameraDeviceId);
+    final generation = _cameraGeneration;
+    try {
+      await stop();
+      if (_closed || _cameraGeneration != generation + 1) return;
+      _front = target.isFrontFacing;
+      _selectedCameraDeviceId = target.deviceId;
+      await _startInternal(fallback: previous);
+    } finally {
+      _changingDevice = false;
+    }
   }
 
   /// Tắt camera và gửi `VIDEO_STOP` + `SET_MEDIA_STATE` nếu đang phát trong phòng.
@@ -795,24 +885,16 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       await flip();
       return;
     }
-    _selectedCameraDeviceId = deviceId;
     final matched = camera.devices
         .where((d) => d.deviceId == deviceId)
         .firstOrNull;
-    if (matched != null) {
-      _front = matched.isFrontFacing;
-      if (!enabled && !_wantCamera) {
-        camera.selectedDeviceId = matched.deviceId;
-        camera.isFrontCamera = _front;
-      }
-    }
+    if (matched == null || starting) return;
+    if (enabled || _wantCamera) return _replaceCamera(matched);
+    _selectedCameraDeviceId = deviceId;
+    _front = matched.isFrontFacing;
+    camera.selectedDeviceId = matched.deviceId;
+    camera.isFrontCamera = _front;
     _notify();
-    if (enabled || _wantCamera) {
-      await stop();
-      if (!_closed) {
-        await _startInternal();
-      }
-    }
   }
 
   /// Bật hoặc tắt Loa ngoài (`true`: Loa ngoài, `false`: Loa thoại / Tai nghe).
@@ -860,7 +942,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
       _slider?.cancel();
       if (!effects.restoring && effects.choiceError == null) {
         try {
-          await camera.configure(effects.recipe(preview: false));
+          await camera.configure(_cameraRecipe(false));
         } catch (_) {}
       }
       _notify();
@@ -950,6 +1032,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         () => rtc.statsPeers,
         _notify,
         api.speech,
+        limits: session == null ? null : () => session!.policy.value,
         limitIncoming: rtc.limitIncomingVideo,
       )..start();
       unawaited(_watchStage(api, joinEpoch));

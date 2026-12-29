@@ -30,6 +30,48 @@ Future<void> tap(WidgetTester t, String text) async {
 }
 
 void main() {
+  for (final size in [const Size(390, 844), const Size(844, 390)]) {
+    testWidgets(
+      'Thanh điều khiển tự ẩn sau 5 giây và hiện lại khi chạm $size',
+      (t) async {
+        viewport(t, size.width, size.height);
+        await t.pumpWidget(
+          MaterialApp(
+            theme: meetingTheme(),
+            home: const MeetingScreen(demo: RoomDemo.team),
+          ),
+        );
+        await t.pump(const Duration(milliseconds: 4900));
+        expect(find.text('Thêm'), findsOneWidget);
+        final point = t.getCenter(find.byType(VideoGrid));
+        final touch = await t.startGesture(point);
+        await t.pump(const Duration(seconds: 6));
+        expect(find.text('Thêm'), findsOneWidget);
+        await touch.up();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 4999));
+        expect(find.text('Thêm'), findsOneWidget);
+        await t.pump(const Duration(milliseconds: 1));
+        expect(find.text('Thêm'), findsNothing);
+        final session = t.widget<VideoGrid>(find.byType(VideoGrid)).s;
+        final pin = session.focused;
+        final reveal = await t.startGesture(point);
+        await t.pump();
+        expect(find.text('Thêm'), findsOneWidget);
+        await reveal.up();
+        await t.pump();
+        expect(session.focused, pin);
+        await tap(t, 'Thêm');
+        await t.pump(const Duration(seconds: 7));
+        await t.tap(find.byTooltip('Đóng'));
+        await t.pumpAndSettle();
+        expect(find.text('Thêm'), findsOneWidget);
+        await t.pump(const Duration(seconds: 5));
+        expect(find.text('Thêm'), findsNothing);
+      },
+    );
+  }
+
   test('Meeting text and button color pairs have at least 4.5:1 contrast', () {
     for (final (light, dark) in [
       (canvas, ink),
@@ -208,7 +250,9 @@ void main() {
     final bar = t.widget<VideoGrid>(find.byType(VideoGrid));
     expect(bar.s.self.mediaState.micRequested, true);
     expect(bar.s.self.mediaState.cameraRequested, false);
-    await tap(t, 'Thành viên');
+    expect(find.text('Thành viên'), findsNothing);
+    await t.tap(find.byTooltip('Danh sách thành viên'));
+    await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'Khang');
     await t.pumpAndSettle();
     expect(find.text('Trần Đức Khang'), findsOneWidget);
@@ -239,6 +283,18 @@ void main() {
     await tap(t, 'Họp nhóm');
     await tap(t, 'Thêm');
     await tap(t, 'Cài đặt');
+    expect(find.text('Quyền vào phòng'), findsOneWidget);
+    expect(find.text('Quản lý thành viên'), findsNothing);
+    expect(find.text('Quản lý phòng chờ'), findsNothing);
+    expect(find.text('Quyền chủ phòng'), findsNothing);
+    expect(find.text('Chuyển chủ phòng'), findsNothing);
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Danh sách thành viên'));
+    await t.pumpAndSettle();
+    final guest = t.widget<VideoGrid>(find.byType(VideoGrid)).s.others.first;
+    await t.tap(find.byKey(ValueKey('manage-${guest.participantId}')));
+    await t.pumpAndSettle();
     await tap(t, 'Chuyển chủ phòng');
     await tap(t, 'Chuyển quyền cho Đức Khang');
     final session = t.widget<VideoGrid>(find.byType(VideoGrid)).s;
@@ -250,13 +306,11 @@ void main() {
     viewport(t);
     await t.pumpWidget(const MeetingPreview());
     await tap(t, 'Họp nhóm');
-    await tap(t, 'Thêm');
     await tap(t, 'Chia sẻ');
     await tap(t, 'Bắt đầu chia sẻ');
     expect(find.text('Dừng chia sẻ'), findsOneWidget);
-    await tap(t, 'Thêm');
     expect(find.text('Chia sẻ'), findsNothing);
-    await t.tap(find.text('Dừng chia sẻ').last);
+    await t.tap(find.byTooltip('Dừng chia sẻ màn hình'));
     await t.pumpAndSettle();
     expect(find.text('Dừng chia sẻ'), findsNothing);
     await tap(t, 'Thêm');
@@ -273,10 +327,19 @@ void main() {
     await tap(t, 'Thêm');
     expect(find.text('Hình nền ảo'), findsNothing);
     expect(find.text('Nhãn dán'), findsNothing);
-    await tap(t, 'Camera và hiệu ứng');
+    await tap(t, 'Hiệu ứng');
     expect(find.text('Nhãn dán'), findsOneWidget);
+    expect(find.text('Áp dụng'), findsNothing);
+    await tap(t, 'Sắc nét');
+    final session = t.widget<VideoGrid>(find.byType(VideoGrid)).s;
+    expect(session.effect, 2);
     await tap(t, 'Hình nền ảo');
-    expect(find.text('Dùng hình nền'), findsOneWidget);
+    expect(find.text('Dùng hình nền'), findsNothing);
+    await tap(t, 'Đồi sương');
+    expect(session.background, 2);
+    await t.tap(find.byTooltip('Quay lại'));
+    await t.pumpAndSettle();
+    expect(find.text('Nhãn dán'), findsOneWidget);
   });
   testWidgets('Single person, missing photo, access and data states', (
     t,
@@ -333,8 +396,8 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await tap(t, 'Thêm');
-      await tap(t, 'Tệp');
+      await tap(t, 'Chat');
+      await tap(t, 'Tệp chia sẻ');
       expect(find.byType(ChatFileDrawer), findsOneWidget);
       expect(find.text('Chọn tệp từ thiết bị'), findsOneWidget);
       expect(find.text('Chưa kết nối máy chủ tệp'), findsOneWidget);
@@ -359,11 +422,17 @@ void main() {
     );
     await t.pumpAndSettle();
     await tap(t, 'Thêm');
+    expect(
+      find.descendant(
+        of: find.byType(MeetingSheet),
+        matching: find.text('Chia sẻ'),
+      ),
+      findsNothing,
+    );
     for (final title in [
       'Cài đặt',
       'Ghi hình',
       'Quản lý phòng chờ',
-      'Chia sẻ',
       'Mời thành viên',
     ]) {
       expect(find.text(title), findsNothing);

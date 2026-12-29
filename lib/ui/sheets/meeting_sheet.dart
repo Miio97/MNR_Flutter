@@ -1,6 +1,8 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter_webrtc/flutter_webrtc.dart'
+    show RTCVideoView, RTCVideoViewObjectFit;
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/api_exception.dart';
@@ -11,6 +13,7 @@ import '../components/effect_picker.dart';
 import '../../controller/media_controller.dart';
 import '../components/participant_item.dart';
 import '../../model/participant.dart';
+import '../../model/search_text.dart';
 import '../components/chat_input.dart';
 import '../components/video_tile.dart';
 import '../components/meeting_widgets.dart';
@@ -37,14 +40,14 @@ class MeetingSheet extends StatefulWidget {
     super.key,
     required this.session,
     required this.initial,
-    this.onOpenSidePanel,
     this.onOpenGame,
+    this.onRequestDevice,
     this.onDraw,
   });
   final MockMeetingController session;
   final Panel initial;
-  final ValueChanged<Panel>? onOpenSidePanel;
   final VoidCallback? onOpenGame;
+  final ValueChanged<String>? onRequestDevice;
   final ValueChanged<bool>? onDraw;
   @override
   State<MeetingSheet> createState() => _SheetState();
@@ -53,6 +56,7 @@ class MeetingSheet extends StatefulWidget {
 class _SheetState extends State<MeetingSheet> {
   MockMeetingController get s => widget.session;
   late Panel page = widget.initial;
+  final _parents = <Panel>[];
   final scroll = ScrollController();
   final input = TextEditingController();
   final search = TextEditingController();
@@ -170,14 +174,20 @@ class _SheetState extends State<MeetingSheet> {
     ),
   );
 
-  void go(Panel p) {
+  void go(Panel p, {String? memberId}) {
     if (busy || !s.can(p)) return;
     FocusScope.of(context).unfocus();
     if (scroll.hasClients) scroll.jumpTo(0);
     change(() {
+      final previous = _parents.indexOf(p);
+      if (previous >= 0) {
+        _parents.removeRange(previous, _parents.length);
+      } else if (page != p) {
+        _parents.add(page);
+      }
       page = p;
       notice = null;
-      targetId = null;
+      targetId = memberId;
       search.clear();
     });
   }
@@ -203,7 +213,13 @@ class _SheetState extends State<MeetingSheet> {
             builder: (_, c) {
               final compact = c.maxHeight < 520 || bottom > 0;
               final simpleHeader =
-                  compact || page == Panel.tools || page == Panel.network;
+                  compact ||
+                  page == Panel.tools ||
+                  page == Panel.network ||
+                  page == Panel.settings ||
+                  (_parents.lastOrNull == Panel.members &&
+                      (page == Panel.transfer || page == Panel.remove)) ||
+                  page == Panel.share;
               final subtitle = page == Panel.members
                   ? '${s.members.length} người trong cuộc họp${s.isHost && s.hasAdmissionView ? " · ${s.waiting.length} người đang chờ" : ""}'
                   : page.subtitle;
@@ -258,6 +274,17 @@ class _SheetState extends State<MeetingSheet> {
                         if (c.maxHeight >= 155)
                           Row(
                             children: [
+                              if (_parents.isNotEmpty && s.can(_parents.last))
+                                IconButton(
+                                  tooltip: 'Quay lại',
+                                  onPressed: busy
+                                      ? null
+                                      : () => go(_parents.last),
+                                  icon: const Icon(
+                                    Icons.arrow_back_rounded,
+                                    size: 21,
+                                  ),
+                                ),
                               Expanded(
                                 child: Align(
                                   alignment: Alignment.centerLeft,
@@ -341,6 +368,11 @@ class _SheetState extends State<MeetingSheet> {
     );
   }
 
+  Widget section(String title) => Padding(
+    padding: const EdgeInsets.only(left: 4, top: 4),
+    child: label(title, size: 13, bold: true, color: muted),
+  );
+
   Widget hint(String title, String desc, String icon, {bool warn = false}) =>
       row(
         title,
@@ -413,9 +445,9 @@ class _SheetState extends State<MeetingSheet> {
               (quick && MediaQuery.textScalerOf(context).scale(12) > 17)
           ? 2
           : 3;
-      return Wrap(
+      final cells = Wrap(
         spacing: 8,
-        runSpacing: 12,
+        runSpacing: quick ? 2 : 12,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final (text, icon, color, tap) in items)
@@ -428,7 +460,9 @@ class _SheetState extends State<MeetingSheet> {
                     vertical: 10,
                     horizontal: 6,
                   ),
-                  decoration: box(surface, 16, text == selected ? mint : line),
+                  decoration: quick && text != selected
+                      ? null
+                      : box(surface, 16, text == selected ? mint : line),
                   child: Column(
                     spacing: 8,
                     children: [
@@ -444,13 +478,28 @@ class _SheetState extends State<MeetingSheet> {
                         )
                       else
                         iconBox(icon, color),
-                      label(text, size: 12, align: TextAlign.center),
+                      label(
+                        text,
+                        size: quick ? 13 : 12,
+                        bold: quick,
+                        align: TextAlign.center,
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
         ],
+      );
+      if (!quick) return cells;
+      return Material(
+        color: surface,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: cells,
+        ),
       );
     },
   );

@@ -9,6 +9,7 @@ import '../api/collaboration_api.dart';
 import '../api/signaling_client.dart';
 import '../model/board_stroke.dart';
 import '../services/room_session_service.dart';
+import 'board_presence.dart';
 
 /// One independent revision sequence per layer. A null room is the offline demo.
 class BoardController extends ChangeNotifier {
@@ -83,12 +84,33 @@ class BoardController extends ChangeNotifier {
       (host || open || editors.contains(room?.selfParticipantId));
   bool owns(BoardStroke item) => host || item.owner == room?.selfParticipantId;
 
+  final presence = BoardPresence();
+  void pointAt(Offset point, {bool laser = false}) {
+    if (screen || !canDraw || _closed) return;
+    if (laser) presence.show('', '', point);
+    final api = _api;
+    if (api == null) return;
+    presence.send(point, (p) async {
+      if (api == _api && canDraw) {
+        await api.draw('WB_CURSOR', {'x': p.dx, 'y': p.dy});
+      }
+    });
+  }
+
   void _bind() {
     final session = room;
     final id = session?.phase == RoomSessionPhase.joined
         ? session?.room?.roomId
         : null;
     if (id == _api?.roomId) {
+      if (session != null && !screen) {
+        final active = session.otherParticipants
+            .map((p) => p.participantId)
+            .toSet();
+        for (final key in presence.value.keys) {
+          if (key.isNotEmpty && !active.contains(key)) presence.remove(key);
+        }
+      }
       notifyListeners();
       return;
     }
@@ -104,6 +126,20 @@ class BoardController extends ChangeNotifier {
       }
 
       listen('WB_PERMISSION', _permissions);
+      if (!screen) {
+        listen('WB_CURSOR', (body) {
+          final x = body['x'], y = body['y'];
+          final member = session.otherParticipants
+              .where((p) => p.participantId == body['participantId'])
+              .firstOrNull;
+          if (member == null || x is! num || y is! num) return;
+          presence.show(
+            member.participantId,
+            member.displayName,
+            Offset(x.toDouble(), y.toDouble()),
+          );
+        });
+      }
       for (final op in [
         'STROKE',
         'UNDONE',
@@ -406,6 +442,7 @@ class BoardController extends ChangeNotifier {
   }, manage: true);
 
   void _unbind() {
+    presence.clear();
     _redo.clear();
     _api = null;
     _outbox.clear();
@@ -443,6 +480,7 @@ class BoardController extends ChangeNotifier {
       unawaited(_unwatch(_api!));
     }
     _unbind();
+    presence.dispose();
     super.dispose();
   }
 }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../model/recording.dart';
 import '../theme/app_colors.dart';
@@ -46,6 +47,101 @@ class _RecordingPlayerScreenState extends State<RecordingPlayerScreen>
   bool _reportedError = false;
   double? _dragMs;
   String? _errorText;
+  final _marks = <int>{};
+  bool _openingMarks = false;
+
+  Future<void> _showMarks() async {
+    final player = _controller;
+    if (_openingMarks || player == null || !player.value.isInitialized) return;
+    _openingMarks = true;
+    final recording = widget.recording;
+    final key = 'recording.marks.${recording.ownerId}.${recording.id}';
+    final duration = player.value.duration.inMilliseconds;
+    final position = player.value.position.inMilliseconds.clamp(0, duration);
+    SharedPreferences? prefs;
+    try {
+      if (!recording.isExternal) {
+        try {
+          prefs = await SharedPreferences.getInstance();
+          _marks.addAll(
+            (prefs.getStringList(key) ?? const <String>[])
+                .map(int.tryParse)
+                .whereType<int>()
+                .where((n) => n >= 0 && n <= duration),
+          );
+        } catch (_) {
+          prefs = null;
+        }
+      }
+      if (!mounted) return;
+      final target = await showModalBottomSheet<int>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) {
+            final items = _marks.toList()..sort();
+            String clock(int n) =>
+                _PlayerControlsBar._clock(Duration(milliseconds: n));
+            return SafeArea(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  ListTile(
+                    title: const Text('Mốc thời gian'),
+                    subtitle: Text(
+                      prefs == null
+                          ? 'Chỉ lưu trong lần xem này'
+                          : 'Lưu trên thiết bị này',
+                    ),
+                  ),
+                  ListTile(
+                    enabled: !_marks.contains(position),
+                    leading: const Icon(Icons.bookmark_add_outlined),
+                    title: Text('Thêm mốc tại ${clock(position)}'),
+                    onTap: () => update(() => _marks.add(position)),
+                  ),
+                  for (final n in items)
+                    ListTile(
+                      leading: const Icon(Icons.play_circle_outline),
+                      title: Text(clock(n)),
+                      trailing: IconButton(
+                        tooltip: 'Xóa mốc',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => update(() => _marks.remove(n)),
+                      ),
+                      onTap: () => Navigator.pop(ctx, n),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+      if (prefs != null) {
+        try {
+          final saved = _marks.isEmpty
+              ? await prefs.remove(key)
+              : await prefs.setStringList(
+                  key,
+                  _marks.map((n) => '$n').toList(),
+                );
+          if (!saved) throw StateError('marks');
+        } catch (_) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Không lưu được mốc thời gian.')),
+            );
+          }
+        }
+      }
+      if (mounted && target != null) {
+        await _seekToMilliseconds(target.toDouble());
+      }
+    } finally {
+      _openingMarks = false;
+    }
+  }
 
   @override
   void initState() {
@@ -282,6 +378,13 @@ class _RecordingPlayerScreenState extends State<RecordingPlayerScreen>
                   ],
                 ),
                 actions: [
+                  if (controller?.value.isInitialized == true &&
+                      _errorText == null)
+                    IconButton(
+                      tooltip: 'Mốc thời gian',
+                      onPressed: _showMarks,
+                      icon: const Icon(Icons.bookmarks_outlined),
+                    ),
                   if (widget.onShare != null && _errorText == null)
                     Builder(
                       builder: (buttonContext) => IconButton(

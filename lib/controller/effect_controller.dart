@@ -61,6 +61,9 @@ final class EffectController extends ChangeNotifier {
   String search = '';
   bool loading = false, more = false, saving = false, restoring = false;
   String? error, choiceError;
+  String? saveError;
+  Future<void> _pendingSave = Future.value();
+  int _saveVersion = 0;
   List<EffectItem> items = [];
   final images = <String, EffectImage>{};
   final failed = <String>{};
@@ -106,7 +109,7 @@ final class EffectController extends ChangeNotifier {
       selectedImages.clear();
       _savedAmount = 100;
       _savedAuto = false;
-      choiceError = error = null;
+      choiceError = error = saveError = null;
       discard();
     }
     if (_active) activate();
@@ -144,8 +147,11 @@ final class EffectController extends ChangeNotifier {
     choiceError = null;
     _notify();
     try {
+      await _pendingSave;
+      if (epoch != _epoch) return;
       final text = await read(_user!);
       if (epoch != _epoch) return;
+      saveError = null;
       if (text == null) {
         applied = {};
         _savedAmount = 100;
@@ -191,7 +197,8 @@ final class EffectController extends ChangeNotifier {
       }
       applied = next;
       _savedAmount = choice.amount;
-      _savedAuto = choice.automatic;
+      final trigger = next[EffectKind.sticker]?.options['trigger'];
+      _savedAuto = choice.automatic && trigger is String && trigger.isNotEmpty;
       _restoredEpoch = epoch;
       discard();
     } catch (_) {
@@ -342,6 +349,36 @@ final class EffectController extends ChangeNotifier {
     _notify();
   }
 
+  // In the meeting the published track must follow the tap, even if a
+  // previous settings write is still in flight. Only persist the latest edit.
+  void applyInMeeting() {
+    final user = _user;
+    if (_disposed || user == null || saving || restoring) return;
+    applied = {...draft};
+    _savedAmount = amount;
+    _savedAuto = automatic;
+    choiceError = saveError = null;
+    final version = ++_saveVersion;
+    final choice = EffectChoice(
+      applied.map((k, v) => MapEntry(k, v.id)),
+      amount: amount,
+      automatic: automatic,
+    );
+    final data = applied.isEmpty ? null : jsonEncode(choice.toJson());
+    _pendingSave = _pendingSave.then((_) async {
+      if (version != _saveVersion) return;
+      try {
+        await write(user, data);
+      } catch (_) {
+        if (!_disposed && version == _saveVersion && _user == user) {
+          saveError = 'Hiệu ứng đang dùng chỉ có trong phiên này. Không lưu được lựa chọn.';
+          _notify();
+        }
+      }
+    });
+    _changed();
+  }
+
   Future<bool> apply() async {
     if (_user == null || saving || restoring) return false;
     final epoch = _epoch;
@@ -355,9 +392,12 @@ final class EffectController extends ChangeNotifier {
     choiceError = null;
     _notify();
     try {
+      await _pendingSave;
+      if (epoch != _epoch) return false;
       await write(_user!, draft.isEmpty ? null : jsonEncode(choice.toJson()));
       if (epoch != _epoch) return false;
       applied = snapshot;
+      saveError = null;
       _savedAmount = choice.amount;
       _savedAuto = choice.automatic;
       _changed();
