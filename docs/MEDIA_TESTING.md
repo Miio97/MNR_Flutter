@@ -1,5 +1,22 @@
 # Kiểm thử media Android
 
+## Trợ lý và nghe bù
+
+Chạy [các bài thử tự động](assistant-android.md) rồi kiểm tra bằng hai tài khoản thử nghiệm. Xin sự đồng ý của người tham gia trước khi thử âm thanh. Không thu log PCM, nội dung chat hoặc lời nói. Ghi phiên bản Android, máy, loại tai nghe và kết quả thực tế vào biên bản.
+
+| Tình huống trên thiết bị | Tiêu chí đạt |
+| --- | --- |
+| Mở phòng mới, lần đầu bật Vosk | Mic và camera không tự mở. Có trạng thái nạp khi có nguồn âm thanh. Không cần dịch vụ nhận dạng bên ngoài. |
+| Đọc câu mẫu bằng hai giọng Việt, cùng lúc có người thứ ba nói | Đối chiếu nguồn, đếm bỏ sót và báo nhầm, đo độ trễ tới thông báo. Thử cả lúc tắt mic và không phát mic. |
+| Thử chat, kéo đến tin cũ, ẩn 5 phút, quay ngang, mở bàn phím và đổi sáng tối | Đúng ID tin, không báo lại lịch sử, không che nút, có thể hiện lại trước hạn. |
+| Camera trước và sau, xoay máy, thay phông, sticker, giơ tay và mất khung | Không nhân đôi track, không tắt do lỗi model. Hạ tay từ host khi vẫn xòe tay, sau đó hạ tay thật rồi giơ lại. |
+| Nhắc chia sẻ, hủy hộp thoại hệ thống, chia sẻ thật và đưa app về nền | Không tự bắt đầu. Trở lại khi đang chia sẻ có tùy chọn dừng. |
+| Host bật nghe bù, bên kia bật lưu tạm, phát đồng thời AUDIO và SCREEN_AUDIO | Nghe được cả hai nguồn, không lẫn mic cục bộ. Vẫn lưu phần mới trong lúc phát lại, không nghe hai đường chồng nhau. |
+| Loa, tai nghe dây và Bluetooth trong lúc phát, tua, dừng và về trực tiếp | Kiểm tra thiết bị đầu ra, tiếng vọng, độ rõ, tốc độ, cao độ và trạng thái micro. Không tự mở hoặc ngắt micro. |
+| Vừa bật MP4, micro, camera, hiệu ứng, chia sẻ vừa nghe bù | MP4 vẫn đúng tiếng và hình. Thu hồi nghe bù xóa ngay âm thanh tạm, không dừng ghi hình đã được phép. |
+| Mất mạng ngắn, thu hồi rồi cấp lại trong lúc mất mạng, quá 2 phút, bị mời ra, đăng xuất | Khóa phát đến khi nhận quyền mới. Đổi epoch hoặc kết thúc phiên thì không còn dữ liệu cũ. |
+| Lặp vào và thoát 20 lần, chạy hơn 10 phút và thử trên máy yếu | So sánh CPU, RAM native, heap Dart, pin, nhiệt, FPS, số luồng và track. Không tăng liên tục hoặc còn luồng trợ lý sau khi thoát. |
+
 [Kiến trúc](MEDIA_ARCHITECTURE.md) · [Kết nối máy chủ](api/bridge.md) · [Giao thức](api/media_webrtc.md)
 
 ## Ghi hình trong phòng trên Android
@@ -22,6 +39,25 @@ flutter build apk --release --no-pub
 ```
 
 Bài [android_media_test.dart](../test/android_media_test.dart) kiểm tra SDP sau khi gom ICE, lệnh phát ba loại, hủy yêu cầu, ghép DIRECT_ANSWER và phép xử lý ảnh. [effects_camera_test.dart](../test/effects_camera_test.dart) kiểm tra quyền, phòng chờ, lệnh chủ phòng và chọn nguồn theo bố cục. Bài tích hợp [bridge_live_test.dart](../test/bridge_live_test.dart) cần cấu hình thử nghiệm riêng. Không đưa mật khẩu hoặc chứng chỉ cá nhân vào Git.
+
+## Camera và tác vụ nền
+
+Dùng [vision_probe.dart](../tool/vision_probe.dart) trên máy ảo Android dành riêng cho kiểm thử, có camera trước giả lập. Nếu chạy trực tiếp từ dự án, Flutter sẽ cài bản thử cùng mã gói với ứng dụng chính. Tránh chạy trên điện thoại đang sử dụng. Cấp quyền camera cho bản thử trước khi chạy bài có camera.
+
+```powershell
+flutter run -d emulator-5554 -t tool/vision_probe.dart --dart-define=MMR_VIRTUAL_CAMERA=true
+```
+
+Kiểm tra log `MMR_VISION_PROBE`. Công cụ nạp mô hình mặt, tay và tư thế bằng ảnh tổng hợp, thử nhận kết quả trên luồng camera, chờ WorkManager hoàn tất rồi mở lại camera hai lần. Lần cuối bật nhận diện trước khi mở camera. Cần thấy `background task OK`, `after worker camera OK`, `reopened camera OK` và `END errors=0`. Bỏ cờ `MMR_VIRTUAL_CAMERA` để chỉ chạy ảnh tổng hợp. Bài này không đo độ chính xác của cử chỉ hoặc nhận diện khuôn mặt.
+
+Kết quả trên máy ảo Android 13 (API 33, x86_64, debug) với gói kiểm thử riêng
+
+| Tình huống | Trước sửa | Sau sửa |
+|---|---|---|
+| Nạp ba mô hình cục bộ, trước và sau tác vụ nền | Đạt | Đạt |
+| Bật nhận diện sau khi mở camera lần đầu | Đạt | Đạt |
+| Mở lại camera và bật nhận diện sau tác vụ nền | Lỗi `NullPointerException` khi lấy track WebRTC | Đạt |
+| Bật sẵn nhận diện rồi mở lại camera sau tác vụ nền | Chưa đo | Đạt |
 
 ## Thử hai kết nối trên một thiết bị
 

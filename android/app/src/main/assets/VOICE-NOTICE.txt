@@ -1,0 +1,8 @@
+Mini Meeting Room — Vietnamese offline recognition
+vosk-model-small-vn-0.4 © Alpha Cephei, Apache License 2.0
+https://alphacephei.com/vosk/models
+Vosk Android 0.3.47, Apache License 2.0
+https://github.com/alphacep/vosk-api
+JNA 5.13.0, Apache License 2.0 option
+https://github.com/java-native-access/jna
+See Apache-2.0.txt in the APK assets. The model is unmodified.

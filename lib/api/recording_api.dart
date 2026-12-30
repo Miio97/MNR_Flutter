@@ -29,6 +29,8 @@ final class RecordingApi {
   }
 
   Future<RecordingState> sync() => _send('RECORDING_SYNC');
+  Future<RecordingState> setCatchUp(bool allowed) =>
+      _send('RECORDING_CATCHUP', {'allowed': allowed});
   Future<RecordingState> requestPermission() => _send('RECORDING_REQUEST');
   Future<RecordingState> setPermission(String participantId, bool allowed) =>
       _send('RECORDING_PERMISSION', {

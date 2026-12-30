@@ -69,7 +69,9 @@ class VideoGrid extends StatelessWidget {
       active: p == s.speaker,
       onTap: () => s.select(p),
       radius: radius,
-      caption: caption,
+      caption: s.assistant?.hands.contains(p.participantId) == true
+          ? '✋ ${caption ?? p.displayName}'
+          : caption,
       small: small,
       effect: mine ? s.effect : 0,
       strength: s.intensity,
@@ -544,7 +546,7 @@ class VideoGrid extends StatelessWidget {
                       ),
                       action(
                         s.hand ? 'Hạ tay' : 'Giơ tay',
-                        () => s.update(() => s.hand = !s.hand),
+                        s.toggleHand,
                         icon: 'f293e5e1',
                         size: 12,
                       ),

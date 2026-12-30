@@ -39,7 +39,7 @@ extension _Reactions on _SheetState {
           ];
     final colors = sticker ? [1, 5, 0, 2, 6, 4] : [0, 5, 1, 4, 2, 6];
     void hand() {
-      s.update(() => s.hand = !s.hand);
+      s.toggleHand();
       close();
     }
 

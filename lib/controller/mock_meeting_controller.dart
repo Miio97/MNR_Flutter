@@ -9,6 +9,7 @@ import '../model/room.dart';
 import '../services/room_session_service.dart';
 import 'game_controller.dart';
 import 'live_recording_controller.dart';
+import 'assistant_controller.dart';
 import 'media_controller.dart';
 import 'room_controller.dart';
 
@@ -161,6 +162,7 @@ class MockMeetingController extends ChangeNotifier {
     this.roomSession,
     this.liveMedia,
     this.liveRecording,
+    this.assistant,
   }) : _fallbackSelfName = selfDisplayName,
        game = roomSession == null ? null : GameController(roomSession) {
     if (roomSession != null) {
@@ -242,6 +244,7 @@ class MockMeetingController extends ChangeNotifier {
   final RoomSessionService? roomSession;
   final MediaController? liveMedia;
   final LiveRecordingController? liveRecording;
+  final AssistantController? assistant;
   final GameController? game;
   final String? _fallbackSelfName;
   String? _liveSelfId;
@@ -386,7 +389,16 @@ class MockMeetingController extends ChangeNotifier {
   final permissions = {Panel.chat, Panel.reactions};
   final blocked = <String>{};
   late bool locked, approval;
-  bool muteOnEntry = true, allowUnmute = true, hand = false;
+  bool muteOnEntry = true, allowUnmute = true, _demoHand = false;
+  bool get hand => assistant?.raised ?? _demoHand;
+  void toggleHand() {
+    if (assistant case final live?) {
+      unawaited(live.hand(!live.raised));
+    } else {
+      update(() => _demoHand = !_demoHand);
+    }
+  }
+
   String notes = '';
   int background = 0, effect = 0;
   double intensity = 35;

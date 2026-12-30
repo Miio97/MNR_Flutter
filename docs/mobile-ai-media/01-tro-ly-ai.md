@@ -79,7 +79,7 @@ Với ba dòng đầu, chỉ nhắc khi bản thân chưa phát `SCREEN` và kh�
 
 ## 5. Tiếng Việt cục bộ bằng Vosk
 
-**Hiện trạng.** Desktop và Web có đường nhận dạng. Flutter chưa tích hợp Vosk. Kế hoạch Android trong `docs/meeting-assistant.md` dùng `vosk-model-small-vn-0.4` đóng gói trong ứng dụng. ZIP gốc 33.656.337 byte, giải nén 53.290.365 byte, chưa tính SDK, bản sao trích xuất và RAM. SHA-256 của ZIP được ghi nhận trong dự án là `EFE5C8494212110471A79BEFC48C79DA679E5B1FC52A4FFB500222FF86D622E5`. Khi tích hợp cần kiểm tra ABI, giấy phép, kích thước APK và khả năng nạp ngoại tuyến. Không dùng DLL Windows hoặc gói JS của Web trên Android.
+**Hiện trạng.** [Flutter Android đã tích hợp Vosk](../assistant-android.md) và đóng gói `vosk-model-small-vn-0.4`. ZIP gốc 33.656.337 byte, giải nén 53.290.365 byte, chưa tính SDK và RAM. Gradle kiểm tra SHA-256 `EFE5C8494212110471A79BEFC48C79DA679E5B1FC52A4FFB500222FF86D622E5`. Chức năng này chỉ nhận dạng lời nói.
 
 **Lấy mẫu.** Xem `android/app/src/main/kotlin/com/minimeeting/mnr_flutter/RoomAudio.kt`. Tái sử dụng cách tìm track và gắn `LocalAudioTrack.addSink`, `AudioTrack.addSink` qua plugin. Tách sink trước khi trộn âm ghi hình. Chỉ lấy mic của mình khi đã phát, có chức năng nhắc chia sẻ và được bật nhận diện. Mỗi nguồn `AUDIO` từ người khác có decoder riêng. Bỏ `SCREEN_AUDIO`, âm thanh hệ thống, track đã dừng và lời của mình trong nhánh gọi tên. Không bật ghi hình để nghe PCM.
 

@@ -78,6 +78,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   final AudioService audio;
   final screen = ScreenService();
   bool get sharing => screen.active;
+  bool sharingPublished = false, micPublished = false;
   bool usingTurn = false;
   RTCVideoRenderer? get remoteScreen => _rtc?.screen;
   Iterable<ReceivedTrack> get receivedTracks =>
@@ -119,6 +120,12 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   bool configured = false;
   bool published = false;
   String? error;
+  static const _attachProblem = 'Chưa gắn được bộ lọc camera.';
+  static const _frameProblem = 'Lỗi xử lý hình ảnh camera.';
+
+  void _clearVisionError() {
+    if (error == _attachProblem || error == _frameProblem) error = null;
+  }
 
   bool get cameraEnabled => enabled;
   bool get micEnabled => audio.enabled;
@@ -261,6 +268,8 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
         _configure(force: true);
       case 'configured':
         configured = true;
+      case 'visionReady':
+        _clearVisionError();
       case 'devices':
         if (camera.devices.isNotEmpty &&
             !camera.devices.any((d) => d.deviceId == camera.selectedDeviceId)) {
@@ -286,8 +295,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
           unawaited(stop());
         }
         error = switch (code) {
-          'VISION' =>
-            'Không tải được bộ nhận diện. Hãy thử tắt hình nền hoặc nhãn dán.',
+          'VISION' => m['stage'] == 'attach' ? _attachProblem : _frameProblem,
           'DENIED' => 'Cần cấp quyền camera trong Cài đặt để xem trước.',
           'VIDEO' =>
             'Không phát được video. Kiểm tra kết nối rồi bật lại camera.',
@@ -345,6 +353,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
 
   int _deviceEpoch = 0;
   Future<void> _disableMic({bool server = true}) async {
+    micPublished = false;
     final wasOn = audio.enabled;
     _rtc?.stop('AUDIO');
     await audio.disable();
@@ -391,6 +400,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> stopSharing({bool server = true}) async {
+    sharingPublished = false;
     final wasOn = sharing;
     _rtc?.stop('SCREEN');
     await screen.stop();
@@ -414,6 +424,11 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
     };
     if (stream == null) return;
     final ok = await rtc.publish(kind, stream);
+    if (rtc == _rtc && !_closed) {
+      if (kind == 'AUDIO' && stream == audio.stream) micPublished = ok;
+      if (kind == 'SCREEN' && stream == screen.stream) sharingPublished = ok;
+      if (kind != 'VIDEO') _notify();
+    }
     if (kind == 'VIDEO' &&
         ok &&
         rtc == _rtc &&
@@ -557,6 +572,7 @@ final class MediaController extends ChangeNotifier with WidgetsBindingObserver {
   /// Tắt camera và gửi `VIDEO_STOP` + `SET_MEDIA_STATE` nếu đang phát trong phòng.
   Future<void> stop({bool server = true}) async {
     _cameraGeneration++;
+    _clearVisionError();
     final wasOn = _wantCamera || enabled;
     enabled = starting = published = _wantCamera = false;
     _completePendingStart(MediaToggleOutcome.disabled);

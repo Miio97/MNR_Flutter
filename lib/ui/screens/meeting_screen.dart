@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/chat_controller.dart';
+import '../../controller/assistant_controller.dart';
+import '../sheets/assistant_sheet.dart';
+import '../overlays/assistant_overlay.dart';
 import '../../controller/file_controller.dart';
 import '../../controller/media_controller.dart';
 import '../../controller/live_recording_controller.dart';
@@ -61,6 +64,18 @@ class MeetingScreen extends StatefulWidget {
 
 class _MeetingScreenState extends State<MeetingScreen> {
   LiveRecordingController? _recording;
+  AssistantController? _assistant;
+  bool get _hasRecordingBadge {
+    final r = _recording;
+    final state = r?.state;
+    return r != null &&
+        state != null &&
+        (r.recording ||
+            state.active.isNotEmpty ||
+            state.paused.isNotEmpty ||
+            r.isHost && state.requested.isNotEmpty);
+  }
+
   bool _wasRecording = false;
 
   void _onRecordingChanged() {
@@ -89,6 +104,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
     roomSession: widget.roomSession,
     liveMedia: widget.media,
     liveRecording: _recording,
+    assistant: _assistant,
   );
 
   late final ChatController _chat;
@@ -113,13 +129,22 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
     _ownsChat = widget.chatController == null;
     _chat =
-        widget.chatController ?? ChatController(roomSession: widget.roomSession);
+        widget.chatController ??
+        ChatController(roomSession: widget.roomSession);
     _ownsFiles = widget.fileController == null;
     _files =
-        widget.fileController ?? FileController(roomSession: widget.roomSession);
+        widget.fileController ??
+        FileController(roomSession: widget.roomSession);
 
+    if (room != null &&
+        media != null &&
+        room.phase == RoomSessionPhase.joined &&
+        room.selfParticipantId != null) {
+      _assistant = AssistantController(room, media, _chat, _recording);
+    }
     _listenable = Listenable.merge([
       s,
+      ?_assistant,
       _chat,
       _files,
       ?widget.media,
@@ -132,6 +157,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
   @override
   void dispose() {
+    _assistant?.dispose();
     if (_ownsChat) _chat.dispose();
     if (_ownsFiles) _files.dispose();
     s.dispose();
@@ -140,10 +166,25 @@ class _MeetingScreenState extends State<MeetingScreen> {
     super.dispose();
   }
 
-  Future<void> _openSideDrawer(ChatFileTab tab) async {
+  void _showAssistant(bool replay, {bool questions = false}) async {
+    final a = _assistant;
+    if (!mounted || a == null || a.ended) return;
+    final target = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => AssistantSheet(a, replay: replay, questions: questions),
+    );
+    if (mounted && !a.ended && target != null) {
+      await _openSideDrawer(ChatFileTab.chat, messageId: target);
+    }
+  }
+
+  Future<void> _openSideDrawer(ChatFileTab tab, {int? messageId}) async {
     await showChatFileDrawer(
       context,
       chatController: _chat,
+      focusId: messageId,
       fileController: _files,
       initialTab: tab,
       canChat: s.can(Panel.chat),
@@ -196,12 +237,11 @@ class _MeetingScreenState extends State<MeetingScreen> {
           session: s,
           initial: panel,
           onOpenGame: _openGame,
+          onAssistant: _assistant == null ? null : _showAssistant,
           onOpenSidePanel: (sidePanel) {
             unawaited(
               _openSideDrawer(
-                sidePanel == Panel.files
-                    ? ChatFileTab.files
-                    : ChatFileTab.chat,
+                sidePanel == Panel.files ? ChatFileTab.files : ChatFileTab.chat,
               ),
             );
           },
@@ -219,6 +259,16 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
   Future<void> _toggleLive(bool mic) async {
     final live = widget.media!;
+    final a = _assistant;
+    if (mic && !live.micEnabled && a != null && a.audio.replay) {
+      if (!await confirmAudioSwitch(context, openingMic: true) ||
+          !mounted ||
+          a.ended ||
+          live.micEnabled) {
+        return;
+      }
+      a.audio.control('live');
+    }
     final outcome = mic ? await live.toggleMic() : await live.toggleCamera();
     if (!mounted) return;
     final deviceLabel = mic ? 'micro' : 'camera';
@@ -394,6 +444,23 @@ class _MeetingScreenState extends State<MeetingScreen> {
                               child: GameOverlay(
                                 controller: game,
                                 onManage: _openGame,
+                              ),
+                            ),
+                          if (_assistant case final a?)
+                            Positioned(
+                              top: _hasRecordingBadge ? 44 : 0,
+                              right: 4,
+                              left: 4,
+                              child: AssistantOverlay(
+                                a,
+                                questions: () =>
+                                    _showAssistant(false, questions: true),
+                                replay: () => _showAssistant(true),
+                                share: () {
+                                  if (a.canShare && s.can(Panel.share)) {
+                                    open(Panel.share);
+                                  }
+                                },
                               ),
                             ),
                           if (_recording case final recorder?)

@@ -24,6 +24,7 @@ class VisionResult {
   final hands = <Map<int, Landmark>>[];
   final labels = <String>{};
   final scores = <String, double>{};
+  double openPalm = 0;
 }
 
 const _mp = 'com/google/mediapipe';
@@ -231,6 +232,7 @@ class _Reader {
           out.scores[key] = score;
         } else {
           if (score >= .6) out.labels.add(key);
+          if (key == 'Open_Palm' && score > out.openPalm) out.openPalm = score;
           break;
         }
       }

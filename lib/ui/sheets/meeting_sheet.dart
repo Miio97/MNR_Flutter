@@ -37,11 +37,13 @@ class MeetingSheet extends StatefulWidget {
     required this.initial,
     this.onOpenSidePanel,
     this.onOpenGame,
+    this.onAssistant,
   });
   final MockMeetingController session;
   final Panel initial;
   final ValueChanged<Panel>? onOpenSidePanel;
   final VoidCallback? onOpenGame;
+  final ValueChanged<bool>? onAssistant;
   @override
   State<MeetingSheet> createState() => _SheetState();
 }

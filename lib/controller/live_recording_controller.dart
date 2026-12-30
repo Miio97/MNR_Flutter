@@ -107,6 +107,8 @@ final class LiveRecordingController extends ChangeNotifier
     final api = _api = RecordingApi(_room.signal, roomId);
     _events = api.onChanged((next) => _accept(api, next), () {
       if (api != _api) return;
+      _state = null;
+      _publish();
       unawaited(_finish(reason: 'Không xác minh được quyền ghi hình.'));
       unawaited(sync());
     });
@@ -185,6 +187,15 @@ final class LiveRecordingController extends ChangeNotifier
     return _run((api) async {
       _accept(api, await api.requestPermission());
     });
+  }
+
+  Future<bool> setCatchUp(bool allowed) async {
+    if (!isHost || state?.catchUpEpoch == null) return false;
+    final ok = await _run(
+      (api) async => _accept(api, await api.setCatchUp(allowed)),
+    );
+    if (!ok && !_disposed && _api != null) await sync();
+    return ok;
   }
 
   Future<bool> setPermission(String participantId, bool allowed) async {

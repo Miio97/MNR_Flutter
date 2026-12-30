@@ -2,6 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart'
+    show MethodChannel, MethodCall, StandardMethodCodec;
+import 'package:mnr_flutter/controller/assistant_controller.dart';
+import 'package:mnr_flutter/controller/chat_controller.dart';
+import 'package:mnr_flutter/controller/media_controller.dart';
+import 'package:mnr_flutter/ui/sheets/assistant_sheet.dart';
+import 'package:mnr_flutter/ui/overlays/assistant_overlay.dart';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -44,6 +52,22 @@ JsonMap _snapshot(
 };
 
 class _Signal implements SignalGateway {
+  JsonMap message(int id, {int user = 10}) => {
+    'id': id,
+    'userId': user,
+    'displayName': 'An',
+    'content': 'Ngọc ơi, khi nào họp?',
+    'sentAt': '2026-02-01T12:00:00Z',
+  };
+  void chat(int id, {int user = 10}) => events.add(
+    SignalEvent.create('CHAT_MESSAGE', 'r_demo', null, message(id, user: user)),
+  );
+  void hand(bool up) => events.add(
+    SignalEvent.create('HAND_CHANGED', 'r_demo', null, {
+      'raised': [if (up) 'p_demo'],
+    }),
+  );
+  final List<bool> handCalls = [];
   final events = StreamController<SignalEvent>.broadcast(sync: true);
   final joined = _body('join');
   final calls = <String>[];
@@ -89,8 +113,20 @@ class _Signal implements SignalGateway {
   }) async {
     if (type == 'JOIN_ROOM' || type == 'RESUME_ROOM') return joined;
     if (type == 'GET_ADMISSION_VIEW') return _body('admission');
+    if (type == 'CHAT_HISTORY') {
+      return {
+        'messages': [message(1)],
+      };
+    }
+    if (type == 'HAND_SET') {
+      expect(expected, 'INTERACTION_REPLY');
+      handCalls.add(body['raised'] as bool);
+      hand(handCalls.last);
+      return {};
+    }
     if (type == 'INTERACTION_SYNC') {
       return {
+        'hands': [],
         'game': {
           'revision': 0,
           'session': 0,
@@ -105,7 +141,7 @@ class _Signal implements SignalGateway {
     calls.add(type);
     expect(roomId, 'r_demo');
     expect(expected, 'RECORDING_REPLY');
-    if (type == 'RECORDING_PERMISSION') {
+    if (type == 'RECORDING_PERMISSION' || type == 'RECORDING_CATCHUP') {
       permission = body;
     } else {
       expect(body, isEmpty);
@@ -259,6 +295,338 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('ghi hình mẫu'), findsNothing);
   }
+
+  JsonMap epoch(int revision, int epoch) => {
+    ..._snapshot(revision),
+    'catchUp': epoch.isOdd,
+    'catchUpEpoch': epoch,
+  };
+  final native = <MethodCall>[];
+  Future<AssistantController> assistant({bool host = true}) async {
+    await setup(host: host);
+    native.clear();
+    const ch = MethodChannel('mmr/assistant');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ch, (call) async {
+      native.add(call);
+      return null;
+    });
+    final media = MediaController.offline();
+    final chat = ChatController(roomSession: room);
+    final a = AssistantController(
+      room,
+      media,
+      chat,
+      recorder,
+      audioEnabled: true,
+    );
+    addTearDown(() {
+      a.dispose();
+      chat.dispose();
+      media.dispose();
+      messenger.setMockMethodCallHandler(ch, null);
+    });
+    await Future<void>.delayed(Duration.zero);
+    a.settings.sound = false;
+    signal.push(epoch(2, 0));
+    return a;
+  }
+
+  test(
+    '20 lượt vào và rời phòng gỡ callback, timer và âm thanh của phiên cũ',
+    () async {
+      await setup();
+      const ch = MethodChannel('mmr/assistant');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final stopped = <int>{};
+      messenger.setMockMethodCallHandler(ch, (call) async {
+        if (call.method == 'dispose') stopped.add(call.arguments['id'] as int);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(ch, null));
+      for (var i = 0; i < 20; i++) {
+        if (i > 0) {
+          await room.joinRoom(
+            roomId: 'r_demo',
+            joinCode: 'MMR-ABCDEFGHJKLMNPQR',
+          );
+        }
+        final chat = ChatController(roomSession: room);
+        final media = MediaController.offline();
+        final a = AssistantController(
+          room,
+          media,
+          chat,
+          recorder,
+          audioEnabled: true,
+        );
+        await Future<void>.delayed(Duration.zero);
+        signal.push(epoch(3, 1));
+        a.store(true);
+        a.hide(5);
+        a.notice('test');
+        a.audio.length = 40000;
+        room.clear();
+        expect(a.audio.length, 0);
+        expect(chat.onLiveMessage, isNull);
+        expect(media.camera.onVision, isNull);
+        expect(a.ended, isTrue);
+        a.dispose();
+        chat.dispose();
+        media.dispose();
+        await Future<void>.delayed(Duration.zero);
+        expect(stopped.length, i + 1);
+        expect(signal.events.hasListener, isFalse);
+      }
+    },
+  );
+
+  test(
+    'Trợ lý bỏ qua lịch sử, tin của mình, push trùng và thao tác tay cũ',
+    () async {
+      final a = await assistant();
+      expect(a.inbox.items, isEmpty);
+      signal.chat(1);
+      signal.chat(2, user: 9);
+      expect(a.inbox.items, isEmpty);
+      signal.chat(3);
+      signal.chat(3);
+      expect(a.inbox.items.single.id, 3);
+      expect(a.alert, contains('gọi tên'));
+      a.dismiss();
+      a.resolve(3);
+      signal.chat(3);
+      signal.chat(4);
+      expect(a.inbox.items.single.id, 4);
+      expect(a.alert, isNull);
+      a.hide(5);
+      signal.chat(5);
+      expect(a.hidden, isTrue);
+      expect(a.inbox.items.length, 2);
+      await a.hand(true);
+      expect(a.raised, isTrue);
+      signal.hand(false);
+      expect(a.raised, isFalse);
+      expect(signal.handCalls, [true]);
+      room.clear();
+      expect(a.ended, isTrue);
+      expect(a.inbox.items, isEmpty);
+      expect(a.media.camera.onVision, isNull);
+      expect(a.chat.onLiveMessage, isNull);
+      signal.chat(6);
+      signal.hand(true);
+      expect(a.raised, isFalse);
+      expect(a.inbox.items, isEmpty);
+    },
+  );
+  test(
+    'Đồng ý riêng, resume cùng epoch, đổi epoch và thu hồi, không phát lại',
+    () async {
+      final a = await assistant();
+      expect(a.allowed, isFalse);
+      signal.replies['RECORDING_CATCHUP'] = () => epoch(3, 1);
+      await a.policy(true);
+      expect(signal.permission, {'allowed': true});
+      expect(a.allowed, isTrue);
+      expect(a.record, isFalse);
+      a.store(true);
+      a.audio.length = 42000;
+      expect(native.last.arguments['record'], true);
+      signal.replies['RECORDING_SYNC'] = () => epoch(4, 1);
+      final resume = room.resumeRoom();
+      expect(a.allowed, isFalse);
+      expect(a.audio.online, isFalse);
+      await resume;
+      await Future<void>.delayed(Duration.zero);
+      expect(a.allowed && a.record, isTrue);
+      expect(a.audio.length, 42000);
+      signal.replies['RECORDING_SYNC'] = () => epoch(6, 3);
+      await room.resumeRoom();
+      await Future<void>.delayed(Duration.zero);
+      expect(a.allowed, isTrue);
+      expect(a.record, isFalse);
+      expect(a.audio.length, 0);
+      a.store(true);
+      a.audio.length = 9000;
+      signal.push(epoch(5, 2));
+      expect(a.audio.length, 9000);
+      signal.push(epoch(7, 4));
+      expect(a.allowed, isFalse);
+      expect(a.audio.length, 0);
+      expect(native.any((m) => m.method == 'clear'), isTrue);
+      signal.push({...epoch(8, 5), 'catchUp': false});
+      expect(a.verified, isFalse);
+      room.clear();
+      expect(native.last.method, 'dispose');
+    },
+  );
+  test(
+    'Nhận diện và nghe bù trong khi ghi hình, bật camera và chia sẻ',
+    () async {
+      final a = await assistant();
+      signal.push(epoch(3, 1));
+      a.store(true);
+      signal.replies['RECORDING_START'] = () => {
+        ...epoch(4, 1),
+        'active': ['p_demo'],
+      };
+      expect(await recorder.start(), isTrue);
+      a.media.enabled = true;
+      a.settings
+        ..privacy = true
+        ..gesture = true
+        ..speech = true;
+      await a.save();
+      Future<void> speech(
+        String text, {
+        bool own = false,
+        int? generation,
+      }) async {
+        final body =
+            native.lastWhere((c) => c.method == 'configure').arguments as Map;
+        final msg = MethodCall('speech', {
+          'id': body['id'],
+          'generation': generation ?? body['generation'],
+          'own': own,
+          'text': text,
+        });
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              'mmr/assistant',
+              const StandardMethodCodec().encodeMethodCall(msg),
+              (_) {},
+            );
+      }
+
+      a.dismiss();
+      await speech('Ngọc ơi', generation: -1);
+      await speech('Ngọc ơi', own: true);
+      expect(a.alert, isNull);
+      await speech('Ngọc ơi');
+      expect(a.alert, contains('gọi tên'));
+      a.media.sharingPublished = true;
+      await speech('Em chưa thấy màn hình');
+      expect(a.offerShare, isFalse);
+      a.media.sharingPublished = false;
+      await speech('Em chưa thấy màn hình');
+      expect(a.offerShare, isTrue);
+      a.dismiss();
+      await speech('Em chưa thấy màn hình');
+      expect(a.offerShare, isFalse);
+      for (int t = 0; t <= 1000; t += 200) {
+        a.media.camera.onVision!(t, true, .7);
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(signal.handCalls, [true]);
+      signal.hand(false);
+      for (int t = 1200; t <= 11200; t += 200) {
+        a.media.camera.onVision!(t, false, .7);
+      }
+      expect(signal.handCalls, [true]);
+      expect(a.media.cameraEnabled, isFalse);
+      expect(recorder.recording && a.record, isTrue);
+      signal.push({
+        ...epoch(5, 2),
+        'active': ['p_demo'],
+      });
+      expect(a.record, isFalse);
+      expect(recorder.recording, isTrue);
+      expect(capture.calls, ['start']);
+      await recorder.finish();
+    },
+  );
+  test(
+    'Thành viên không đổi chính sách. Kết thúc tài khoản xóa dữ liệu',
+    () async {
+      final a = await assistant(host: false);
+      await a.policy(true);
+      expect(signal.permission, isNull);
+      signal.push(epoch(3, 1));
+      a.store(true);
+      a.audio.length = 9000;
+      signal.chat(7);
+      try {
+        await room.session.logout();
+      } on ApiException {
+        /* mock server */
+      }
+      expect(a.ended, isTrue);
+      expect(a.audio.length, 0);
+      expect(a.inbox.items, isEmpty);
+      expect(native.last.method, 'dispose');
+    },
+  );
+  testWidgets('Bảng trợ lý và đếm ngược trên màn hình nhỏ, ngang và tối', (
+    t,
+  ) async {
+    final a = (await t.runAsync(() => assistant()))!;
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 600);
+    addTearDown(t.view.reset);
+    Widget app(Widget child) => MaterialApp(
+      theme: ThemeData.dark(),
+      home: Scaffold(body: child),
+    );
+    await t.pumpWidget(app(AssistantSheet(a)));
+    expect(find.text('Trợ lý cuộc họp'), findsOneWidget);
+    expect(find.text('Nhận diện giọng nói'), findsOneWidget);
+    await t.tap(find.text('Nhận diện giọng nói'));
+    await t.pumpAndSettle();
+    expect(a.settings.speech, isTrue);
+    signal.chat(5);
+    await t.pumpWidget(
+      app(AssistantOverlay(a, questions: () {}, replay: () {}, share: () {})),
+    );
+    expect(find.text('1 câu hỏi'), findsOneWidget);
+    expect(find.textContaining('gọi tên bạn'), findsOneWidget);
+    a.vision.remaining = 5;
+    a.notice('test');
+    await t.pump();
+    await t.tap(find.text('Giữ camera'));
+    await t.pump();
+    expect(a.vision.remaining, isNull);
+    t.view.physicalSize = const Size(600, 320);
+    await t.pumpWidget(app(AssistantSheet(a, questions: true)));
+    await t.pumpAndSettle();
+    expect(find.text('Câu hỏi trong chat'), findsOneWidget);
+    await t.ensureVisible(find.text('Đã trả lời'));
+    await t.tap(find.text('Đã trả lời'));
+    await t.pumpAndSettle();
+    expect(a.inbox.items, isEmpty);
+    expect(a.chat.entries.last.serverId, 5);
+    a.dismiss();
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'Giao diện nghe bù chỉ thu khi thành viên bật và xóa khi mất quyền',
+    (t) async {
+      final a = (await t.runAsync(() => assistant(host: false)))!;
+      await t.pumpWidget(
+        MaterialApp(home: Scaffold(body: AssistantSheet(a, replay: true))),
+      );
+      expect(find.text('Chủ phòng chưa cho phép nghe bù.'), findsOneWidget);
+      signal.push(epoch(3, 1));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Lưu tạm trên máy này'));
+      await t.pumpAndSettle();
+      expect(a.record, isTrue);
+      a.audio.length = 65000;
+      a.notice('Test');
+      await t.pump();
+      expect(find.textContaining('01:05'), findsOneWidget);
+      await t.tap(find.byTooltip('Phát'));
+      await t.pump();
+      expect(native.last.method, 'play');
+      signal.push(epoch(4, 2));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Phát'), findsNothing);
+      expect(a.audio.length, 0);
+      a.dismiss();
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 
   test('Phòng xem trước không có nút ghi hình giả kể cả với chủ phòng', () {
     final preview = MockMeetingController(RoomDemo.team, host: true);
