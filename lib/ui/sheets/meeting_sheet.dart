@@ -41,12 +41,14 @@ class MeetingSheet extends StatefulWidget {
     required this.session,
     required this.initial,
     this.onOpenGame,
+    this.onAssistant,
     this.onRequestDevice,
     this.onDraw,
   });
   final MockMeetingController session;
   final Panel initial;
   final VoidCallback? onOpenGame;
+  final ValueChanged<bool>? onAssistant;
   final ValueChanged<String>? onRequestDevice;
   final ValueChanged<bool>? onDraw;
   @override

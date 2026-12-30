@@ -16,6 +16,7 @@ enum UserSetting {
   notificationBadge,
   microphone,
   speakerphone,
+  assistant,
 }
 
 /// Dữ liệu dành cho màn hình chọn tài khoản. Không chứa thông tin xác thực.

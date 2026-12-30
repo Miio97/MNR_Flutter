@@ -18,6 +18,9 @@
 -dontwarn com.google.mediapipe.proto.CalculatorProfileProto$CalculatorProfile
 -dontwarn com.google.mediapipe.proto.GraphTemplateProto$CalculatorGraphTemplate
 
+-keep class com.sun.jna.** { *; }
+-keep class org.vosk.** { *; }
+
 # Flogger resolves its caller by examining the stack when Graph initializes.
 # Inlining its caller finder makes release-only initialization fail from JNI.
 -keep class com.google.common.flogger.** { *; }

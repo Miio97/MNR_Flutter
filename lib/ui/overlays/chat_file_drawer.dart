@@ -23,6 +23,7 @@ Future<void> showChatFileDrawer(
   required ChatController chatController,
   required FileController fileController,
   ChatFileTab initialTab = ChatFileTab.chat,
+  int? focusId,
   bool canChat = true,
   String draft = '',
 }) {
@@ -39,6 +40,7 @@ Future<void> showChatFileDrawer(
           chatController: chatController,
           fileController: fileController,
           initialTab: initialTab,
+          focusId: focusId,
           canChat: canChat,
           draft: draft,
         ),
@@ -69,6 +71,7 @@ class ChatFileDrawer extends StatefulWidget {
     required this.chatController,
     required this.fileController,
     this.initialTab = ChatFileTab.chat,
+    this.focusId,
     this.canChat = true,
     this.draft = '',
   });
@@ -76,6 +79,7 @@ class ChatFileDrawer extends StatefulWidget {
   final ChatController chatController;
   final FileController fileController;
   final ChatFileTab initialTab;
+  final int? focusId;
   final bool canChat;
   final String draft;
 
@@ -87,6 +91,8 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
   late ChatFileTab _tab;
   final TextEditingController _chatInput = TextEditingController();
   final ScrollController _chatScroll = ScrollController();
+  final _target = GlobalKey();
+  bool _locating = false;
   String? _inlineNotice;
   String? _query;
   int _lastRenderedMessageCount = 0;
@@ -102,9 +108,51 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
     _chatScroll.addListener(_onChatScrolled);
     widget.chatController.addListener(_onChatChanged);
     _lastRenderedMessageCount = widget.chatController.entries.length;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _scrollToBottom(jump: true),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.focusId == null) {
+        _scrollToBottom(jump: true);
+      } else {
+        unawaited(_locate());
+      }
+    });
+  }
+
+  Future<void> _locate() async {
+    // Variable height bubbles are built lazily. Visit one viewport at a time.
+    _locating = true;
+    try {
+      final items = widget.chatController.entries;
+      if (items.any((e) => e.serverId == widget.focusId)) {
+        for (
+          var i = 0;
+          i <= items.length && mounted && _chatScroll.hasClients;
+          i++
+        ) {
+          final target = _target.currentContext;
+          if (target != null && target.mounted) {
+            await Scrollable.ensureVisible(target, alignment: .25);
+            return;
+          }
+          final pos = _chatScroll.position;
+          if (pos.extentAfter <= 0) break;
+          _chatScroll.jumpTo(
+            (pos.pixels + pos.viewportDimension).clamp(
+              0.0,
+              pos.maxScrollExtent,
+            ),
+          );
+          await WidgetsBinding.instance.endOfFrame;
+        }
+      }
+      if (mounted) {
+        setState(
+          () => _inlineNotice = 'Tin nhắn gốc không còn trong danh sách.',
+        );
+      }
+    } finally {
+      _locating = false;
+    }
   }
 
   @override
@@ -146,6 +194,7 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
   }
 
   void _onChatScrolled() {
+    if (_locating) return;
     if (!_chatScroll.hasClients) return;
     if (_chatScroll.position.pixels <= 48 &&
         widget.chatController.hasMoreHistory &&
@@ -173,7 +222,7 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
   }
 
   void _onChatChanged() {
-    if (!mounted) return;
+    if (!mounted || _locating) return;
     final currentCount = widget.chatController.entries.length;
     final nearBottom =
         !_chatScroll.hasClients ||
@@ -623,7 +672,12 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
                     final showDay =
                         prev == null || _formatDate(prev.sentAt) != dayStr;
 
-                    return Padding(
+                    final selected =
+                        widget.focusId != null &&
+                        entry.serverId == widget.focusId;
+                    return Container(
+                      key: selected ? _target : null,
+                      color: selected ? mint.withValues(alpha: .16) : null,
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

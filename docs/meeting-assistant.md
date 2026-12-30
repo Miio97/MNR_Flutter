@@ -2,7 +2,7 @@
 
 [Hướng dẫn tích hợp chi tiết](mobile-ai-media/01-tro-ly-ai.md) · [Bộ câu mẫu tiếng Việt](mobile-ai-media/examples/voice_cases.txt) · [Kiểm thử](mobile-ai-media/04-kiem-thu.md)
 
-Thiết kế cho Android trước. iOS thực hiện sau khi Android ổn định. Phần này chưa được cài vào app Mobile. Nhóm có thể viết và kiểm thử bộ quy tắc, trạng thái và giao diện bằng sự kiện Dart ngay trong repo này. Khi họp thật cần luồng WSS và WebRTC của ứng dụng. Không cần đọc source Java, thêm bảng MySQL hoặc tạo endpoint AI.
+Đã triển khai trên Android cho một phòng hiện tại. Xem [hướng dẫn chạy và mã nguồn thực tế](assistant-android.md). Các mục dưới là tài liệu thiết kế ban đầu. Những đề xuất về nhiều phòng, chấm đỏ phòng nền, mở luồng camera riêng và iOS nằm ngoài phiên bản này. Trợ lý dùng chung luồng WSS, WebRTC và camera đã mở của cuộc họp.
 
 ## 1. Điểm nối trong dự án
 
@@ -74,10 +74,10 @@ Lưu các lựa chọn theo tài khoản, ví dụ `assistant-42-privacy`. Chỉ
 
 ## 5. Media thực tế
 
-- [Đường media Android](MEDIA_ARCHITECTURE.md) có khung I420 trước hiệu ứng và một kết nối nhận theo từng nguồn. Chưa có đầu ra PCM cho trợ lý. Trước khi triển khai, xác minh khả năng nhận PCM từng track bằng API Dart. Tách nguồn micro cá nhân và `SCREEN_AUDIO`, không mở micro thứ hai.
-- Có thể tái sử dụng kết quả Face Landmarker và Gesture Recognizer trong [bộ xử lý hiện tại](../lib/services/effects/vision.dart) khi người dùng bật trợ lý. Không tự bật camera và không gửi hình ảnh để nhận diện từ xa. Kiểm tra riêng chiều xoay, ảnh gương và tải CPU.
+- [Đường media Android](MEDIA_ARCHITECTURE.md) cung cấp khung I420 trước hiệu ứng và PCM qua AudioTrackSink của từng track. Nhận diện sử dụng mic đang phát và AUDIO từ xa. SCREEN_AUDIO chỉ thuộc luồng nghe bù.
+- Dùng chung Face Landmarker và Gesture Recognizer trong [bộ xử lý hiện tại](../lib/services/effects/vision.dart). Trợ lý không tự bật camera hoặc gửi hình ảnh đi nhận diện. Kiểm tra riêng chiều xoay, ảnh gương và tải CPU.
 - **Giọng nói tiếng Việt** dùng [vosk-model-small-vn-0.4](https://alphacephei.com/vosk/models) cho nhận diện cục bộ. Đây là chức năng chuyển lời nói thành văn bản, độc lập với lọc ồn micro. Web đóng gói `vosk-browser@0.0.8` và mô hình cùng bản build, tải nền khoảng 39 MB sau đăng nhập. Desktop Windows x64 đi kèm bốn DLL từ `com.alphacephei:vosk:0.3.45` và mô hình, tổng khoảng 107 MB. Trên cả hai bản, người dùng chỉ cần bật nhận diện trong cài đặt.
-- **Kế hoạch Android** hiện chưa có SDK Vosk và mô hình trong ứng dụng. Khi triển khai, đóng gói mô hình vào assets cùng ứng dụng và chọn SDK Android tương thích ABI. Không dùng DLL Windows, JS Web hay yêu cầu tải thêm trong phòng. Kiểm tra giấy phép, kèm thông báo và giấy phép tương ứng. Bản ZIP gốc 33.656.337 byte có SHA-256 `EFE5C8494212110471A79BEFC48C79DA679E5B1FC52A4FFB500222FF86D622E5`. Kiểm tra khi build, trước khi giải nén. Mô hình giải nén chiếm 53.290.365 byte, chưa gồm SDK.
+- **Android** đóng gói Vosk 0.3.47, JNA 5.13.0, mô hình và giấy phép trong ứng dụng. Bản ZIP gốc 33.656.337 byte có SHA-256 `EFE5C8494212110471A79BEFC48C79DA679E5B1FC52A4FFB500222FF86D622E5`. Gradle kiểm tra khi build. Mô hình giải nén chiếm 53.290.365 byte, chưa gồm SDK.
 - Giữ nhận diện **tắt mặc định**. Chỉ khởi tạo từ tài nguyên trong ứng dụng khi bật và có âm thanh hợp lệ. Nếu SDK cần đường dẫn thật, giải nén vào thư mục riêng theo phiên bản ở luồng nền, kiểm tra đầy đủ trước khi dùng. Nếu nạp lỗi, thông báo và giữ cuộc họp hoạt động. Không mở mic chỉ để chuẩn bị mô hình. Đo RAM thực tế khi nạp.
 - Trộn kênh về mono, resample đúng 16 kHz nếu đầu vào cần chuyển. Không trộn lẫn người nói. Tách decoder mic mình và tối đa hai người có tiếng mỗi phòng, ưu tiên phòng người dùng chọn khi thiếu tài nguyên. Không chặn audio callback, giới hạn hàng đợi dưới 1 giây. Chỉ kích hoạt nhắc từ kết quả cuối câu, bỏ kết quả lặp. Bỏ transcript sau khi xét quy tắc.
 - Khi app bị đưa xuống nền, dừng camera cục bộ và hủy xử lý khi mất quyền. Không cam kết hệ điều hành duy trì nhận diện khi app bị treo. Nếu chỉ chuyển tab nội bộ, giữ nhận âm thanh theo lựa chọn, tắt đầu phát ra loa của phòng nền. Chỉ nhận giọng nói khi được bật. Cấp quyền camera, mic và thông báo đúng lúc người dùng sử dụng từng tính năng. Cài đặt từ chối phải có đường quay lại mà vẫn họp được.

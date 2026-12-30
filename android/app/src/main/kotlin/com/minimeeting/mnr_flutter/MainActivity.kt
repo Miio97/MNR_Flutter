@@ -8,17 +8,32 @@ import android.util.Rational
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import androidx.annotation.Keep
+import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
+import com.cloudwebrtc.webrtc.video.LocalVideoTrack
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        // WorkManager also registers flutter_webrtc. Only the UI engine owns the camera.
+        private val cameraOwners = ConcurrentHashMap<Long, FlutterWebRTCPlugin>()
+
+        @Keep
+        @JvmStatic
+        fun cameraTrack(engineId: Long, trackId: String): LocalVideoTrack? =
+            cameraOwners[engineId]?.getLocalTrack(trackId) as? LocalVideoTrack
+    }
+
     private var pending: MethodChannel.Result? = null
     private val mediaExecutor = Executors.newSingleThreadExecutor()
     private var recording: MeetingRecorder? = null
+    private var assistant: AssistantAudioBridge? = null
     private var playback: ScreenPlayback? = null
     private var checks: DeviceChecks? = null
     private var reader: ScreenReader? = null
@@ -59,6 +74,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        (flutterEngine.plugins.get(FlutterWebRTCPlugin::class.java) as? FlutterWebRTCPlugin)?.let {
+            cameraOwners[flutterEngine.engineId] = it
+        }
         checks = DeviceChecks(flutterEngine)
         reader = ScreenReader(this, flutterEngine)
         pip = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mmr/pip").apply {
@@ -88,6 +106,7 @@ class MainActivity : FlutterActivity() {
             }
         recording = MeetingRecorder(flutterEngine, applicationInfo.dataDir)
         playback = ScreenPlayback(flutterEngine, applicationContext)
+        assistant = AssistantAudioBridge(flutterEngine, applicationContext)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mmr/camera")
             .setMethodCallHandler { call, result ->
                 when {
@@ -215,6 +234,11 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        cameraOwners.remove(flutterEngine.engineId)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun onPictureInPictureModeChanged(active: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(active, config)
         pip?.invokeMethod("changed", active)
@@ -227,6 +251,8 @@ class MainActivity : FlutterActivity() {
         checks = null
         playback?.dispose()
         playback = null
+        assistant?.dispose()
+        assistant = null
         recording?.dispose()
         recording = null
         mediaExecutor.shutdown()

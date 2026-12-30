@@ -83,6 +83,22 @@ extension _Tools on _SheetState {
                 if (recording) '7fdd3071': RecordingTimer(recorder),
               },
             ),
+            if (widget.onAssistant != null)
+              for (final replay in [false, true])
+                row(
+                  replay ? 'Nghe bù' : 'Trợ lý cuộc họp',
+                  replay
+                      ? 'Nghe lại tối đa 10 phút trên thiết bị'
+                      : 'Gọi tên, câu hỏi, cử chỉ và camera',
+                  leading: Icon(
+                    replay ? Icons.history_rounded : Icons.auto_awesome_rounded,
+                    color: mint,
+                  ),
+                  tap: () {
+                    close();
+                    widget.onAssistant!(replay);
+                  },
+                ),
             if (s.liveMedia != null &&
                 (s.sharing || s.hasRemoteScreen) &&
                 widget.onDraw != null)

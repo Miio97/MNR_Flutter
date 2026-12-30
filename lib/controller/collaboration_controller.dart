@@ -28,6 +28,9 @@ class CollaborationController extends ChangeNotifier {
   final _raised = <String>{};
   int _version = 0;
   bool _busy = false;
+  bool _handsSynced = false;
+  // Gestures must wait for this room's initial state and any manual command.
+  bool get canApplyGesture => _api != null && _handsSynced && !_busy;
   Timer? _expiry;
   String? feedback;
   bool raised(String id) => _raised.contains(id);
@@ -88,6 +91,7 @@ class CollaborationController extends ChangeNotifier {
 
   void _apply(Object? ids) {
     if (ids is! List || ids.any((v) => v is! String)) return;
+    _handsSynced = true;
     _version++;
     _raised
       ..clear()
@@ -171,6 +175,7 @@ class CollaborationController extends ChangeNotifier {
 
   void _detach() {
     _api = null;
+    _handsSynced = false;
     _expiry?.cancel();
     _cooldown.stop();
     _busy = false;

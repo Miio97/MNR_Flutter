@@ -117,7 +117,35 @@ class CameraService {
     );
   }
 
+  void Function(int, bool, double)? onVision;
+  bool _observeFace = false, _observeHand = false;
+  Future<void> observeVision(bool face, bool hand) async {
+    if (_closed || (face == _observeFace && hand == _observeHand)) return;
+    _observeFace = face;
+    _observeHand = hand;
+    final epoch = _epoch;
+    await _serialize(() async {
+      if (_closed ||
+          epoch != _epoch ||
+          face != _observeFace ||
+          hand != _observeHand) {
+        return;
+      }
+      final id = stream?.getVideoTracks().firstOrNull?.id;
+      if (_frames == null &&
+          (face || hand) &&
+          id != null &&
+          Platform.isAndroid) {
+        await _tryAttachProcessor(id, epoch);
+      } else {
+        await _apply();
+      }
+    });
+  }
+
   bool get _hasConfiguredEffects =>
+      _observeFace ||
+      _observeHand ||
       _recipe['tuning'] != null ||
       _recipe['FILTER'] != null ||
       _recipe['BACKGROUND'] != null ||
@@ -126,7 +154,12 @@ class CameraService {
       _recipe['sticker'] != null;
 
   Future<void> _apply() async {
-    await _frames?.configure({..._recipe, 'allowed': _allowed});
+    await _frames?.configure({
+      ..._recipe,
+      'allowed': _allowed,
+      'assistantFace': _observeFace,
+      'assistantHand': _observeHand,
+    });
   }
 
   Future<void> configure(Map<String, dynamic> recipe) async {
@@ -158,15 +191,41 @@ class CameraService {
     }
   }
 
-  Future<CameraFrames?> _tryAttachProcessor(String trackId, int epoch) async {
+  Future<CameraFrames?>? _attaching;
+  int? _attachingEpoch;
+  Future<CameraFrames?> _tryAttachProcessor(String trackId, int epoch) {
+    if (_attachingEpoch == epoch && _attaching != null) return _attaching!;
+    _attachingEpoch = epoch;
+    return _attaching = _attachProcessor(trackId, epoch).whenComplete(() {
+      if (_attachingEpoch == epoch) _attaching = null;
+    });
+  }
+
+  Future<CameraFrames?> _attachProcessor(String trackId, int epoch) async {
     if (!Platform.isAndroid) return null;
     CameraFrames? processor;
     try {
+      var waitingForSample = true;
       processor = CameraFrames((reason) {
-        if (epoch == _epoch) {
-          onMessage({'event': 'error', 'code': 'VISION', 'details': reason});
+        if (epoch == _epoch && !_closed && identical(_frames, processor)) {
+          waitingForSample = true;
+          onMessage({
+            'event': 'error',
+            'code': 'VISION',
+            'stage': 'frame',
+            'details': reason,
+          });
         }
       });
+      processor.onVision = (ms, face, palm) {
+        if (epoch == _epoch && !_closed && identical(_frames, processor)) {
+          if (waitingForSample) {
+            waitingForSample = false;
+            onMessage({'event': 'visionReady'});
+          }
+          onVision?.call(ms, face, palm);
+        }
+      };
       await processor.attach(trackId);
       if (epoch != _epoch || _closed) {
         processor.close();
@@ -184,6 +243,7 @@ class CameraService {
         onMessage({
           'event': 'error',
           'code': 'VISION',
+          'stage': 'attach',
           'details': error.toString(),
         });
       }

@@ -67,6 +67,8 @@ PEN có thể gửi `eraser`. LINE, ARROW, RECT, ELLIPSE và IMAGE ban đầu c�
 
 ## Quyền ghi hình
 
+**Nghe bù trên Android** dùng chung `RECORDING_SYNC`, `RECORDING_REPLY` và `RECORDING_CHANGED`. Host gửi `RECORDING_CATCHUP {"allowed":true}` hoặc `false`. Quyền nghe bù yêu cầu `catchUp == true` và `catchUpEpoch` nguyên dương lẻ. Epoch đổi thì xóa bộ đệm và yêu cầu người dùng chọn lưu tạm lại. Bốn mảng bên dưới chỉ điều khiển ghi hình. [Chi tiết triển khai](../assistant-android.md).
+
 Nhóm này nhận `RECORDING_REPLY`. Lệnh thay đổi còn đẩy `RECORDING_CHANGED`. Snapshot có `revision` và bốn mảng participantId gồm `requested, allowed, active, paused`.
 
 1. `RECORDING_SYNC {}` lấy quyền. Thành viên gửi `RECORDING_REQUEST {}` khi cần.

@@ -11,12 +11,7 @@ import '../services/room_session_service.dart';
 import '../services/session_service.dart';
 
 /// Trạng thái chuyển phát của một mục tin nhắn trên giao diện.
-enum ChatDeliveryState {
-  sending,
-  sent,
-  uncertain,
-  failed,
-}
+enum ChatDeliveryState { sending, sent, uncertain, failed }
 
 /// Một mục tin nhắn hiển thị trong phòng (gộp tin từ lịch sử, push và nháp đang gửi).
 final class ChatEntry {
@@ -165,8 +160,7 @@ final class ChatController extends ChangeNotifier {
     final confirmedIds = _confirmedById.keys.toList()..sort();
     final list = <ChatEntry>[
       for (final id in confirmedIds) _confirmedById[id]!,
-      for (final cid in _draftOrder)
-        ?_draftsByClientId[cid],
+      for (final cid in _draftOrder) ?_draftsByClientId[cid],
     ];
     return List.unmodifiable(list);
   }
@@ -247,7 +241,8 @@ final class ChatController extends ChangeNotifier {
     if (rs.phase == RoomSessionPhase.joined && rs.room != null) {
       final roomId = rs.room!.roomId;
       final userId = currentUserId;
-      if (_boundRoomId != roomId || (_boundUserId != null && _boundUserId != userId)) {
+      if (_boundRoomId != roomId ||
+          (_boundUserId != null && _boundUserId != userId)) {
         // Phòng mới hoặc phiên mới -> xóa toàn bộ lịch sử & nháp cũ, gắn listener mới.
         _bindNewRoom(roomId, userId);
         return;
@@ -455,7 +450,9 @@ final class ChatController extends ChangeNotifier {
       // Nếu push của chính mình đã tới trước khi ACK bị lỗi mạng thì bản nháp đã được nâng cấp rồi.
       if (!_draftsByClientId.containsKey(clientId)) return;
 
-      if (e.code == 'TIMEOUT' || e.code == 'CONNECTION_CLOSED' || e.code == 'NETWORK_ERROR') {
+      if (e.code == 'TIMEOUT' ||
+          e.code == 'CONNECTION_CLOSED' ||
+          e.code == 'NETWORK_ERROR') {
         _draftsByClientId[clientId] = _draftsByClientId[clientId]!.copyWith(
           state: ChatDeliveryState.uncertain,
           errorMessage: 'Chưa xác nhận được với máy chủ. Đang kiểm tra…',
@@ -535,10 +532,13 @@ final class ChatController extends ChangeNotifier {
     }
   }
 
+  void Function(Message)? onLiveMessage;
+
   void _handleIncomingMessage(Message msg) {
     final wasNew = _mergeServerMessage(msg, fromHistory: false);
-    if (wasNew && !_panelOpen && ! _isOwnMessage(msg)) {
-      _unreadCount++;
+    if (wasNew && !_isOwnMessage(msg)) {
+      onLiveMessage?.call(msg);
+      if (!_panelOpen) _unreadCount++;
     }
     _trimStoreIfNeeded();
     _publish();
@@ -592,12 +592,14 @@ final class ChatController extends ChangeNotifier {
     'CHAT_BUSY' ||
     'RATE_LIMIT' => 'Bạn gửi tin quá nhanh. Vui lòng chờ giây lát rồi thử lại.',
     'VALIDATION_ERROR' => 'Nội dung tin nhắn không hợp lệ.',
-    'REQUEST_ID_REUSED' => 'Mã đối chiếu tin nhắn bị trùng. Hãy gửi thành tin mới.',
+    'REQUEST_ID_REUSED' =>
+      'Mã đối chiếu tin nhắn bị trùng. Hãy gửi thành tin mới.',
     'NOT_IN_ROOM' || 'NOT_A_MEMBER' => 'Bạn không còn ở trong phòng họp này.',
     'ROOM_CLOSED' => 'Phòng họp đã đóng.',
     'CONNECTION_CLOSED' || 'NETWORK_ERROR' => 'Mất kết nối máy chủ.',
     'TIMEOUT' => 'Máy chủ phản hồi chậm.',
-    _ => e.message.isNotEmpty ? e.message : 'Không gửi được tin nhắn (${e.code}).',
+    _ =>
+      e.message.isNotEmpty ? e.message : 'Không gửi được tin nhắn (${e.code}).',
   };
 
   @override

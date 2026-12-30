@@ -1,5 +1,11 @@
 # Media trên Android
 
+## Trợ lý và nghe bù trong phiên
+
+[AssistantController](../lib/controller/assistant_controller.dart) thuộc màn hình họp. CameraFrames dùng chung FrameFilter và isolate MediaPipe. Khi chỉ quan sát, bộ lọc chuyển tiếp khung gốc và chỉ chuyển đổi ảnh khi bộ nhận diện sẵn sàng. Khi bật hiệu ứng, bộ nhận diện lấy mẫu trước bước vẽ. Không tạo thêm track.
+
+[AssistantAudio](../lib/services/assistant_audio.dart) chuyển định danh track sang Kotlin qua `mmr/assistant`. PCM không đi qua Dart. Kotlin dùng AudioTrackSink độc lập với bộ ghi MP4. Nghe bù nhận âm thanh từ xa sau giải mã, Vosk nhận giọng nói riêng từng nguồn. [Đường đi dữ liệu và giới hạn](assistant-android.md).
+
 [README](../README.md) · [Giao thức](api/media_webrtc.md) · [Khám phá](EXPLORE.md) · [Kiểm thử](MEDIA_TESTING.md)
 
 [Bàn giao AI và media](mobile-ai-media/README.md) · [Đọc getStats](mobile-ai-media/02-thong-ke-mang.md) · [Video AUTO](mobile-ai-media/03-video-thich-ung.md) · [Dữ liệu kiểm thử](mobile-ai-media/04-kiem-thu.md)
@@ -43,6 +49,7 @@ Camera → LocalVideoTrack → bộ xử lý I420 → RTCVideoView xem trước
 Danh mục Java → EffectController → ảnh, tùy chọn → bộ xử lý
 ```
 
+- [MainActivity](../android/app/src/main/kotlin/com/minimeeting/mnr_flutter/MainActivity.kt) đăng ký plugin WebRTC theo mã Flutter engine của giao diện và xóa đăng ký khi Flutter tách engine. Isolate xử lý hình ảnh dùng mã này cùng mã track để lấy đúng camera. Tác vụ thông báo của WorkManager có engine riêng, có thể thay thế `sharedSingleton` của WebRTC dù giao diện vẫn đang họp.
 - [Android frames](../lib/services/effects/android_frames.dart) dùng JNI nối Dart với `LocalVideoTrack.ExternalVideoFrameProcessing`. Callback trả về trước khi chuyển texture sang I420 để tránh chờ chính luồng EGL đang gọi callback. Bộ xử lý giữ tối đa một khung đang làm và một khung sẵn sàng. Khi chưa cần hiệu ứng, khung đi thẳng qua.
 - [Artwork](../lib/services/effects/artwork.dart) dùng Canvas của Flutter khi đổi lựa chọn. Ảnh server đi qua bộ nhớ sau khi kiểm tra SHA-256. Không cần máy chủ HTTP trên thiết bị. Chỉ lật gương phần xem trước camera trước.
 - [FrameFilter](../lib/services/effects/frame_filter.dart) trộn nền và chỉnh màu trong YUV. [Face filter](../lib/services/effects/face_filter.dart) tính vùng biến dạng và phụ kiện theo hai mắt. [Gestures](../lib/services/effects/gestures.dart) xử lý nhãn tay, nét mặt và mẫu tùy chỉnh. Nhãn tự động cần hai kết quả liên tiếp.

@@ -28,7 +28,10 @@ void _simulateFace(SendPort output, double eyeY) {
         263: point(.63),
       });
     }
-    if (request.hands) result.labels.add('Victory');
+    if (request.hands) {
+      result.labels.add('Victory');
+      result.openPalm = .85;
+    }
     output.send(result);
   });
 }
@@ -63,6 +66,26 @@ Future<void> _expectSticker(FrameFilter filter) async {
 }
 
 void main() {
+  test('Trợ lý nhận cử chỉ cùng nhãn dán, tắt trợ lý vẫn giữ nhãn', () async {
+    final samples = <double>[];
+    final filter = FrameFilter(
+      fail,
+      visionWorker: _closeUp,
+      onVision: (_, face, palm) {
+        if (face) samples.add(palm);
+      },
+    );
+    addTearDown(filter.close);
+    filter.configure({..._sticker(), 'assistantHand': true});
+    expect(filter.observationOnly, isFalse);
+    await _expectSticker(filter);
+    expect(samples, contains(.85));
+    samples.clear();
+    filter.configure(_sticker());
+    await _expectSticker(filter);
+    expect(samples, isEmpty);
+  });
+
   test(
     'Vương miện vẫn trong ảnh khi mắt sát cạnh trên và không che mắt',
     () async {

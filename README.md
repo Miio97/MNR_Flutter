@@ -1,5 +1,7 @@
 # Mini Meeting Room · Bàn giao Flutter Mobile
 
+**Android · [Trợ lý cuộc họp và Nghe bù](docs/assistant-android.md)** — Trong phòng thật, mở **Thêm → Trợ lý cuộc họp** hoặc **Thêm → Nghe bù**. Nhận diện giọng nói, cử chỉ, bảo vệ camera và lưu âm thanh mặc định tắt. Build Android cần có `android/app/src/main/assets/vosk-vn.zip` trong repo. Xem [cách kiểm tra trên thiết bị](docs/MEDIA_TESTING.md).
+
 **Tích hợp backend** · [Hướng dẫn API và lộ trình thử](docs/api/README.md) · [OpenAPI cho HTTPS](docs/api/openapi.yaml) · [Bản tin WSS](docs/api/signaling.md) · [Dữ liệu mẫu](docs/api/examples/README.md)
 
 Ứng dụng **MNR_Flutter** tập trung vào Android. Giao diện và logic ứng dụng viết bằng Dart, dùng chung backend Java với Web và Desktop. iOS được hoãn đến sau khi Android ổn định.
@@ -50,7 +52,7 @@ Mở **Thêm → Cài đặt** để bật hoặc tắt chế độ duyệt, kh�
 
 Mở **Thêm → Mini Game** để xem [trò chơi trong phòng](docs/api/game.md). Chủ phòng chọn Vòng quay, Đua vịt hoặc Roulette, thời lượng từ 1 đến 60 giây và ít nhất hai người chơi. Máy chủ quyết định kết quả. Khi vào muộn hoặc kết nối lại, ứng dụng phát tiếp theo thời gian máy chủ.
 
-[Trợ lý cuộc họp và Vosk tiếng Việt](docs/meeting-assistant.md) mô tả cách đóng gói mô hình và kiểm thử nhận diện cục bộ. Đây là kế hoạch cho Android. Bản Mobile hiện chưa tích hợp Vosk.
+Android dùng MediaPipe cho hình ảnh và [Vosk tiếng Việt](docs/assistant-android.md) cho giọng nói. Mô hình khuôn mặt, bàn tay và tư thế có sẵn trong APK. Khi gặp cảnh báo bộ lọc, hãy [kiểm tra luồng camera sau khi tác vụ nền chạy](docs/MEDIA_TESTING.md#camera-và-tác-vụ-nền).
 
 Khi chủ phòng kết thúc cuộc họp, Android tự dừng media và trở về sảnh. Xem [cách kiểm tra khi đóng phòng và kết nối lại](docs/JOIN_MEETING.md#khi-cuộc-họp-kết-thúc). Chạy `flutter test test/room_flow_test.dart test/join_meeting_test.dart` để kiểm tra luồng này bằng dữ liệu mô phỏng.
 

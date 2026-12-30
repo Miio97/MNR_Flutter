@@ -1,10 +1,10 @@
 # Nghe bù trên Flutter Mobile
 
-Thiết kế cho Android trước. iOS triển khai sau. Mobile chưa có triển khai nghe bù. Nhóm có thể viết và kiểm thử luồng cục bộ bằng một `SignalGateway` giả và các nguồn PCM im lặng, không cần mã nguồn backend. Khi tích hợp với phòng thật, ứng dụng vẫn phải xác thực và đồng bộ quyền với máy chủ đang chạy phiên bản hỗ trợ nghe bù.
+Đã triển khai trên Android cho một phòng hiện tại. Xem [hướng dẫn chạy và kiểm thử](assistant-android.md). Phần dưới giữ lại thiết kế tham khảo. Phiên bản này tạm ngừng thu khi ứng dụng vào nền, không hỗ trợ nhiều phòng hoặc iOS. Mỗi thành viên phải tự bật lưu tạm sau khi máy chủ xác nhận quyền.
 
 ## Phạm vi và quyền riêng tư
 
-* Mặc định tắt. Chủ phòng cho phép tính năng theo từng phiên. Thành viên chọn bắt đầu lưu tạm hoặc tự lưu khi chuyển sang phòng khác. Cho phép toàn phòng chưa kích hoạt lưu trên máy thành viên chưa chọn dùng.
+* Mặc định tắt. Chủ phòng cho phép tính năng theo từng phiên. Từng thành viên chủ động bật lưu tạm trên máy của mình.
 * Thông báo cho người trong phòng khi chính sách thay đổi. Chỉ người đang nghe thấy trạng thái lưu và phát trên máy mình. Không gửi tên người nghe, mốc, vị trí phát hoặc âm thanh nghe bù về máy chủ.
 * Chỉ nhận track âm thanh từ người khác trong phiên đã tham gia. Gồm `AUDIO` và `SCREEN_AUDIO`. Loại track của chính mình, mic cục bộ, nguồn âm thanh hệ điều hành, âm báo, âm thanh đang phát lại. Không xin quyền ghi mic mới để nghe bù.
 * Dùng RAM, tối đa 10 phút gần nhất. Không xuất, tải lên, lưu tệp, ghi log PCM hay đưa vào sao lưu. Dừng lưu tạm vẫn cho nghe phần cũ trong thời hạn này. Nút **Xóa ngay** phải hủy cả bộ đệm, mốc và dữ liệu đang chờ giải mã.
@@ -73,13 +73,13 @@ Ví dụ dữ liệu trong `body` của snapshot hoặc sự kiện
 
 ## Đường đi âm thanh
 
-1. [Đường nhận Android](MEDIA_ARCHITECTURE.md) đã tách `AUDIO` và `SCREEN_AUDIO`. WebRTC đang phát trực tiếp. Bước tiếp theo của tính năng nghe bù là kiểm chứng khả năng lấy PCM sau giải mã theo từng track và điều khiển âm lượng độc lập qua API Dart. Không thu micro hay âm thanh toàn hệ thống để thay thế.
+1. [Đường nhận Android](MEDIA_ARCHITECTURE.md) tách `AUDIO` và `SCREEN_AUDIO`. Kotlin gắn AudioTrackSink trên track từ xa và điều khiển âm lượng phát trực tiếp. Dart chỉ trao đổi định danh track và lệnh điều khiển. Kiểm tra với thiết bị thật để xác nhận PCM tiếp tục đến khi giảm âm lượng.
 2. Mỗi nguồn có hàng đợi tối đa 200 ms. Callback nhận chỉ sao chép mẫu. Trên worker riêng, chuẩn hóa 48 kHz mono, 20 ms mỗi khối, 960 mẫu. Trộn theo thời gian và giới hạn biên độ. Bỏ khối quá cũ nếu nghẽn, đánh dấu gián đoạn. Không chờ encoder trên luồng audio hay UI.
 3. Mã hóa Opus mono mục tiêu 32.000 bit/s. Gom thành trang khoảng một giây, gắn giờ đơn điệu và cờ im lặng. Giữ tối đa 600 trang và 3.000.000 byte dữ liệu nén. Cắt theo thời gian ngay cả khi tạm dừng. Tính lại hạn ngay khi ứng dụng thức dậy. Dữ liệu thuần 10 phút bằng 32.000 × 600 ÷ 8 = 2.400.000 byte mỗi phòng, chưa tính codec, cấu trúc lưu, PCM, thiết bị âm thanh và WebRTC.
 4. Dùng chung đồng hồ đơn điệu cho mốc câu hỏi, gọi tên, mất kết nối và con trỏ phát. Giữ tối đa 256 mốc mỗi phòng. Chọn mốc thì lùi 10 giây, giới hạn ở đầu dữ liệu còn giữ. Chỉ lưu nhãn và thời điểm.
 5. Khi về phòng, cho chọn **Nghe bù** hoặc **Về trực tiếp**. Trong khi nghe, tiếp tục cập nhật bộ đệm và chặn loa trực tiếp. Nếu mic đang bật, hỏi trước khi tắt mic. Khi người dùng muốn bật mic, hỏi trước khi rời chế độ nghe bù. Không tự bật mic lúc nghe xong.
 6. Hỗ trợ 1×, 1,25×, 1,5× mặc định, 2×, 2,5× và 3× với xử lý giữ cao độ. Có tạm dừng, tua ±10 giây, thanh kéo, âm lượng, rút ngắn im lặng và độ trễ còn lại. Cập nhật thời gian theo mốc gốc sau khi bỏ im lặng. Khi bắt kịp thì xả đầu ra phát lại trước khi mở âm thanh trực tiếp. Phát từ trang gần nhất, bỏ phần trước điểm tua.
-7. Giới hạn ứng dụng là 5 phòng với tối đa 4 phòng nền. Ưu tiên cuộc họp hiện tại và phòng được đánh dấu. Giảm số phòng đang xử lý khi pin yếu, encoder bị nghẽn hoặc mạng chuyển sang ưu tiên thoại. Phải báo gián đoạn. Không tự mở thêm kết nối WebRTC nếu track có sẵn.
+7. Phiên bản Android này chỉ xử lý một phòng. Các tiêu chí so sánh với phòng nền bên dưới dành cho phương án nhiều phòng trong tương lai. Không tự mở thêm kết nối WebRTC nếu track có sẵn.
 8. Chuyển phòng trong ứng dụng khác với đưa cả ứng dụng xuống nền. Thử riêng trường hợp khóa màn hình, cuộc gọi điện thoại, mất audio focus, thay tai nghe và khi hệ điều hành ngừng cấp thời gian xử lý. Nếu không thể tiếp tục, báo gián đoạn và dừng. Không cam kết ghi đủ khi hệ điều hành đình chỉ.
 
 ## Tiêu chí bàn giao

@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -19,7 +20,7 @@ android {
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
-    androidResources { noCompress += "task" }
+    androidResources { noCompress += listOf("task", "zip") }
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -71,6 +72,8 @@ flutter {
 }
 
 dependencies {
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
     // Native recording taps the same WebRTC tracks as flutter_webrtc 1.8.0.
     implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
@@ -78,3 +81,24 @@ dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+
+val verifyVoiceModel by tasks.registering {
+    val archive = file("src/main/assets/vosk-vn.zip")
+    inputs.file(archive)
+    doLast {
+        val hash = MessageDigest.getInstance("SHA-256")
+        archive.inputStream().buffered().use { input ->
+            val block = ByteArray(65536)
+            while (true) {
+                val n = input.read(block)
+                if (n < 0) break
+                hash.update(block, 0, n)
+            }
+        }
+        check(hash.digest().joinToString("") { "%02x".format(it) } ==
+            "efe5c8494212110471a79befc48c79da679e5b1fc52a4ffb500222ff86d622e5") {
+            "Invalid vosk-model-small-vn-0.4.zip"
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyVoiceModel) }

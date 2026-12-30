@@ -123,7 +123,9 @@ class VideoGrid extends StatelessWidget {
           : p == s.speaker,
       onTap: allowSelection ? () => s.select(p) : null,
       radius: radius,
-      caption: caption,
+      caption: s.interactions?.raised(p.participantId) == true
+          ? '✋ ${caption ?? p.displayName}'
+          : caption,
       small: small,
       effect: mine ? s.effect : 0,
       strength: s.intensity,

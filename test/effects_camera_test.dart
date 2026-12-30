@@ -333,6 +333,28 @@ void main() {
   }
 
   testWidgets(
+    'Lỗi bộ lọc giữ camera mở và hết cảnh báo khi phục hồi hoặc tắt',
+    (t) async {
+      final c = await open(t);
+      await c.start();
+      camera.onMessage({'event': 'error', 'code': 'VISION', 'stage': 'attach'});
+      expect(c.enabled, isTrue);
+      expect(c.error, contains('bộ lọc'));
+      camera.onMessage({'event': 'visionReady'});
+      expect(c.error, isNull);
+      camera.onMessage({'event': 'error', 'code': 'VISION', 'stage': 'frame'});
+      expect(c.enabled, isTrue);
+      expect(c.error, contains('xử lý hình ảnh'));
+      await c.stop();
+      expect(c.error, isNull);
+
+      camera.onMessage({'event': 'error', 'code': 'RECEIVE'});
+      camera.onMessage({'event': 'visionReady'});
+      expect(c.error, contains('thành viên'));
+    },
+  );
+
+  testWidgets(
     'Từ chối quyền không mở camera WebRTC, đổi camera/deviceId và dừng khi vào nền',
     (t) async {
       final c = await open(t);

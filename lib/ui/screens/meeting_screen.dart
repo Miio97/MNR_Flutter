@@ -6,6 +6,9 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/chat_controller.dart';
+import '../../controller/assistant_controller.dart';
+import '../sheets/assistant_sheet.dart';
+import '../overlays/assistant_overlay.dart';
 import '../../controller/board_controller.dart';
 import '../overlays/whiteboard_overlay.dart';
 import '../../controller/file_controller.dart';
@@ -210,6 +213,18 @@ class _MeetingScreenState extends State<MeetingScreen>
 
   final _stageKey = GlobalKey();
   LiveRecordingController? _recording;
+  AssistantController? _assistant;
+  bool get _hasRecordingBadge {
+    final r = _recording;
+    final state = r?.state;
+    return r != null &&
+        state != null &&
+        (r.recording ||
+            state.active.isNotEmpty ||
+            state.paused.isNotEmpty ||
+            r.isHost && state.requested.isNotEmpty);
+  }
+
   bool _wasRecording = false;
 
   void _onRecordingChanged() {
@@ -333,7 +348,25 @@ class _MeetingScreenState extends State<MeetingScreen>
         widget.fileController ??
         FileController(roomSession: widget.roomSession);
 
-    _listenable = Listenable.merge([s, _chat, _files, ?widget.media]);
+    if (room != null &&
+        media != null &&
+        room.phase == RoomSessionPhase.joined &&
+        room.selfParticipantId != null) {
+      _assistant = AssistantController(
+        room,
+        media,
+        _chat,
+        _recording,
+        interactions: s.interactions!,
+      );
+    }
+    _listenable = Listenable.merge([
+      s,
+      ?_assistant,
+      _chat,
+      _files,
+      ?widget.media,
+    ]);
     media?.addListener(_syncAnnotations);
     _syncAnnotations();
     if (widget.media == null &&
@@ -344,6 +377,7 @@ class _MeetingScreenState extends State<MeetingScreen>
 
   @override
   void dispose() {
+    _assistant?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _hideControls?.cancel();
     if (widget.roomSession != null && widget.media != null) {
@@ -364,10 +398,29 @@ class _MeetingScreenState extends State<MeetingScreen>
     super.dispose();
   }
 
-  Future<void> _openSideDrawer(ChatFileTab tab, {String draft = ''}) async {
+  void _showAssistant(bool replay, {bool questions = false}) async {
+    final a = _assistant;
+    if (!mounted || a == null || a.ended) return;
+    final target = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => AssistantSheet(a, replay: replay, questions: questions),
+    );
+    if (mounted && !a.ended && target != null && s.can(Panel.chat)) {
+      await _openSideDrawer(ChatFileTab.chat, messageId: target);
+    }
+  }
+
+  Future<void> _openSideDrawer(
+    ChatFileTab tab, {
+    String draft = '',
+    int? messageId,
+  }) async {
     await showChatFileDrawer(
       context,
       chatController: _chat,
+      focusId: messageId,
       fileController: _files,
       initialTab: tab,
       draft: draft,
@@ -433,6 +486,7 @@ class _MeetingScreenState extends State<MeetingScreen>
           session: s,
           initial: panel,
           onOpenGame: _openGame,
+          onAssistant: _assistant == null ? null : _showAssistant,
           onRequestDevice: s.isLiveRoom && s.isHost && s.can(Panel.chat)
               ? (draft) => _openSideDrawer(ChatFileTab.chat, draft: draft)
               : null,
@@ -451,6 +505,16 @@ class _MeetingScreenState extends State<MeetingScreen>
 
   Future<void> _toggleLive(bool mic) async {
     final live = widget.media!;
+    final a = _assistant;
+    if (mic && !live.micEnabled && a != null && a.audio.replay) {
+      if (!await confirmAudioSwitch(context, openingMic: true) ||
+          !mounted ||
+          a.ended ||
+          live.micEnabled) {
+        return;
+      }
+      a.audio.control('live');
+    }
     final outcome = mic ? await live.toggleMic() : await live.toggleCamera();
     if (!mounted) return;
     final deviceLabel = mic ? 'micro' : 'camera';
@@ -555,6 +619,13 @@ class _MeetingScreenState extends State<MeetingScreen>
                 final horizontalPad = screenSize.width < 360 ? 8.0 : 16.0;
                 final overlay =
                     wide && s.demo.type == RoomType.meeting && !s.sharing;
+                final showStatus =
+                    s.hand ||
+                    s.otherHands > 0 ||
+                    s.scenario == Scenario.denied ||
+                    widget.media?.sharing == true ||
+                    widget.media?.usingTurn == true ||
+                    widget.media?.error != null;
                 final micOn = widget.media != null
                     ? widget.media!.micEnabled
                     : s.self.mediaState.micRequested;
@@ -612,47 +683,67 @@ class _MeetingScreenState extends State<MeetingScreen>
                               ReactionOverlay(text, null)
                             else if (s.reaction != null)
                               ReactionOverlay(s.reaction!, s.stickerIcon),
-                            if (s.hand ||
-                                s.otherHands > 0 ||
-                                s.scenario == Scenario.denied ||
-                                widget.media?.sharing == true ||
-                                widget.media?.usingTurn == true ||
-                                widget.media?.error != null)
+                            if (showStatus || _assistant != null)
                               Positioned(
-                                top: 50,
+                                top: showStatus
+                                    ? 50
+                                    : (_hasRecordingBadge ? 44 : 0),
                                 left: 8,
                                 right: 8,
-                                child: Wrap(
-                                  spacing: 4,
-                                  runSpacing: 4,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
-                                    if (widget.media?.sharing == true)
-                                      badge(
-                                        widget.media!.sharingAudio
-                                            ? 'Đang chia sẻ · Có âm thanh'
-                                            : 'Đang chia sẻ màn hình',
+                                    if (showStatus)
+                                      Wrap(
+                                        spacing: 4,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (widget.media?.sharing == true)
+                                            badge(
+                                              widget.media!.sharingAudio
+                                                  ? 'Đang chia sẻ · Có âm thanh'
+                                                  : 'Đang chia sẻ màn hình',
+                                            ),
+                                          if (s.hand) badge('✋ Giơ tay'),
+                                          if (s.otherHands > 0)
+                                            InkWell(
+                                              onTap: () => open(Panel.members),
+                                              child: badge(
+                                                '✋ ${s.otherHands} người giơ tay',
+                                              ),
+                                            ),
+                                          if (s.scenario == Scenario.denied)
+                                            badge(
+                                              'Thiếu quyền micrô, camera',
+                                              color: pink,
+                                              fill: dangerTint,
+                                            ),
+                                          if (widget.media?.usingTurn == true)
+                                            badge('Đang dùng TURN'),
+                                          if (widget.media?.error != null)
+                                            badge(
+                                              widget.media!.error!,
+                                              color: pink,
+                                              fill: dangerTint,
+                                            ),
+                                        ],
                                       ),
-                                    if (s.hand) badge('✋ Giơ tay'),
-                                    if (s.otherHands > 0)
-                                      InkWell(
-                                        onTap: () => open(Panel.members),
-                                        child: badge(
-                                          '✋ ${s.otherHands} người giơ tay',
+                                    if (_assistant case final a?)
+                                      AssistantOverlay(
+                                        a,
+                                        questions: () => _showAssistant(
+                                          false,
+                                          questions: true,
                                         ),
-                                      ),
-                                    if (s.scenario == Scenario.denied)
-                                      badge(
-                                        'Thiếu quyền micrô, camera',
-                                        color: pink,
-                                        fill: dangerTint,
-                                      ),
-                                    if (widget.media?.usingTurn == true)
-                                      badge('Đang dùng TURN'),
-                                    if (widget.media?.error != null)
-                                      badge(
-                                        widget.media!.error!,
-                                        color: pink,
-                                        fill: dangerTint,
+                                        replay: () => _showAssistant(true),
+                                        share: () {
+                                          if (a.canShare &&
+                                              s.can(Panel.share)) {
+                                            open(Panel.share);
+                                          }
+                                        },
                                       ),
                                   ],
                                 ),

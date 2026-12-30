@@ -54,7 +54,10 @@ class YuvFrame {
 }
 
 class FrameFilter {
-  FrameFilter(this.onError, {this.visionWorker = runVision});
+  FrameFilter(this.onError, {this.onVision, this.visionWorker = runVision});
+  final void Function(int, bool, double)? onVision;
+  bool _privacy = false, _gesture = false;
+  int? _frameTime;
   final void Function(SendPort) visionWorker;
   final void Function(String) onError;
   int _interval = 100;
@@ -75,7 +78,15 @@ class FrameFilter {
       _shape = false;
   String _trigger = '';
   List<Uint8List>? _tone;
-  bool get active => _tone != null || _face || _pose || _hands;
+  bool get active =>
+      _tone != null || _face || _pose || _hands || _privacy || _gesture;
+  bool get observationOnly =>
+      !_face && !_pose && !_hands && _tone == null && (_gesture || _privacy);
+  bool get wantsSample =>
+      !_busy &&
+      !_failed &&
+      _worker != null &&
+      _clock.elapsedMilliseconds - _sent >= _interval;
   bool get privateBackground => _background != null;
   Map _tuning = {};
   double _value(String key) {
@@ -89,6 +100,8 @@ class FrameFilter {
 
   void configure(Map<String, dynamic> value) {
     _generation++;
+    _privacy = value['assistantFace'] == true;
+    _gesture = value['assistantHand'] == true;
     _tracker = GestureTracker();
     _latest = null;
     _failed = _show = false;
@@ -136,7 +149,7 @@ class FrameFilter {
             lut(chroma, -warmth, 16, 240),
             lut(chroma, warmth, 16, 240),
           ];
-    if (_pose || _face || _hands) {
+    if (_pose || _face || _hands || _privacy || _gesture) {
       _start();
     } else {
       close();
@@ -157,7 +170,7 @@ class FrameFilter {
         return;
       }
       _busy = false;
-      if (_request != _generation) return;
+      if (_request != _generation || replies != _replies) return;
       if (event is! VisionResult) {
         _failed = true;
         onError('$event');
@@ -165,6 +178,9 @@ class FrameFilter {
       }
       // Back off inference on slower devices without queueing camera frames.
       final elapsed = _clock.elapsedMilliseconds - _sent;
+      if ((_privacy || _gesture) && elapsed <= 350) {
+        onVision?.call(_sent, event.face.isNotEmpty, event.openPalm);
+      }
       _interval = (elapsed * 1.25).round().clamp(100, 320);
       _latest = event;
       _last = _sent;
@@ -189,12 +205,14 @@ class FrameFilter {
     );
   }
 
-  void apply(YuvFrame frame) {
+  void apply(YuvFrame frame, {int? timestamp}) {
     final now = _clock.elapsedMilliseconds;
     final w = frame.width, h = frame.height;
     final factor = min(1.0, 256 / max(w, h));
     final sw = max(1, (w * factor).round()), sh = max(1, (h * factor).round());
-    if (!_busy && !_failed && _worker != null && now - _sent >= _interval) {
+    if (wantsSample &&
+        (timestamp == null || _frameTime == null || timestamp > _frameTime!)) {
+      _frameTime = timestamp;
       _request = _generation;
       _busy = true;
       _sent = now;
@@ -203,8 +221,8 @@ class FrameFilter {
         height: sh,
         pixels: frame.sample(sw, sh),
         pose: _pose,
-        face: _face,
-        hands: _hands,
+        face: _face || _privacy,
+        hands: _hands || _gesture,
       ));
     }
     final data =

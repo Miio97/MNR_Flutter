@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:jni/jni.dart';
 import 'package:jni/_internal.dart' as bridge;
@@ -13,7 +14,7 @@ import 'frame_filter.dart';
 import 'jni_methods.dart';
 
 const _trackPath = 'com/cloudwebrtc/webrtc/video/LocalVideoTrack';
-const _pluginPath = 'com/cloudwebrtc/webrtc/FlutterWebRTCPlugin';
+const _activityPath = 'com/minimeeting/mnr_flutter/MainActivity';
 const _processor =
     r'com/cloudwebrtc/webrtc/video/LocalVideoTrack$ExternalVideoFrameProcessing';
 const _frame = 'org/webrtc/VideoFrame';
@@ -31,6 +32,7 @@ void _drop(JObject? object) {
 
 final class CameraFrames {
   CameraFrames(this.onFailure);
+  void Function(int, bool, double)? onVision;
   final void Function(String) onFailure;
   SendPort? _commands;
   int _serial = 0;
@@ -46,6 +48,8 @@ final class CameraFrames {
   bool _closed = false;
   Future<void> attach(String id) => _starting ??= _attach(id);
   Future<void> _attach(String id) async {
+    final engineId = PlatformDispatcher.instance.engineId;
+    if (engineId == null) throw StateError('Camera engine unavailable');
     final inbox = ReceivePort();
     final result = Completer<void>();
     inbox.listen((message) {
@@ -53,6 +57,8 @@ final class CameraFrames {
         _commands = message;
         if (_closed) message.send(null);
         if (!result.isCompleted) result.complete();
+      } else if (message case (int time, bool face, double palm)) {
+        if (!_closed) onVision?.call(time, face, palm);
       } else if (message is int) {
         _waiting.remove(message)?.complete();
       } else if (message == null) {
@@ -71,7 +77,7 @@ final class CameraFrames {
     });
     await Isolate.spawn(
       _run,
-      (id, inbox.sendPort),
+      (engineId, id, inbox.sendPort),
       onError: inbox.sendPort,
       onExit: inbox.sendPort,
       debugName: 'mmr-camera',
@@ -114,12 +120,12 @@ final class CameraFrames {
 // The proxy lives in its own isolate. A camera callback must return before
 // texture.toI420() can run on the EGL thread which delivered that callback.
 late _Worker _worker;
-void _run((String, SendPort) input) {
-  final output = input.$2;
+void _run((int, String, SendPort) input) {
+  final output = input.$3;
   final port = ReceivePort();
   try {
     _worker = _Worker(output);
-    _worker.bind(input.$1);
+    _worker.bind(input.$1, input.$2);
     port.listen((message) {
       if (message == null) {
         port.close();
@@ -174,22 +180,21 @@ final class _Worker {
   JObject? track, proxy, ready;
   bool processing = false, closed = false, reported = false;
   int version = 0;
-  late final filter = FrameFilter(problem);
-  void bind(String id) {
-    final plugin = jclass(_pluginPath);
-    final owner = plugin
-        .staticFieldId('sharedSingleton', 'L$_pluginPath;')
-        .get(plugin, JObject.type);
+  late final filter = FrameFilter(
+    problem,
+    onVision: (ms, face, palm) {
+      if (!closed) out.send((ms, face, palm));
+    },
+  );
+  void bind(int engineId, String id) {
+    final activity = jclass(_activityPath);
     final name = id.toJString();
     try {
-      track = method(
-        _pluginPath,
-        'getLocalTrack',
-        '(Ljava/lang/String;)Lcom/cloudwebrtc/webrtc/LocalTrack;',
-      ).call(owner, JObject.type, [name]);
+      track = activity
+          .staticMethodId('cameraTrack', '(JLjava/lang/String;)L$_trackPath;')
+          .call(activity, JObject.type, [engineId, name]);
     } finally {
       name.release();
-      owner.release();
     }
     callbacks = RawReceivePort((dynamic data) {
       if (data == null) {
@@ -238,6 +243,7 @@ final class _Worker {
       out.send(id);
     }
     if (closed || !filter.active) return frame;
+    if (filter.observationOnly && !filter.wantsSample) return frame;
     if (!processing) {
       processing = true;
       _ref(frame, 'retain');
@@ -247,6 +253,10 @@ final class _Worker {
         try {
           if (closed || version != expected) return;
           final result = _convert(copy);
+          if (filter.observationOnly) {
+            _drop(result);
+            return;
+          }
           _drop(ready);
           ready = result;
         } catch (e, st) {
@@ -321,7 +331,14 @@ final class _Worker {
                 jvoid.type,
                 [...src.arguments, ...dest.arguments, width, height, rotation],
               );
-              filter.apply(dest.data);
+              filter.apply(
+                dest.data,
+                timestamp: method(
+                  _frame,
+                  'getTimestampNs',
+                  '()J',
+                ).call(frame, jlong.type, []),
+              );
             } finally {
               src.release();
             }

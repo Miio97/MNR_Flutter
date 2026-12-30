@@ -3,6 +3,7 @@
 final class RecordingState {
   const RecordingState._({
     required this.revision,
+    required this.catchUpEpoch,
     required this.requested,
     required this.allowed,
     required this.active,
@@ -10,6 +11,8 @@ final class RecordingState {
   });
 
   final int revision;
+  // Null on legacy or inconsistent snapshots. Never infer this from MP4 permissions.
+  final int? catchUpEpoch;
   final Set<String> requested, allowed, active, paused;
 
   factory RecordingState.fromJson(Map<String, dynamic> json) {
@@ -30,10 +33,14 @@ final class RecordingState {
     }
 
     final active = members('active');
+    final epoch = json['catchUpEpoch'];
     final paused = members('paused');
     if (active.any(paused.contains)) throw invalid;
     return RecordingState._(
       revision: revision,
+      catchUpEpoch: epoch is int && epoch >= 0 && json['catchUp'] == epoch.isOdd
+          ? epoch
+          : null,
       requested: members('requested'),
       allowed: members('allowed'),
       active: active,
