@@ -1,5 +1,9 @@
 # Names accessed through package:jni by the Android Dart frame processor.
 -keep class com.cloudwebrtc.webrtc.FlutterWebRTCPlugin { public *; }
+# ScreenPlayback shares the video capturer's single consented projection.
+-keepclassmembers class com.cloudwebrtc.webrtc.FlutterWebRTCPlugin { *** methodCallHandler; }
+-keepclassmembers class com.cloudwebrtc.webrtc.MethodCallHandlerImpl { *** getUserMediaImpl; }
+-keepclassmembers class com.cloudwebrtc.webrtc.OrientationAwareScreenCapturer { *** mediaProjection; }
 -keep class com.cloudwebrtc.webrtc.LocalTrack { *; }
 -keep class com.cloudwebrtc.webrtc.video.LocalVideoTrack** { *; }
 -keep interface org.webrtc.RefCounted { *; }

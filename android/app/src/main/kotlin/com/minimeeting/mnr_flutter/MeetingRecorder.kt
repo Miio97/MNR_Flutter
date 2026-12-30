@@ -31,7 +31,7 @@ internal class MeetingRecorder(private val engine: FlutterEngine, private val da
                 require(file.path.startsWith(File(dataDir).canonicalPath + File.separator) &&
                     file.parentFile?.name == "videos" && file.name.startsWith(".capture_") &&
                     file.extension == "mp4" && file.isFile && file.length() == 0L)
-                val recording = Session(id, file, plugin)
+                val recording = Session(id, file, plugin, sources)
                 current = recording
                 recording.start(sources, result)
             } catch (_: Exception) {
@@ -60,10 +60,12 @@ internal class MeetingRecorder(private val engine: FlutterEngine, private val da
         current?.stop(null)
     }
 
-    private inner class Session(val id: Long, file: File, plugin: FlutterWebRTCPlugin) {
+    private inner class Session(
+        val id: Long, file: File, plugin: FlutterWebRTCPlugin, initial: List<Map<String, String>>
+    ) {
         private val thread = HandlerThread("RoomMp4").apply { start() }
         private val worker = Handler(thread.looper)
-        private val video = RoomVideo(plugin)
+        private val video = RoomVideo(plugin, initial)
         private val audio = RoomAudio(plugin)
         private val mp4 = RoomMp4(file, video, audio)
         @Volatile var stopping = false

@@ -3,7 +3,6 @@ part of 'meeting_sheet.dart';
 extension _Management on _SheetState {
   _Body management() {
     final count = s.members.length;
-    final others = s.others.toList();
     final session = s.roomSession;
 
     final lockText = s.locked ? 'Mở khóa phòng' : 'Khóa phòng';
@@ -14,6 +13,7 @@ extension _Management on _SheetState {
         return (
           [
             ...admissionStatus(),
+            section('Quyền vào phòng'),
             if (s.hasAdmissionView)
               toggle(
                 'Phòng chờ',
@@ -33,58 +33,38 @@ extension _Management on _SheetState {
                   }
                 },
               ),
-            if (session != null)
-              waitingRow()
-            else
+            row(
+              lockText,
+              s.locked
+                  ? 'Cho phép người mới tham gia'
+                  : 'Ngăn người mới tham gia',
+              icon: 'b306404f',
+              end: badge(s.locked ? 'Đã khóa' : 'Đang mở'),
+              tap: () => go(Panel.lock),
+            ),
+            if (session == null) ...[
               toggle(
-                'Âm thanh khi vào phòng',
+                'Tắt micro khi vào phòng',
                 'Tắt micro của thành viên mới',
                 '7932309d',
                 s.muteOnEntry,
                 (v) => s.update(() => s.muteOnEntry = v),
               ),
-            for (final (p, title, desc, icon) in [
-              (
-                Panel.rights,
-                'Phân quyền',
-                s.isLiveRoom
-                    ? 'Cho phép từng người dùng nhãn dán'
-                    : 'Quyền chia sẻ và trò chuyện',
-                '187e51a6',
-              ),
-              (Panel.lock, lockText, 'Ngăn người mới tham gia', 'b306404f'),
-              (
-                Panel.transfer,
-                'Chuyển chủ phòng',
-                'Bàn giao quyền quản lý',
-                'c8537c1f',
-              ),
-              (
-                Panel.mute,
-                'Tắt micro',
-                'Điều phối âm thanh trong phòng',
-                '55c953a9',
-              ),
-              (
-                Panel.remove,
-                'Mời ra khỏi phòng',
-                'Xem lại trước khi loại thành viên',
-                '30417d3d',
-              ),
-              (
-                Panel.end,
-                'Kết thúc cuộc họp',
-                'Đóng phòng cho tất cả thành viên',
-                '30417d3d',
-              ),
-            ])
               row(
-                title,
-                desc,
-                icon: icon,
-                tap: () => go(p),
-                color: p == Panel.end || p == Panel.remove ? pink : ink,
+                'Quyền chung',
+                'Quyền chia sẻ và trò chuyện',
+                icon: '187e51a6',
+                tap: () => go(Panel.rights),
               ),
+            ],
+            row(
+              'Kết thúc cuộc họp',
+              'Đóng phòng cho tất cả thành viên',
+              leading: const Icon(Icons.call_end_rounded, color: pink),
+              color: pink,
+              fill: dangerTint,
+              tap: () => go(Panel.end),
+            ),
           ],
           null,
         );
@@ -121,22 +101,7 @@ extension _Management on _SheetState {
           ),
         );
       case Panel.rights:
-        if (session != null) {
-          return (
-            [
-              if (others.isEmpty) label('Chưa có thành viên khác.'),
-              for (final p in others)
-                toggle(
-                  p.displayName,
-                  'Cho phép dùng nhãn dán',
-                  '1984709a',
-                  p.stickersAllowed,
-                  (v) => setStickers(p, v),
-                ),
-            ],
-            null,
-          );
-        }
+        if (session != null) return members();
         return (
           [
             tabs(

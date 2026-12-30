@@ -54,10 +54,11 @@ class YuvFrame {
 }
 
 class FrameFilter {
-  FrameFilter(this.onError, {this.onVision});
+  FrameFilter(this.onError, {this.onVision, this.visionWorker = runVision});
   final void Function(int, bool, double)? onVision;
   bool _privacy = false, _gesture = false;
   int? _frameTime;
+  final void Function(SendPort) visionWorker;
   final void Function(String) onError;
   int _interval = 100;
   final _clock = Stopwatch()..start();
@@ -87,8 +88,16 @@ class FrameFilter {
       _worker != null &&
       _clock.elapsedMilliseconds - _sent >= _interval;
   bool get privateBackground => _background != null;
-  double _value(String key) =>
-      ((_filter[key] as num?) ?? 0).toDouble() * _strength;
+  Map _tuning = {};
+  double _value(String key) {
+    final base = ((_filter[key] as num?) ?? 0).toDouble() * _strength;
+    final adjustment = _tuning[key] as num?;
+    if (adjustment == null) return base;
+    return (base + adjustment)
+        .clamp(key == 'smooth' ? 0 : -100, 100)
+        .toDouble();
+  }
+
   void configure(Map<String, dynamic> value) {
     _generation++;
     _privacy = value['assistantFace'] == true;
@@ -97,13 +106,17 @@ class FrameFilter {
     _latest = null;
     _failed = _show = false;
     _filter = value['FILTER']?['options'] ?? {};
+    _tuning = value['tuning'] ?? {};
     _strength = ((value['amount'] as num?) ?? 100).clamp(0, 100) / 100;
     _background = value['scene'];
     _accessory = _strength > 0 ? value['accessoryArt'] : null;
     _art = value['allowed'] == false ? null : value['stickerArt'];
     _sticker = value['STICKER']?['options'] ?? {};
-    _auto = value['auto'] == true;
-    _trigger = _auto && _art != null ? (_sticker['trigger'] ?? '') : '';
+    _trigger = value['auto'] == true && _art != null
+        ? (_sticker['trigger'] ?? '')
+        : '';
+    // A saved sticker can lose its trigger when the catalogue is updated.
+    _auto = _trigger.isNotEmpty;
     _shape = [
       'head',
       'eyes',
@@ -114,10 +127,11 @@ class FrameFilter {
       'glow',
       'twist',
     ].any((k) => _value(k) != 0);
-    _face = _shape || _accessory != null || _trigger.startsWith('Face_');
+    // All stickers are anchored to the eyes, even when a hand activates them.
+    // A close-up webcam view often contains no usable body landmarks.
+    _face = _shape || _accessory != null || _art != null;
     _hands = _trigger.isNotEmpty && !_trigger.startsWith('Face_');
-    _pose =
-        privateBackground || (_art != null && (!_face || _trigger == 'custom'));
+    _pose = privateBackground || _trigger == 'custom';
     final contrast = 1 + _value('contrast') / 100,
         chroma = contrast * (1 + _value('saturation') / 100);
     final lift = _value('brightness') * 1.29, warmth = _value('warmth') * .25;
@@ -174,7 +188,7 @@ class FrameFilter {
     });
     unawaited(
       Isolate.spawn(
-        runVision,
+        visionWorker,
         replies.sendPort,
         onError: replies.sendPort,
         debugName: 'mmr-vision',

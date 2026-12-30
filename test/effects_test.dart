@@ -7,9 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mnr_flutter/api/api_exception.dart';
 import 'package:mnr_flutter/api/effect_api.dart';
 import 'package:mnr_flutter/controller/effect_controller.dart';
+import 'package:mnr_flutter/controller/media_controller.dart';
 import 'package:mnr_flutter/model/effect.dart';
+import 'package:mnr_flutter/services/camera_service.dart';
 import 'package:mnr_flutter/services/effect_service.dart';
 import 'package:mnr_flutter/ui/components/effect_picker.dart';
+import 'package:mnr_flutter/ui/sheets/meeting_sheet.dart';
 import 'package:mnr_flutter/ui/theme/app_theme.dart';
 
 Map<String, dynamic> item(String id, {bool visible = true}) => {
@@ -31,6 +34,17 @@ Map<String, dynamic> page(
   'chunkBytes': 1024,
   if (more) 'more': true,
 };
+
+class _TestCamera extends CameraService {
+  _TestCamera(super.onMessage);
+
+  Map<String, dynamic> lastRecipe = {};
+
+  @override
+  Future<void> configure(Map<String, dynamic> recipe) async {
+    lastRecipe = recipe;
+  }
+}
 
 void main() {
   var user = 1;
@@ -288,5 +302,134 @@ void main() {
     await tester.tap(find.text('Mẫu A'));
     expect(c.draft, isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Trong phòng, bộ lọc, nền và nhãn dán đổi ngay khi chạm', (
+    t,
+  ) async {
+    final c = create(
+      (type, body) async => page([
+        {
+          ...item('A'),
+          'options': {'trigger': 'Victory', 'amount': 62},
+        },
+        item('B'),
+      ]),
+    );
+    c.activate();
+    await t.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: Scaffold(
+          body: SingleChildScrollView(child: EffectPicker(c, inMeeting: true)),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(String name) async {
+      final target = find.text(name);
+      await t.ensureVisible(target);
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+
+    expect(find.text('Áp dụng'), findsNothing);
+    await tap('Mẫu A');
+    expect(c.recipe()['FILTER']['id'], 'A');
+    t.widget<Slider>(find.byType(Slider)).onChanged!(32);
+    await t.pumpAndSettle();
+    expect(c.recipe()['amount'], 32);
+    await tap('Hình nền');
+    await tap('Mẫu B');
+    expect(c.recipe()['BACKGROUND']['id'], 'B');
+    await tap('Nhãn dán');
+    await tap('Mẫu A');
+    await tap('Kích hoạt bằng cử chỉ');
+    expect(c.recipe()['STICKER']['id'], 'A');
+    expect(c.recipe()['auto'], isTrue);
+    expect(jsonDecode(saved[1]!)['STICKER'], 'A');
+    await tap('Không dùng');
+    expect(c.recipe().containsKey('STICKER'), isFalse);
+    expect(c.recipe()['BACKGROUND']['id'], 'B');
+    await tap('Gỡ tất cả hiệu ứng');
+    expect(c.applied, isEmpty);
+    expect(saved[1], isNull);
+  });
+
+  testWidgets('Xoay máy và đóng bảng giữ hiệu ứng, không tự bật camera', (
+    t,
+  ) async {
+    final c = create((_, _) async => page([item('A')]));
+    late _TestCamera camera;
+    final media = MediaController(
+      c,
+      createCamera: (send) => camera = _TestCamera(send),
+    );
+    addTearDown(media.dispose);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(340, 680);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showCameraEffects(context, media),
+              child: const Text('Mở'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Mở'));
+    await t.pumpAndSettle();
+    final preview = find.text('Camera đang tắt');
+    final picker = find.byType(EffectPicker);
+    expect(t.getCenter(preview).dy, lessThan(t.getTopLeft(picker).dy));
+    await t.ensureVisible(find.text('Mẫu A'));
+    await t.tap(find.text('Mẫu A'));
+    await t.pumpAndSettle();
+    expect(c.recipe()['FILTER']['id'], 'A');
+    expect(camera.lastRecipe['FILTER']['id'], 'A');
+    t.view.physicalSize = const Size(680, 340);
+    await t.pumpAndSettle();
+    expect(t.getCenter(preview).dx, lessThan(t.getTopLeft(picker).dx));
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(media.cameraEnabled, isFalse);
+    expect(c.recipe()['FILTER']['id'], 'A');
+  });
+
+  test('Đổi nhanh khi đang lưu vẫn áp dụng và lưu lần chọn cuối', () async {
+    final gate = Completer<void>();
+    final persisted = <String>[];
+    final c = EffectController.connect(
+      api: EffectApi.withRequest(
+        (_, _) async => page([item('A'), item('B'), item('C')]),
+      ),
+      account: () => 1,
+      connected: () => true,
+      read: (_) async => null,
+      write: (_, data) async {
+        await gate.future;
+        persisted.add(jsonDecode(data!)['FILTER'] as String);
+      },
+    );
+    addTearDown(c.dispose);
+    await c.fetch();
+    c.choose(c.items.first);
+    c.applyInMeeting();
+    await Future<void>.delayed(Duration.zero);
+    for (final choice in c.items.skip(1)) {
+      c.choose(choice);
+      c.applyInMeeting();
+      expect(c.recipe()['FILTER']['id'], choice.id);
+    }
+    gate.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(persisted, ['A', 'C']);
+    expect(c.dirty, isFalse);
   });
 }

@@ -36,20 +36,22 @@ class _Probe extends State<Probe> {
       return;
     }
     try {
-      final input = await screen.start(
+      final capture = await screen.start(
         fullScreenOnly: true,
         onEnded: () {
           log('projection ended');
           unawaited(screen.stop());
         },
       );
-      if (input == null) {
+      if (capture == null) {
         log('cancelled');
         return;
       }
-      final bytes = await input.getVideoTracks().first.captureFrame().timeout(
-        const Duration(seconds: 6),
-      );
+      final bytes = await capture.stream
+          .getVideoTracks()
+          .first
+          .captureFrame()
+          .timeout(const Duration(seconds: 6));
       log('screen captured ${bytes.lengthInBytes} bytes');
     } catch (e) {
       log('screen error $e');

@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../api/collaboration_api.dart';
-import '../api/signaling_client.dart';
 import '../model/assistant_settings.dart';
 import '../model/message.dart';
 import '../services/assistant_audio.dart';
@@ -12,6 +10,7 @@ import '../services/assistant_rules.dart';
 import '../services/storage_service.dart';
 import '../services/room_session_service.dart';
 import 'chat_controller.dart';
+import 'collaboration_controller.dart';
 import 'media_controller.dart';
 import 'live_recording_controller.dart';
 
@@ -22,12 +21,14 @@ final class AssistantController extends ChangeNotifier
     this.media,
     this.chat,
     this.recording, {
+    required this.interactions,
     bool? audioEnabled,
   }) {
     audio = AssistantAudio(_speech, enabled: audioEnabled);
     WidgetsBinding.instance.addObserver(this);
     chat.onLiveMessage = onMessage;
     media.camera.onVision = onVision;
+    interactions.addListener(_handChanged);
     room.addListener(_roomChanged);
     room.session.addListener(_roomChanged);
     recording?.addListener(_recording);
@@ -38,6 +39,7 @@ final class AssistantController extends ChangeNotifier
   final RoomSessionService room;
   final MediaController media;
   final ChatController chat;
+  final CollaborationController interactions;
   final LiveRecordingController? recording;
   late final AssistantAudio audio;
   late final _account = room.session.user?.id;
@@ -49,11 +51,8 @@ final class AssistantController extends ChangeNotifier
   int get now => _clock.elapsedMilliseconds;
   AssistantSettings settings = AssistantSettings();
   bool loaded = false, _active = true, _ended = false, _online = false;
-  int _lastName = -15000, _lastShare = -30000, _handRevision = 0;
-  bool raised = false, _sending = false, _synced = false, record = false;
-  Set<String> hands = {};
-  HandApi? _api;
-  StreamSubscription<SignalEvent>? _events;
+  int _lastName = -15000, _lastShare = -30000;
+  bool raised = false, record = false;
   Timer? _expire, _unhide, _lost, _watchdog;
   Future<void> _writes = Future.value();
   int _latestWrite = 0;
@@ -68,7 +67,7 @@ final class AssistantController extends ChangeNotifier
   bool get canShare =>
       _online &&
       !media.sharing &&
-      !media.screen.starting &&
+      !media.shareStarting &&
       !media.sharingPublished;
   bool _watch = false;
   bool _pausedShare = false;
@@ -140,21 +139,13 @@ final class AssistantController extends ChangeNotifier
     final connected = room.phase == RoomSessionPhase.joined;
     if (_online != connected) {
       _online = connected;
-      unawaited(_events?.cancel());
-      _events = null;
-      _api = null;
-      _synced = false;
-      _sending = false;
       vision.resetSamples();
       if (!connected) vision.manual();
       _lost?.cancel();
       if (connected) {
-        final api = _api = HandApi(room.signal, _roomId);
-        _events = api.listen((ids) {
-          if (_api == api) _hands(ids);
-        });
-        unawaited(_syncHands(api));
+        _handChanged();
       } else {
+        raised = false;
         _verified = false;
         dismiss();
         _lost = Timer(const Duration(minutes: 2), _end);
@@ -229,47 +220,25 @@ final class AssistantController extends ChangeNotifier
     );
   }
 
-  Future<void> _syncHands(HandApi api) async {
-    final before = _handRevision;
-    try {
-      final ids = await api.sync();
-      if (api == _api && before == _handRevision) _hands(ids);
-    } catch (_) {
-      if (_api == api) _synced = false;
-    }
-  }
-
-  void _hands(Set<String> ids) {
-    _handRevision++;
-    hands = ids;
-    _synced = true;
-    final value = ids.contains(_self);
-    if (value != raised) vision.confirmed(value);
+  void _handChanged() {
+    if (_ended || !_online || _self == null) return;
+    final value = interactions.raised(_self);
+    if (value == raised) return;
+    vision.confirmed(value);
     raised = value;
     _emit();
   }
 
   Future<void> hand(bool value, {bool manual = true}) async {
-    final api = _api;
-    if (manual) vision.manual();
-    if (api == null || _sending || _ended) return;
-    _sending = true;
-    final before = _handRevision;
-    try {
-      await api.set(value);
-      if (api == _api && before == _handRevision) await _syncHands(api);
-    } catch (_) {
-      if (api != _api) return;
-      vision.manual();
-      await _syncHands(api);
-      if (api == _api) notice('Chưa xác nhận được trạng thái giơ tay.');
-    } finally {
-      if (api == _api) {
-        _sending = false;
-        if (vision.pending && !raised) vision.manual();
-        _emit();
-      }
+    if (_ended ||
+        !_online ||
+        _self == null ||
+        interactions.raised(_self) == value) {
+      return;
     }
+    if (manual) vision.manual();
+    await interactions.toggle();
+    if (!_ended && vision.pending && !raised) vision.manual();
   }
 
   void _media() {
@@ -316,7 +285,7 @@ final class AssistantController extends ChangeNotifier
       palm: palm,
       seconds: settings.absence,
       raised: raised,
-      gestures: settings.gesture && _synced && !_sending,
+      gestures: settings.gesture && interactions.canApplyGesture,
       privacy: settings.privacy,
     );
     if (before != vision.remaining) _emit();
@@ -467,14 +436,13 @@ final class AssistantController extends ChangeNotifier
         media.camera.observeVision(false, false).catchError((Object _) {}),
       );
     }
-    unawaited(_events?.cancel());
-    _api = null;
+    interactions.removeListener(_handChanged);
     for (final t in [_expire, _unhide, _watchdog, _lost]) {
       t?.cancel();
     }
     _clock.stop();
     inbox.clear();
-    hands = {};
+    raised = false;
     vision.resetSamples();
     alert = null;
     record = false;

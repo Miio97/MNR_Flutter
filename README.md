@@ -10,23 +10,45 @@
 
 Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch họp, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp. Trên [thanh điều hướng đáy](lib/ui/components/home_nav_bar.dart), tab đang chọn mở rộng để hiện tên bên cạnh biểu tượng.
 
-**[Ghi hình cuộc họp trên Android](docs/MEDIA_ARCHITECTURE.md#ghi-hình-cuộc-họp)** · Trong phòng, chọn **Thêm → Ghi hình → Bắt đầu ghi hình**. Thành viên cần xin quyền chủ phòng. Chạm chỉ báo ghi hình để tạm dừng, tiếp tục hoặc **Dừng và lưu bản ghi**. File MP4 xuất hiện trong tab **Bản ghi** của tài khoản trên thiết bị đã ghi. Ứng dụng tự dừng ghi khi vào nền, rời phòng, mất kết nối hoặc bị thu hồi quyền.
+**[Ghi hình cuộc họp trên Android](docs/MEDIA_ARCHITECTURE.md#ghi-hình-cuộc-họp)** · Trong phòng, chọn **Thêm → Ghi hình → Bắt đầu ghi hình**. Thành viên cần xin quyền chủ phòng. Chạm chỉ báo ghi hình để tạm dừng, tiếp tục hoặc **Dừng và lưu bản ghi**. File MP4 xuất hiện trong tab **Bản ghi** của tài khoản trên thiết bị đã ghi. Bản ghi giữ bố cục các ô video trong phòng. Khi có người chia sẻ màn hình, bản ghi ưu tiên hiển thị trọn nội dung và xếp các ô thành viên bên dưới hoặc bên phải. Ứng dụng dừng ghi khi bị ẩn hoàn toàn, rời phòng, mất kết nối hoặc bị thu hồi quyền.
 
 **[Hồ sơ và bảo mật](docs/api/account.md)** mở từ ảnh đại diện trên Trang chủ hoặc thẻ tên trong Cài đặt. Khi thay đổi tên hiển thị, tên đăng nhập hoặc email, nhấn **Lưu thay đổi**. Xác minh email mới bằng OTP. Ảnh chụp hoặc ảnh từ thư viện được xem trước và lưu riêng. Vào **Cài đặt → Đổi mật khẩu** để dùng mật khẩu hiện tại hoặc chọn **Quên mật khẩu?** để nhận mã qua email. Sau khi đổi, các thiết bị khác cần đăng nhập lại.
 
 **Cài đặt → Thiết bị cuộc họp** cho phép chọn camera trước/sau, mic và loa ưu tiên cho lần vào phòng tiếp theo. Có ba lựa chọn mic gồm **Mic trên máy** (mặc định), **Mic tai nghe có dây** và **Mic Bluetooth**. Chạm **Làm mới danh sách** để kiểm tra thiết bị sau khi kết nối. Khi chọn Bluetooth, hãy cấp quyền **Thiết bị ở gần** nếu Android yêu cầu. Nếu thiếu thiết bị đã chọn, ứng dụng dùng thiết bị khả dụng và giữ lựa chọn cho lần sau. Android có thể ghép mic và loa của cùng tai nghe Bluetooth. Các lựa chọn này, giao diện và chấm thông báo được lưu riêng theo tài khoản và máy chủ trên thiết bị.
 
-**Cài đặt → Trợ giúp và phản hồi** mở thẳng màn hình **Gửi và xem phản hồi** để báo lỗi, góp ý hoặc yêu cầu hỗ trợ bằng văn bản. Xem trạng thái và câu trả lời trong **Phản hồi đã gửi**. Xem [hợp đồng phản hồi qua WebSocket](docs/api/notification.md).
+**Cài đặt → Trợ giúp và phản hồi** mở màn hình **Gửi và xem phản hồi**. Android cho phép chọn, xem trước và gỡ một ảnh trước khi gửi. Xem trạng thái và câu trả lời trong **Phản hồi đã gửi**. Xem [hợp đồng phản hồi qua WebSocket](docs/api/notification.md).
+
+Xem [cách thử công cụ cuộc họp trên Android](docs/MEETING_TOOLS.md) để kiểm tra con trỏ, chọn đối tượng, quét màn hình, tìm kiếm, cửa sổ nổi và mốc bản ghi.
 
 Chạy `flutter run` để kết nối [máy chủ AWS](https://minimeetingroom.duckdns.org) qua HTTPS và WSS trên cổng 443. Không cần cùng Wi-Fi với Backend. Nếu trước đây chạy bằng `--dart-define-from-file`, hãy bỏ cấu hình LAN cũ và khởi chạy lại. Xem [cách đổi môi trường](docs/api/bridge.md).
 
 **[Khám phá](docs/EXPLORE.md)** dùng danh mục do Java công bố. Thử bộ lọc, nhãn dán và hình nền bằng camera, chọn **Áp dụng** rồi vào phòng bằng mã của máy chủ. Ứng dụng xử lý hình ảnh trên máy trước khi gửi tới người khác.
 
-Trên Trang chủ, **Vào phòng** mở lịch qua máy chủ. Trong **Phòng gần đây**, chủ phòng có thể chạm phòng đã đóng để mở lại sau khi máy chủ dọn xong. Nếu mất WSS, ứng dụng báo lỗi kết nối. Android và iOS đã có cấu hình nhận [liên kết mời](docs/JOIN_MEETING.md#lien-ket-moi). Cần xác minh tên miền cho từng bản ký phát hành.
+Trên Trang chủ, **Vào phòng** mở lịch qua máy chủ. Trong **Phòng gần đây**, chỉ chủ phòng thấy mũi tên **Mở lại phòng** sau khi máy chủ dọn xong phiên cũ. Chạm mũi tên hoặc thẻ phòng để mở lại. Nếu mất WSS, ứng dụng báo lỗi kết nối. Android và iOS đã có cấu hình nhận [liên kết mời](docs/JOIN_MEETING.md#lien-ket-moi). Cần xác minh tên miền cho từng bản ký phát hành.
 
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
 
-Trong phòng thật, mở **Thêm → Cài đặt** để bật duyệt, khóa phòng, tắt micro, cấp quyền nhãn dán, chuyển quyền chủ phòng hoặc mời thành viên rời phòng. Vào **Thành viên → Quản lý phòng chờ** để duyệt hoặc từ chối yêu cầu. Thành viên có thể bật lại micro sau khi bị tắt. Chạm tên phòng để sao chép mã. Chủ phòng có thể chọn **Mời thành viên** để gửi thông báo trong ứng dụng theo địa chỉ email.
+Thanh điều khiển tự ẩn sau 5 giây không thao tác. Chạm vào vùng video để hiện lại, chạm lần nữa để ghim người nói. Khi đang giữ tay trên màn hình hoặc bật điều hướng hỗ trợ tiếp cận, thanh luôn hiện.
+
+Trên thanh điều khiển, chọn **Chia sẻ** để mở tùy chọn trình chiếu và âm thanh. Khi đang chia sẻ màn hình, chọn **Dừng** để kết thúc ngay. Dùng **Chat** để trò chuyện, chạm tên phòng để xem thông tin và chạm số người ở đầu phòng để xem danh sách thành viên.
+
+**Thêm** tập hợp các ô Giơ tay, Biểu cảm, Hiệu ứng, Bảng trắng, Mini Game và Ghi hình tùy quyền. Mở **Chat → Tệp chia sẻ** để gửi và nhận tệp. Nút Chat đếm cả tin nhắn và tệp chưa xem. Mở **Thêm → Hiệu ứng** rồi chạm vào bộ lọc, hình nền hoặc nhãn dán để đổi ngay trên video đang phát. Đóng bảng sẽ giữ lựa chọn cuối cùng.
+
+**Cửa sổ nổi** tự mở khi về màn hình chính trong phòng họp trên thiết bị Android hỗ trợ và cho phép Hình trong hình. Cửa sổ ưu tiên màn hình người khác đang chia sẻ, sau đó đến người được ghim hoặc đang nói. Chạm để mở rộng, hoặc mở lại ứng dụng để tiếp tục thao tác. Rời phòng sẽ tắt chế độ này.
+
+**Bảng trắng** mở từ **Thêm → Bảng trắng**. Thanh công cụ nổi ở cạnh dưới khi cầm dọc và chuyển sang trái khi xoay ngang. Chạm vào tỷ lệ ở góc trên bên phải để chọn **Vừa bảng** (xem đủ bảng 16∶9), **Lấp đầy** (mặc định 100%) hoặc **Toàn màn hình** (ẩn các thanh công cụ). Dùng hai ngón tay để thu phóng và di chuyển hoặc chọn **Kéo** để di chuyển bằng một ngón. Thao tác xem chỉ ảnh hưởng đến thiết bị của bạn.
+
+Chạm lại **Bút** để ẩn hoặc hiện bảng màu nhanh khi cầm dọc, hoặc mở phần chỉnh nét khi cầm ngang. Menu **⋮** có các tùy chọn theo công cụ như màu, độ dày, tô hình và độ rộng tẩy. **Hình học** gồm đường thẳng, mũi tên, chữ nhật và elip. Chọn **Tẩy → Xóa nét** hoặc **Tẩy một phần**. Hoàn tác và Làm lại ở đầu bảng. Đưa ảnh JPEG hoặc PNG tối đa 512 KB vào Tệp của phòng trước khi chèn. Chủ phòng mở **⋮ → Quyền vẽ** để cấp quyền cho mọi người hoặc từng người. **⋮ → Xuất ảnh PNG** chia sẻ toàn bộ bảng, không kèm lưới chấm và công cụ nổi.
+
+**Văn bản trên bảng trắng**. Chọn **T** rồi chạm vào bảng để mở khung nhập. Kéo biểu tượng bốn mũi tên để đổi vị trí, bấm **✓** để lưu hoặc **×** để hủy. Khi vẫn chọn **T**, chạm chữ đã lưu để sửa hoặc kéo trực tiếp chữ để di chuyển. Chủ phòng và người viết có thể sửa khi có quyền vẽ.
+
+**Chú thích màn hình** mở từ nút bút ở khung trình chiếu hoặc **Thêm → Chú thích màn hình**. Nét vẽ trên màn hình và trên bảng trắng được lưu ở hai lớp riêng. Trên máy phát toàn màn hình, trình chỉnh sửa chỉ hiện lớp nét để tránh lặp hình. Thiết bị nhận hiển thị nét trên video.
+
+**Chất lượng mạng** hiển thị bằng ba vạch sóng ở đầu phòng. Chạm vào biểu tượng để xem độ trễ, dao động và tỷ lệ mất gói. Chỉ số nào chưa đo được sẽ được ẩn. Khi cả ba vạch màu xám, ứng dụng đang chờ số liệu. Ứng dụng tự giảm chất lượng camera khi mạng yếu.
+
+Trong danh sách thành viên, chủ phòng bấm **⋮** bên phải từng người để tắt micro, tắt camera, hạ tay, dừng chia sẻ, cấp hoặc thu hồi quyền dùng nhãn dán và ghi hình. Các mục hiển thị theo trạng thái của người đó. **Chuyển chủ phòng** và **Mời ra khỏi phòng** cần xác nhận đúng người đã chọn. **Tắt micro tất cả** áp dụng cho mọi người trừ chủ phòng. Thành viên có thể tự bật lại micro.
+
+Mở **Thêm → Cài đặt** để bật hoặc tắt chế độ duyệt, khóa phòng hoặc kết thúc cuộc họp. Để duyệt yêu cầu vào phòng, chạm biểu tượng đồng hồ ở đầu phòng khi có người chờ hoặc mở **Thêm → Quản lý phòng chờ**. Chạm tên phòng để sao chép mã hoặc chọn **Mời thành viên** để gửi thông báo trong ứng dụng theo địa chỉ email.
 
 Mở **Thêm → Mini Game** để xem [trò chơi trong phòng](docs/api/game.md). Chủ phòng chọn Vòng quay, Đua vịt hoặc Roulette, thời lượng từ 1 đến 60 giây và ít nhất hai người chơi. Máy chủ quyết định kết quả. Khi vào muộn hoặc kết nối lại, ứng dụng phát tiếp theo thời gian máy chủ.
 
@@ -189,7 +211,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`schedule_api.dart`](lib/api/schedule_api.dart) | F | Gửi yêu cầu xem, đặt, sửa, hủy và mở lịch hẹn qua WSS. |
 | [`notification_api.dart`](lib/api/notification_api.dart) | F | Đồng bộ hộp thư, lời mời, trạng thái đã đọc và yêu cầu xóa thông báo. |
 | [`effect_api.dart`](lib/api/effect_api.dart) | G | Trao đổi danh mục hiệu ứng và nhận thay đổi từ máy chủ. |
-| [`collaboration_api.dart`](lib/api/collaboration_api.dart) | G | Đồng bộ bảng trắng, tài liệu, ghi chú và nét vẽ theo phiên họp. |
+| [`collaboration_api.dart`](lib/api/collaboration_api.dart) | G | Giơ tay, biểu cảm, bảng trắng, chú thích và tín hiệu người nói qua WSS. |
 | [`game_api.dart`](lib/api/game_api.dart) | G | Gửi lệnh trò chơi và nhận trạng thái do máy chủ xác nhận. |
 
 ### `lib/controller/` · 16 file
@@ -210,7 +232,8 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`live_recording_controller.dart`](lib/controller/live_recording_controller.dart) | G | Đồng bộ quyền và trạng thái ghi trong phòng, điều khiển bộ ghi Android. |
 | [`recording_controller.dart`](lib/controller/recording_controller.dart) | G | Quản lý thư viện bản ghi theo tài khoản. |
 | [`effect_controller.dart`](lib/controller/effect_controller.dart) | G | Quản lý lựa chọn sticker, bộ lọc và nền theo quyền của thành viên. |
-| [`collaboration_controller.dart`](lib/controller/collaboration_controller.dart) | G | Quản lý phiên bản và trạng thái bảng trắng, tài liệu, ghi chú, nét vẽ. |
+| [`collaboration_controller.dart`](lib/controller/collaboration_controller.dart) | G | Theo dõi tay đang giơ và biểu cảm theo phiên phòng, tải lại sau khi nối lại. |
+| [`board_controller.dart`](lib/controller/board_controller.dart) | G | Phân trang, đồng bộ từng lớp, xếp hàng nét vẽ, xử lý quyền và nối lại. |
 | [`game_controller.dart`](lib/controller/game_controller.dart) | G | Quản lý lượt chơi, đồng hồ và kết quả đã được máy chủ đồng bộ. |
 | [`settings_controller.dart`](lib/controller/settings_controller.dart) | B | Quản lý giao diện, thiết bị ưu tiên và các tùy chọn trên máy. |
 
@@ -222,6 +245,7 @@ Khi giải mã, API cần kiểm tra mã lỗi trước khi tạo model thành c
 | [`audio_service.dart`](lib/services/audio_service.dart) | E | Quản lý micro, đường phát âm thanh, loa, tai nghe và gián đoạn âm thanh. |
 | [`webrtc_service.dart`](lib/services/webrtc_service.dart) | E | Điều phối ICE, kết nối nhận và đăng ký theo bố cục. [MediaPublisher](lib/services/media_publisher.dart) quản lý kết nối phát. |
 | [`screen_share_service.dart`](lib/services/screen_share_service.dart) | E | Xin phép MediaProjection và quản lý dịch vụ chạy trước của Android khi chia sẻ màn hình. |
+| [`screen_playback.dart`](lib/services/screen_playback.dart) | E | Theo dõi khi Android dừng chia sẻ và nối luồng âm thanh hệ thống với WebRTC. |
 | [`adaptive_video_service.dart`](lib/services/adaptive_video_service.dart) | E | Đánh giá mẫu mạng, điều chỉnh video tự động và ưu tiên thoại. |
 | [`effect_service.dart`](lib/services/effect_service.dart) | G | Tải và kiểm tra tài nguyên. [Bộ xử lý ảnh](lib/services/effects/) áp dụng hiệu ứng vào video. |
 | [`recording_capture.dart`](lib/services/recording_capture.dart) | G | Cập nhật các nguồn WebRTC cho bộ ghi Android. |

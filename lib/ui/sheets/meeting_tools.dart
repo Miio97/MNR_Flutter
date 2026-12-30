@@ -4,51 +4,85 @@ extension _Tools on _SheetState {
   _Body tools() {
     switch (page) {
       case Panel.tools:
+        final recorder = s.liveRecording;
+        final recording = recorder != null && recorder.recording;
         return (
           [
-            grid([
-              for (final (p, id, color) in [
-                (Panel.chat, '838cb49c', 0),
-                (Panel.reactions, '6d440f0e', 1),
-                (Panel.share, 'f92851e4', 2),
-                (Panel.board, '98e3f4dd', 3),
-                (Panel.notes, '44172921', 1),
-                (Panel.files, 'e9a00dc7', 0),
-                (Panel.effects, 'e0fe15ed', 4),
-                (Panel.background, '15511cdd', 2),
-                (Panel.stickers, '1984709a', 6),
-                (Panel.record, '7fdd3071', 5),
-                (Panel.info, '3694087', 2),
-                (Panel.settings, '2e1030d1', 0),
-              ])
-                if (s.can(p))
+            grid(
+              [
+                if (s.can(Panel.reactions)) ...[
                   (
-                    p == Panel.settings ? 'Cài đặt' : p.title,
-                    id,
-                    color,
+                    s.hand ? 'Hạ tay' : 'Giơ tay',
+                    '39c0aa80',
+                    0,
                     () {
-                      if ((p == Panel.chat || p == Panel.files) &&
-                          widget.onOpenSidePanel != null) {
-                        final cb = widget.onOpenSidePanel!;
-                        Navigator.of(context).pop();
-                        cb(p);
-                        return;
-                      }
-                      if (s.liveMedia != null &&
-                          (p == Panel.effects ||
-                              p == Panel.background ||
-                              p == Panel.stickers)) {
-                        final live = s.liveMedia!;
-                        final nav = Navigator.of(context);
-                        final hostCtx = nav.context;
-                        nav.pop();
-                        showCameraEffects(hostCtx, live);
-                        return;
-                      }
-                      go(p);
+                      s.toggleHand();
+                      close();
                     },
                   ),
-            ]),
+                  ('Biểu cảm', '6d440f0e', 1, () => go(Panel.reactions)),
+                ],
+                if (s.can(Panel.effects))
+                  (
+                    'Hiệu ứng',
+                    'effects',
+                    4,
+                    () {
+                      final live = s.liveMedia;
+                      if (live == null) return go(Panel.effects);
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      showCameraEffects(nav.context, live);
+                    },
+                  ),
+                if (s.can(Panel.board))
+                  (
+                    'Bảng trắng',
+                    '98e3f4dd',
+                    3,
+                    () {
+                      final draw = widget.onDraw;
+                      if (draw == null) return go(Panel.board);
+                      close();
+                      draw(false);
+                    },
+                  ),
+                if (s.game != null && widget.onOpenGame != null)
+                  (
+                    'Mini Game',
+                    'game',
+                    0,
+                    () {
+                      close();
+                      widget.onOpenGame!();
+                    },
+                  ),
+                if (s.can(Panel.record))
+                  (
+                    recording
+                        ? (recorder.paused ? 'Tạm dừng' : 'Đang ghi')
+                        : 'Ghi hình',
+                    '7fdd3071',
+                    5,
+                    () => go(Panel.record),
+                  ),
+              ],
+              selected: s.hand ? 'Hạ tay' : null,
+              quick: true,
+              iconOverrides: {
+                'effects': iconBox(
+                  'effects',
+                  4,
+                  symbol: Icons.auto_awesome_outlined,
+                ),
+                'game': iconBox(
+                  'game',
+                  0,
+                  symbol: Icons.sports_esports_outlined,
+                ),
+                if (recording) '7fdd3071': RecordingTimer(recorder),
+              },
+            ),
             if (widget.onAssistant != null)
               for (final replay in [false, true])
                 row(
@@ -65,26 +99,79 @@ extension _Tools on _SheetState {
                     widget.onAssistant!(replay);
                   },
                 ),
-            if (s.game != null && widget.onOpenGame != null)
+            if (s.liveMedia != null &&
+                (s.sharing || s.hasRemoteScreen) &&
+                widget.onDraw != null)
               row(
-                'Mini Game',
-                'Vòng quay, đua vịt và roulette',
-                leading: const Icon(Icons.sports_esports_rounded, color: mint),
+                'Chú thích màn hình',
+                'Vẽ trên nội dung đang chia sẻ',
+                leading: const Icon(Icons.draw_outlined, color: mint),
                 tap: () {
                   close();
-                  widget.onOpenGame!();
+                  widget.onDraw!(true);
                 },
               ),
+            if (s.isHost) section('Quản lý phòng'),
             if (s.isHost) waitingRow(),
+            if (s.can(Panel.settings))
+              row(
+                'Cài đặt',
+                '',
+                leading: const Icon(Icons.settings_outlined, color: mint),
+                tap: () => go(Panel.settings),
+              ),
           ],
-          inviteButton(secondary: true),
+          inviteButton(),
         );
       case Panel.reactions:
       case Panel.stickers:
         return reactions();
       case Panel.share:
+        final presenter = s.remoteScreenSharer;
+        if (s.sharing) {
+          return (
+            [
+              hint(
+                'Đang chia sẻ màn hình',
+                '${s.sharingAppOnly ? "Chỉ một ứng dụng" : "Toàn bộ màn hình"} · ${s.sharingAudio ? "Có âm thanh hệ thống" : "Không chia sẻ âm thanh"}',
+                '757d9308',
+              ),
+              if (s.sharingAudio)
+                action('Tắt âm thanh chia sẻ', () async {
+                  await s.stopLiveScreenAudio();
+                  if (mounted) {
+                    show(
+                      'Đã tắt âm thanh chia sẻ. Hình ảnh màn hình vẫn đang phát.',
+                    );
+                  }
+                }, icon: 'd804ab58')
+              else if (s.isLiveRoom)
+                hint(
+                  'Âm thanh chia sẻ đang tắt',
+                  'Để bật âm thanh hệ thống, hãy dừng chia sẻ rồi bắt đầu lại để cấp quyền mới.',
+                  '5121705',
+                ),
+            ],
+            primaryButton(
+              'Dừng chia sẻ',
+              () {
+                s.media(share: false);
+                close();
+              },
+              icon: '8ff379e6',
+              danger: true,
+            ),
+          );
+        }
         return (
           [
+            if (presenter != null)
+              hint(
+                '${presenter.displayName} đang chia sẻ màn hình',
+                'Phòng hiện đã có người trình chiếu. Nếu tiếp tục, máy chủ có thể từ chối hoặc thay thế phiên chia sẻ hiện tại.',
+                '5121705',
+                warn: true,
+              ),
             row(
               'Toàn bộ màn hình',
               'Chia sẻ cả ứng dụng bạn đang mở',
@@ -93,7 +180,7 @@ extension _Tools on _SheetState {
               end: !appOnly ? badge('Đã chọn') : const SizedBox.shrink(),
             ),
             row(
-              s.isLiveRoom ? 'Chọn trong Android' : 'Chỉ một ứng dụng',
+              'Chỉ một ứng dụng',
               s.isLiveRoom
                   ? 'Chọn một ứng dụng nếu Android hỗ trợ. Kiểm tra phạm vi trước khi đồng ý.'
                   : 'Giữ các ứng dụng khác ở chế độ riêng tư',
@@ -101,69 +188,103 @@ extension _Tools on _SheetState {
               tap: () => change(() => appOnly = true),
               end: appOnly ? badge('Đã chọn') : const SizedBox.shrink(),
             ),
-            if (!s.isLiveRoom)
-              toggle(
-                'Chia sẻ âm thanh',
-                'Phát âm thanh thiết bị trong cuộc họp',
-                'd804ab58',
-                audio,
-                (v) => change(() => audio = v),
-              ),
+            toggle(
+              'Chia sẻ âm thanh',
+              s.isLiveRoom
+                  ? 'Phát âm thanh hệ thống trong cuộc họp (Android 10+)'
+                  : 'Phát âm thanh thiết bị trong cuộc họp',
+              'd804ab58',
+              audio,
+              (v) => change(() => audio = v),
+            ),
             hint(
               'Bảo vệ quyền riêng tư',
               s.isLiveRoom
-                  ? 'Chỉ chia sẻ hình ảnh. Micro được bật và tắt riêng. Không chia sẻ âm thanh hệ thống.'
+                  ? 'Ứng dụng sẽ hỏi xác nhận và xin quyền hệ thống trước mỗi lần chia sẻ. Micro được điều khiển độc lập.'
                   : 'Chỉ trình chiếu slide mẫu, không thu màn hình hoặc âm thanh.',
               '5121705',
             ),
           ],
-          primaryButton(s.sharing ? 'Dừng chia sẻ' : 'Bắt đầu chia sẻ', () {
-            s.shareAppOnly = appOnly;
-            s.shareAudio = !s.isLiveRoom && audio;
-            s.media(share: !s.sharing);
-            close();
-          }, icon: '8ff379e6'),
+          primaryButton(
+            s.liveMedia?.shareStarting == true
+                ? 'Đang mở quyền chia sẻ…'
+                : 'Bắt đầu chia sẻ',
+            s.liveMedia?.shareStarting == true
+                ? null
+                : () async {
+                    if (!s.isLiveRoom) {
+                      s.shareAppOnly = appOnly;
+                      s.shareAudio = audio;
+                      s.media(share: true);
+                      close();
+                      return;
+                    }
+                    final live = s.liveMedia;
+                    if (live != null && !live.isScreenShareSupported) {
+                      show(
+                        'Thiết bị hiện tại chưa hỗ trợ chia sẻ màn hình (hiện hỗ trợ Android).',
+                      );
+                      return;
+                    }
+                    final confirmed = await showScreenSharePermissionDialog(
+                      context,
+                      appOnly: appOnly,
+                      shareAudio: audio,
+                      activePresenterName: presenter?.displayName,
+                    );
+                    if (!confirmed || !mounted) return;
+
+                    final messenger = ScaffoldMessenger.maybeOf(context);
+                    final outcome = await s.startLiveShare(
+                      appOnly: appOnly,
+                      shareAudio: audio,
+                    );
+                    if (!mounted) return;
+                    switch (outcome) {
+                      case ScreenShareOutcome.started:
+                        close();
+                      case ScreenShareOutcome.startedWithoutAudio:
+                        final msg =
+                            live?.screenShareNotice ??
+                            'Đang chia sẻ hình ảnh màn hình (không có âm thanh hệ thống).';
+                        close();
+                        messenger
+                          ?..hideCurrentSnackBar()
+                          ..showSnackBar(SnackBar(content: Text(msg)));
+                      case ScreenShareOutcome.audioPermissionPermanentlyDenied:
+                        if (live != null) {
+                          await showPermissionSettingsDialog(
+                            context,
+                            deviceName: 'thu âm hệ thống',
+                            onOpenSettings: live.openAppSettings,
+                          );
+                        }
+                      case ScreenShareOutcome.audioPermissionDenied:
+                      case ScreenShareOutcome.unsupportedPlatform:
+                      case ScreenShareOutcome.failed:
+                        show(
+                          live?.error ?? 'Không thể bắt đầu chia sẻ màn hình. Vui lòng thử lại.',
+                        );
+                      case ScreenShareOutcome.cancelled:
+                        break;
+                    }
+                  },
+            icon: '8ff379e6',
+          ),
         );
       case Panel.board:
-        return board();
-      case Panel.notes:
         return (
           [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: box(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  label(s.title, size: 18, bold: true),
-                  label(
-                    '${s.startedAt.toLocal().day} tháng ${s.startedAt.toLocal().month} · ${s.startTime}',
-                    size: 12,
-                    color: muted,
-                  ),
-                  TextFormField(
-                    initialValue: s.notes,
-                    minLines: 4,
-                    maxLines: 8,
-                    onChanged: (v) => s.notes = v,
-                    style: type(14, ink, FontWeight.w400),
-                    decoration: const InputDecoration(
-                      isCollapsed: true,
-                      filled: false,
-                      contentPadding: EdgeInsets.zero,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      hintText: 'Nhập thêm ghi chú…',
-                    ),
-                  ),
-                ],
-              ),
+            hint(
+              'Vẽ cùng nhau',
+              'Dùng bút, hình, chữ và ảnh trên bảng chung.',
+              '98e3f4dd',
             ),
-            label('●  Chỉ giữ trong phiên mẫu', size: 12, color: muted),
           ],
-          primaryButton('Hoàn tất', close, icon: 'd2aa9561'),
+          primaryButton('Mở bảng', () => widget.onDraw?.call(false)),
         );
+      case Panel.network:
+        return ([NetworkStatsOverlay(s.liveMedia?.monitor?.linkStats)], null);
       case Panel.files:
         return filePanel();
       case Panel.effects:

@@ -10,6 +10,7 @@ import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart'
 import 'dart:io';
 
 import 'media_publisher.dart';
+import 'adaptive_video_service.dart';
 
 import '../api/media_api.dart';
 import 'camera_service.dart';
@@ -244,8 +245,13 @@ final class WebRtcService {
     this.onChanged,
     this.onReceiveError,
     required this.onPublishError,
+    PeerFactory? createPeer,
   }) {
-    publisher = MediaPublisher(api, onPublishError);
+    publisher = MediaPublisher(
+      api,
+      onPublishError,
+      createPeer: createPeer ?? createPeerConnection,
+    );
   }
   final MediaApi api;
   final RemoteVideoGateway? remoteGateway;
@@ -266,6 +272,48 @@ final class WebRtcService {
   RTCVideoRenderer? rendererFor(String participantId) =>
       _video?.rendererFor(participantId);
   RTCVideoRenderer? get screen => _channels['SCREEN']?.firstRenderer;
+  String? get remoteScreenPublication => _channels['SCREEN']
+      ?._subscriptions
+      .values
+      .where(
+        (sub) =>
+            !sub.closed &&
+            sub.participantId == screenSharerParticipantId &&
+            identical(sub.receiver?.renderer, screen),
+      )
+      .firstOrNull
+      ?.publication;
+  String? get screenSharerParticipantId =>
+      _channels['SCREEN']?.firstParticipantId;
+  bool get hasRemoteScreen => _channels['SCREEN']?.hasAnyActiveTrack ?? false;
+  bool get hasRemoteScreenAudio =>
+      _channels['SCREEN_AUDIO']?.hasAnyActiveTrack ?? false;
+  String? publicationOf(String kind) => publisher.publication(kind);
+
+  void limitIncomingVideo(bool limited) {
+    final video = _video;
+    if (video == null || !active || _direct || video.limited == limited) return;
+    video.limited = limited;
+    video._reconcileSubscriptions();
+  }
+
+  List<MediaPeer> get statsPeers => [
+    if (active)
+      for (final c in _channels.values) ...[
+        if (publisher.activePeer(c.kind) case final pc?)
+          (kind: c.kind, participant: c._self!, sending: true, pc: pc),
+        for (final sub in c._subscriptions.values)
+          if (!sub.closed &&
+              !sub.negotiating &&
+              sub.receiver is _FlutterWebRtcReceiver)
+            (
+              kind: c.kind,
+              participant: sub.participantId,
+              sending: false,
+              pc: (sub.receiver as _FlutterWebRtcReceiver).pc,
+            ),
+      ],
+  ];
 
   /// Only tracks already received by this room. No new subscriptions for capture.
   Iterable<ReceivedTrack> get receivedTracks sync* {
@@ -385,7 +433,7 @@ final class WebRtcService {
   }
 
   Future<void> _probeInitialKindStates(int epoch) async {
-    for (final kind in const ['VIDEO', 'AUDIO', 'SCREEN']) {
+    for (final kind in const ['VIDEO', 'AUDIO', 'SCREEN', 'SCREEN_AUDIO']) {
       if (!active || epoch != _epoch) return;
       try {
         final state = await api.send('${kind}_STATE');
@@ -423,7 +471,11 @@ final class WebRtcService {
     }
   }
 
-  Future<bool> publish(String kind, MediaStream input) async {
+  Future<bool> publish(
+    String kind,
+    MediaStream input, {
+    String? screenPublication,
+  }) async {
     if (!active) return false;
     return publisher.publish(
       kind,
@@ -431,6 +483,7 @@ final class WebRtcService {
       _iceServers,
       direct: _direct,
       relay: relay,
+      screenPublication: screenPublication,
     );
   }
 
@@ -467,6 +520,7 @@ class _Channel {
   );
   final String kind;
   bool get visual => kind == 'VIDEO' || kind == 'SCREEN';
+  bool limited = false;
   static const int maxConcurrentVideoSubscriptions = 12;
   static const int _unsubscribeBatchLimit = 6;
 
@@ -498,6 +552,26 @@ class _Channel {
       .firstOrNull
       ?.receiver
       ?.renderer;
+
+  String? get firstParticipantId {
+    final activeSub = _subscriptions.values
+        .where((s) => !s.closed && !_pausedPublications.contains(s.publication))
+        .firstOrNull;
+    if (activeSub != null) return activeSub.participantId;
+    for (final entry in _remoteSources.entries) {
+      if (entry.key != _self && !_pausedPublications.contains(entry.value)) {
+        return entry.key;
+      }
+    }
+    return null;
+  }
+
+  bool get hasAnyActiveTrack => _subscriptions.values.any(
+    (s) =>
+        !s.closed &&
+        s.receiver?.hasVideoTrack == true &&
+        !_pausedPublications.contains(s.publication),
+  );
 
   /// Trả về `RTCVideoRenderer` của thành viên khác nếu đã nhận được luồng video.
   RTCVideoRenderer? rendererFor(String participantId) {
@@ -582,6 +656,7 @@ class _Channel {
   }
 
   String _desiredLayerFor(String participantId, int totalDesired) {
+    if (limited && !_direct && kind == 'VIDEO') return 'low';
     if (!visual || _direct || totalDesired <= 1) return 'high';
     if (_highPriorityParticipantId != null) {
       return participantId == _highPriorityParticipantId ? 'high' : 'low';

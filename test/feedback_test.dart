@@ -73,6 +73,19 @@ Future<SessionService> _session() async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('Ảnh chỉ được gửi nếu vừa giới hạn 80.000 ký tự', () async {
+    var sent = 0;
+    final api = FeedbackApi(_Signal((type,body) async {
+      expect(type,'FEEDBACK_NEW');
+      expect(body['image'],hasLength(80000));
+      sent++;
+      return {};
+    }));
+    await api.send(FeedbackKind.help,'Ảnh',image:'A'*80000);
+    await expectLater(api.send(FeedbackKind.help,'Ảnh',image:'A'*80004),throwsA(isA<ApiException>()));
+    expect(sent,1);
+  });
+
   test('Kiểm tra độ dài UTF-16 và ba loại phản hồi trước khi gửi', () async {
     final sent = <String>[];
     final api = FeedbackApi(

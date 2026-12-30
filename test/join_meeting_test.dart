@@ -18,6 +18,7 @@ import 'package:mnr_flutter/controller/notification_controller.dart';
 import 'package:mnr_flutter/controller/schedule_controller.dart';
 import 'package:mnr_flutter/controller/settings_controller.dart';
 import 'package:mnr_flutter/main.dart';
+import 'package:mnr_flutter/model/room.dart';
 import 'package:mnr_flutter/model/user.dart';
 import 'package:mnr_flutter/services/avatar_cache_service.dart';
 import 'package:mnr_flutter/services/room_session_service.dart';
@@ -361,7 +362,12 @@ void main() {
   ) async {
     final signal = _RoomSignal();
     await home(t, signal: signal, host: 7, closed: true);
-    await tap(t, 'Phòng từ sảnh');
+    final arrow = find.byTooltip('Mở lại phòng');
+    await t.ensureVisible(find.text('Phòng từ sảnh'));
+    await t.pumpAndSettle();
+    expect(arrow, findsOneWidget);
+    await t.tap(arrow);
+    await t.pumpAndSettle();
     expect(signal.calls, ['REOPEN_ROOM']);
     final waiting = t.widget<RoomWaitingScreen>(find.byType(RoomWaitingScreen));
     expect(waiting.isHostFlow, isTrue);
@@ -371,9 +377,39 @@ void main() {
   testWidgets('Khách không được mở lại phòng đã đóng', (t) async {
     final signal = _RoomSignal();
     await home(t, signal: signal, closed: true);
+    expect(find.byTooltip('Mở lại phòng'), findsNothing);
     await tap(t, 'Phòng từ sảnh');
     expect(signal.calls, isEmpty);
     expect(find.textContaining('chờ chủ phòng mở lại'), findsOneWidget);
+  });
+
+  testWidgets('Mũi tên mở lại chỉ hiện sau khi dọn xong phiên', (t) async {
+    final signal = _RoomSignal();
+    await home(t, signal: signal, host: 7, closed: true);
+    final dashboard = HomeScope.of(t.element(find.byType(HomeScreen))).home;
+    final room = dashboard.recentRooms.single;
+    void updateCleaning(bool cleaning) {
+      dashboard.applyCatalog(
+        RoomCatalog.fromJson({
+          'watchId': 'home',
+          'snapshot': cleaning,
+          'revision': cleaning ? 1 : 2,
+          'rooms': [if (cleaning) room.toJson()],
+          'removed': const [],
+          'evicted': const [],
+          'cleaning': [if (cleaning) room.id],
+        }),
+      );
+    }
+
+    updateCleaning(true);
+    await t.pumpAndSettle();
+    await tap(t, 'Phòng từ sảnh');
+    expect(find.byTooltip('Mở lại phòng'), findsNothing);
+    expect(signal.calls, isEmpty);
+    updateCleaning(false);
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Mở lại phòng'), findsOneWidget);
   });
 
   testWidgets('Mất WSS khi chạm thẻ phòng không vào phòng mẫu', (t) async {

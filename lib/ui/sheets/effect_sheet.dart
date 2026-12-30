@@ -5,34 +5,142 @@ Future<void> showCameraEffects(
   MediaController media,
 ) async {
   media.effects.discard();
+  media.effects.activate();
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
     builder: (context) => SafeArea(
       child: FractionallySizedBox(
-        heightFactor: .68,
-        child: SingleChildScrollView(
+        heightFactor: .88,
+        child: Padding(
           padding: EdgeInsets.fromLTRB(
             16,
-            0,
+            4,
             16,
-            MediaQuery.viewInsetsOf(context).bottom + 16,
+            MediaQuery.viewInsetsOf(context).bottom,
           ),
           child: ListenableBuilder(
             listenable: media,
-            builder: (_, _) => EffectPicker(
-              media.effects,
-              allowed: media.allowed,
-              onApplied: () => Navigator.pop(context),
-            ),
+            builder: (context, _) {
+              final view = media.camera.view;
+              final preview = ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: ColoredBox(
+                  color: const Color(0xff132926),
+                  child: view != null && media.cameraEnabled
+                      ? RTCVideoView(
+                          view,
+                          mirror: media.camera.isFrontCamera,
+                          objectFit: RTCVideoViewObjectFit
+                              .RTCVideoViewObjectFitContain,
+                        )
+                      : const Center(
+                          child: Text(
+                            'Camera đang tắt',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                ),
+              );
+              final controls = SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  children: [
+                    EffectPicker(
+                      media.effects,
+                      allowed: media.allowed,
+                      inMeeting: true,
+                    ),
+                    if (Theme.of(context).platform == TargetPlatform.android)
+                      ExpansionTile(
+                        leading: const Icon(Icons.tune),
+                        title: const Text('Ánh sáng và làm đẹp'),
+                        subtitle: const Text('Áp dụng ngay trong phiên này'),
+                        children: [
+                          Text('Độ sáng · ${media.brightness}'),
+                          Slider(
+                            value: media.brightness.toDouble(),
+                            min: -25,
+                            max: 25,
+                            divisions: 50,
+                            onChanged: (v) =>
+                                media.tuneCamera(brightness: v.round()),
+                          ),
+                          Text('Làm mịn da · ${media.smooth}'),
+                          Slider(
+                            value: media.smooth.toDouble(),
+                            min: 0,
+                            max: 60,
+                            divisions: 30,
+                            onChanged: (v) =>
+                                media.tuneCamera(smooth: v.round()),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                media.tuneCamera(brightness: 0, smooth: 0),
+                            child: const Text('Đặt lại'),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              );
+              return LayoutBuilder(
+                builder: (context, bounds) {
+                  final wide =
+                      bounds.maxWidth >= 520 &&
+                      bounds.maxWidth > bounds.maxHeight;
+                  return Column(
+                    children: [
+                      if (bounds.maxHeight > 115)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Camera và hiệu ứng',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Đóng',
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                          ],
+                        ),
+                      Expanded(
+                        child: Flex(
+                          direction: wide ? Axis.horizontal : Axis.vertical,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 12,
+                          children: [
+                            if (bounds.maxHeight > 300 || wide)
+                              SizedBox(
+                                width: wide ? bounds.maxWidth * .36 : null,
+                                height: wide
+                                    ? null
+                                    : media.cameraEnabled
+                                    ? (bounds.maxHeight * .28).clamp(86, 190)
+                                    : 50,
+                                child: preview,
+                              ),
+                            Expanded(child: controls),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
           ),
         ),
       ),
     ),
   );
-  if (!media.closed) media.effects.discard();
 }
 
 extension _Effects on _SheetState {
@@ -41,6 +149,19 @@ extension _Effects on _SheetState {
       const effects = ['Tự nhiên', 'Ánh sáng mềm', 'Sắc nét'];
       return (
         [
+          row(
+            'Hình nền ảo',
+            '',
+            icon: '15511cdd',
+            tap: () => go(Panel.background),
+          ),
+          if (s.can(Panel.stickers))
+            row(
+              'Nhãn dán',
+              '',
+              icon: '1984709a',
+              tap: () => go(Panel.stickers),
+            ),
           Container(
             height: 156,
             clipBehavior: Clip.antiAlias,
@@ -88,7 +209,7 @@ extension _Effects on _SheetState {
                 effects[i],
                 ['d6fec349', '82c6e64f', '6b22afd9'][i],
                 i,
-                () => change(() => effect = i),
+                () => s.update(() => s.effect = effect = i),
               ),
           ], selected: effects[effect]),
           Container(
@@ -106,19 +227,13 @@ extension _Effects on _SheetState {
                 Slider(
                   value: intensity,
                   max: 100,
-                  onChanged: (v) => change(() => intensity = v),
+                  onChanged: (v) => s.update(() => s.intensity = intensity = v),
                 ),
               ],
             ),
           ),
         ],
-        primaryButton('Áp dụng', () {
-          s.update(() {
-            s.effect = effect;
-            s.intensity = intensity;
-          });
-          close();
-        }, icon: 'd2aa9561'),
+        null,
       );
     }
     return (
@@ -132,7 +247,7 @@ extension _Effects on _SheetState {
                   child: InkWell(
                     onTap: () => id == 5
                         ? show('Bản mẫu không truy cập thư viện ảnh.')
-                        : change(() => background = id),
+                        : s.update(() => s.background = background = id),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 6,
@@ -194,10 +309,7 @@ extension _Effects on _SheetState {
             ],
           ),
       ],
-      primaryButton('Dùng hình nền', () {
-        s.update(() => s.background = background);
-        close();
-      }, icon: 'd2aa9561'),
+      null,
     );
   }
 }

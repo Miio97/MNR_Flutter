@@ -61,7 +61,7 @@ extension _LeaveRoom on _SheetState {
         if (!s.isLiveRoom)
           hint(
             'Phiên họp mẫu',
-            'Không lưu ghi chú hoặc bản ghi sau khi thoát.',
+            'Nội dung bảng trắng mẫu sẽ mất khi bạn thoát.',
             '4ff40aa8',
           )
         else if (s.liveRecording?.recording == true)

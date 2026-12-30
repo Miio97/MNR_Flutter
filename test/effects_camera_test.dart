@@ -253,6 +253,36 @@ final class _FakeRemoteVideoGateway implements RemoteVideoGateway {
 }
 
 void main() {
+  test('Android chọn theo hướng khi chỉ có một camera mỗi phía', () {
+    const front = MediaDeviceOption(
+      deviceId: '1',
+      label: 'Camera trước',
+      isFrontFacing: true,
+    );
+    const back = MediaDeviceOption(deviceId: '0', label: 'Camera sau');
+    const otherBack = MediaDeviceOption(deviceId: '2', label: 'Camera sau 2');
+    const pair = [back, front];
+    expect(CameraService.useSourceId(front, pair, android: true), isFalse);
+    expect(CameraService.useSourceId(back, pair, android: true), isFalse);
+    expect(CameraService.useSourceId(front, pair, android: false), isTrue);
+    expect(
+      CameraService.useSourceId(otherBack, [...pair, otherBack], android: true),
+      isTrue,
+    );
+    expect(
+      CameraService.useSourceId(front, [...pair, otherBack], android: true),
+      isFalse,
+    );
+    expect(
+      CameraService.useSourceId(
+        CameraService.defaultCameras.first,
+        pair,
+        android: false,
+      ),
+      isFalse,
+    );
+  });
+
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   late EffectController effects;

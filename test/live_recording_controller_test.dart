@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart'
     show MethodChannel, MethodCall, StandardMethodCodec;
 import 'package:mnr_flutter/controller/assistant_controller.dart';
+import 'package:mnr_flutter/controller/collaboration_controller.dart';
 import 'package:mnr_flutter/controller/chat_controller.dart';
 import 'package:mnr_flutter/controller/media_controller.dart';
 import 'package:mnr_flutter/ui/sheets/assistant_sheet.dart';
@@ -29,6 +30,7 @@ import 'package:mnr_flutter/services/recording_service.dart';
 import 'package:mnr_flutter/services/room_session_service.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/ui/components/meeting_widgets.dart';
+import 'package:mnr_flutter/ui/screens/meeting_screen.dart';
 import 'package:mnr_flutter/ui/sheets/meeting_sheet.dart';
 
 JsonMap _body(String name) =>
@@ -68,6 +70,8 @@ class _Signal implements SignalGateway {
     }),
   );
   final List<bool> handCalls = [];
+  int handSyncs = 0;
+  int handListeners = 0;
   final events = StreamController<SignalEvent>.broadcast(sync: true);
   final joined = _body('join');
   final calls = <String>[];
@@ -94,9 +98,12 @@ class _Signal implements SignalGateway {
     String type,
     void Function(SignalEvent) handler, {
     String? roomId,
-  }) => events.stream
-      .where((event) => event.type == type && event.roomId == roomId)
-      .listen(handler);
+  }) {
+    if (type == 'HAND_CHANGED') handListeners++;
+    return events.stream
+        .where((event) => event.type == type && event.roomId == roomId)
+        .listen(handler);
+  }
 
   void push(JsonMap data, {String roomId = 'r_demo'}) {
     events.add(SignalEvent.create('RECORDING_CHANGED', roomId, null, data));
@@ -125,6 +132,7 @@ class _Signal implements SignalGateway {
       return {};
     }
     if (type == 'INTERACTION_SYNC') {
+      handSyncs++;
       return {
         'hands': [],
         'game': {
@@ -302,6 +310,49 @@ void main() {
     'catchUpEpoch': epoch,
   };
   final native = <MethodCall>[];
+  testWidgets('Phòng có một luồng giơ tay và mở trợ lý từ menu công cụ', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 740);
+    addTearDown(t.view.reset);
+    await t.runAsync(() => setup());
+    final media = MediaController.offline();
+    addTearDown(media.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: meetingTheme(),
+        home: MeetingScreen(
+          demo: RoomDemo.team,
+          roomSession: room,
+          media: media,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(signal.handListeners, 1);
+    await t.tap(find.text('Thêm'));
+    await t.pumpAndSettle();
+    expect(find.text('Giơ tay'), findsOneWidget);
+    expect(find.text('Bảng trắng'), findsOneWidget);
+    expect(find.text('Nghe bù'), findsOneWidget);
+    final open = find.text('Trợ lý cuộc họp');
+    await t.ensureVisible(open);
+    await t.pumpAndSettle();
+    await t.tap(open);
+    await t.pumpAndSettle();
+    final assistant = t
+        .widget<AssistantSheet>(find.byType(AssistantSheet))
+        .assistant;
+    signal.hand(true);
+    await t.pump();
+    expect(assistant.raised, isTrue);
+    expect(signal.handListeners, 1);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump();
+    expect(assistant.ended, isTrue);
+  });
+
   Future<AssistantController> assistant({bool host = true}) async {
     await setup(host: host);
     native.clear();
@@ -314,15 +365,18 @@ void main() {
     });
     final media = MediaController.offline();
     final chat = ChatController(roomSession: room);
+    final interactions = CollaborationController(room);
     final a = AssistantController(
       room,
       media,
       chat,
       recorder,
+      interactions: interactions,
       audioEnabled: true,
     );
     addTearDown(() {
       a.dispose();
+      interactions.dispose();
       chat.dispose();
       media.dispose();
       messenger.setMockMethodCallHandler(ch, null);
@@ -355,11 +409,13 @@ void main() {
         }
         final chat = ChatController(roomSession: room);
         final media = MediaController.offline();
+        final interactions = CollaborationController(room);
         final a = AssistantController(
           room,
           media,
           chat,
           recorder,
+          interactions: interactions,
           audioEnabled: true,
         );
         await Future<void>.delayed(Duration.zero);
@@ -374,6 +430,7 @@ void main() {
         expect(media.camera.onVision, isNull);
         expect(a.ended, isTrue);
         a.dispose();
+        interactions.dispose();
         chat.dispose();
         media.dispose();
         await Future<void>.delayed(Duration.zero);
@@ -382,6 +439,37 @@ void main() {
       }
     },
   );
+
+  test('Nút và cử chỉ đồng bộ một lần, không tự hạ tay giơ thủ công', () async {
+    final a = await assistant();
+    a.media.enabled = true;
+    a.settings.gesture = true;
+    await a.save();
+    expect(signal.handSyncs, 1);
+    await a.interactions.toggle();
+    expect(a.raised, isTrue);
+    for (var t = 0; t <= 6000; t += 200) {
+      a.media.camera.onVision!(t, true, 0);
+    }
+    expect(signal.handCalls, [true]);
+    await a.interactions.toggle();
+    expect(a.raised, isFalse);
+    for (var t = 6200; t <= 9000; t += 200) {
+      a.media.camera.onVision!(t, true, t < 7200 ? 0 : .9);
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(a.interactions.raised('p_demo'), isTrue);
+    expect(signal.handCalls, [true, false, true]);
+    for (var t = 9200; t <= 14000; t += 200) {
+      a.media.camera.onVision!(t, true, 0);
+    }
+    expect(a.raised, isTrue);
+    a.media.camera.onVision!(14200, true, 0);
+    await Future<void>.delayed(Duration.zero);
+    expect(a.interactions.raised('p_demo'), isFalse);
+    expect(signal.handCalls, [true, false, true, false]);
+    expect(signal.handSyncs, 1);
+  });
 
   test(
     'Trợ lý bỏ qua lịch sử, tin của mình, push trùng và thao tác tay cũ',
@@ -647,6 +735,45 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Bắt đầu ghi hình'), findsOneWidget);
     expect(capture.calls, isEmpty);
+  });
+
+  testWidgets('Cấp rồi thu hồi quyền ghi hình từ menu ⋮ đúng thành viên', (
+    t,
+  ) async {
+    await t.runAsync(() => setup());
+    final meeting = MockMeetingController(
+      RoomDemo.team,
+      roomSession: room,
+      liveRecording: recorder,
+    );
+    addTearDown(meeting.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: meetingTheme(),
+        home: Scaffold(
+          body: MeetingSheet(session: meeting, initial: Panel.members),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    for (final allow in [true, false]) {
+      signal.replies['RECORDING_PERMISSION'] = () =>
+          _snapshot(allow ? 2 : 3, allowed: allow ? ['p_guest'] : []);
+      final menu = find.byKey(const ValueKey('manage-p_guest'));
+      await t.ensureVisible(menu);
+      await t.tap(menu);
+      await t.pumpAndSettle();
+      await t.tap(
+        find.text(allow ? 'Cho phép ghi hình' : 'Thu hồi quyền ghi hình'),
+      );
+      await t.pumpAndSettle();
+      expect(signal.permission, {
+        'targetParticipantId': 'p_guest',
+        'allowed': allow,
+      });
+      expect(recorder.state!.allowed.contains('p_guest'), allow);
+      expect(capture.calls, isEmpty);
+    }
   });
 
   testWidgets('Chủ phòng duyệt yêu cầu trực tiếp từ bảng ghi hình', (t) async {

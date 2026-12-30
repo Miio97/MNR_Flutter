@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:image_picker/image_picker.dart';
+import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -28,6 +33,42 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   late final FeedbackController _controller;
   FeedbackKind _kind = FeedbackKind.bug;
   String? _error;
+  Uint8List? _image;
+  bool _picking = false;
+
+  Future<void> _pick() async {
+    if (_picking || _controller.sending) return;
+    setState(() {
+      _picking = true;
+      _error = null;
+    });
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 92,
+        requestFullMetadata: false,
+      );
+      if (file == null || !mounted || !_controller.active) return;
+      if (await file.length() > 12 * 1024 * 1024) throw const FormatException();
+      final bytes = await const MethodChannel('mmr/feedback')
+          .invokeMethod<Uint8List>('compress', await file.readAsBytes());
+      if (bytes == null || bytes.isEmpty || bytes.length > 60000) {
+        throw const FormatException();
+      }
+      if (mounted && _controller.active) setState(() => _image = bytes);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () =>
+              _error = 'Không thể xử lý ảnh. Hãy chọn ảnh JPEG hoặc PNG khác.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
 
   @override
   void initState() {
@@ -47,7 +88,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   }
 
   Future<void> _submit() async {
-    if (_controller.sending || _text.text.length > FeedbackApi.maxLength) {
+    if (_picking ||
+        _controller.sending ||
+        _text.text.length > FeedbackApi.maxLength) {
       return;
     }
     if (_text.text.trim().isEmpty) {
@@ -57,9 +100,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _error = null);
     try {
-      await _controller.send(_kind, _text.text);
+      await _controller.send(
+        _kind,
+        _text.text,
+        image: _image == null ? '' : base64Encode(_image!),
+      );
       if (!mounted || !_controller.active) return;
       _text.clear();
+      setState(() => _image = null);
       accountMessage(context, 'Đã gửi phản hồi.');
     } on ApiException catch (error) {
       if (!mounted || !_controller.active) return;
@@ -219,6 +267,42 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
           ),
         ),
         const SizedBox(height: 8),
+        if (Platform.isAndroid)
+          Row(
+            children: [
+              if (_image case final bytes?)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.memory(
+                    bytes,
+                    width: 64,
+                    height: 64,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              Expanded(
+                child: TextButton.icon(
+                  onPressed: busy || _picking ? null : _pick,
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  label: Text(
+                    _picking
+                        ? 'Đang xử lý…'
+                        : _image == null
+                        ? 'Đính kèm ảnh'
+                        : 'Đổi ảnh',
+                  ),
+                ),
+              ),
+              if (_image != null)
+                IconButton(
+                  tooltip: 'Bỏ ảnh',
+                  onPressed: busy || _picking
+                      ? null
+                      : () => setState(() => _image = null),
+                  icon: const Icon(Icons.close),
+                ),
+            ],
+          ),
         AppButton(
           label: busy ? 'Đang gửi…' : 'Gửi phản hồi',
           icon: Icons.send_rounded,

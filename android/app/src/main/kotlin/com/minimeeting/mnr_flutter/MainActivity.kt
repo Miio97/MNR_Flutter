@@ -1,6 +1,10 @@
 package com.minimeeting.mnr_flutter
 
 import android.Manifest
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.os.Build
+import android.util.Rational
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -30,13 +34,78 @@ class MainActivity : FlutterActivity() {
     private val mediaExecutor = Executors.newSingleThreadExecutor()
     private var recording: MeetingRecorder? = null
     private var assistant: AssistantAudioBridge? = null
+    private var playback: ScreenPlayback? = null
+    private var checks: DeviceChecks? = null
+    private var reader: ScreenReader? = null
+    private var pip: MethodChannel? = null
+
+    private var meetingActive = false
+
+    private fun supportsPip() = Build.VERSION.SDK_INT >= 26 &&
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    @android.annotation.TargetApi(26)
+    private fun pipParams(): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.setAutoEnterEnabled(meetingActive).setSeamlessResizeEnabled(false)
+        }
+        return builder.build()
+    }
+
+    private fun setMeetingActive(active: Boolean): Boolean {
+        meetingActive = active && supportsPip()
+        if (Build.VERSION.SDK_INT >= 31 && supportsPip()) {
+            runCatching { setPictureInPictureParams(pipParams()) }
+        }
+        return meetingActive
+    }
+
+    private fun enterMeetingPip(): Boolean {
+        if (!meetingActive || isFinishing || isDestroyed || Build.VERSION.SDK_INT < 26) return false
+        return isInPictureInPictureMode ||
+            runCatching { enterPictureInPictureMode(pipParams()) }.getOrDefault(false)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT in 26..30) enterMeetingPip()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         (flutterEngine.plugins.get(FlutterWebRTCPlugin::class.java) as? FlutterWebRTCPlugin)?.let {
             cameraOwners[flutterEngine.engineId] = it
         }
+        checks = DeviceChecks(flutterEngine)
+        reader = ScreenReader(this, flutterEngine)
+        pip = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mmr/pip").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "active" -> result.success(setMeetingActive(call.arguments == true))
+                    "ended" -> {
+                        setMeetingActive(false)
+                        if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) {
+                            moveTaskToBack(true)
+                        }
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mmr/feedback")
+            .setMethodCallHandler { call, result ->
+                val bytes = call.arguments as? ByteArray
+                if (call.method != "compress" || bytes == null) {
+                    result.notImplemented()
+                } else mediaExecutor.execute {
+                    val jpeg = runCatching { feedbackImage(bytes) }.getOrNull()
+                    runOnUiThread { result.success(jpeg) }
+                }
+            }
         recording = MeetingRecorder(flutterEngine, applicationInfo.dataDir)
+        playback = ScreenPlayback(flutterEngine, applicationContext)
         assistant = AssistantAudioBridge(flutterEngine, applicationContext)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mmr/camera")
             .setMethodCallHandler { call, result ->
@@ -170,7 +239,18 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
+    override fun onPictureInPictureModeChanged(active: Boolean, config: Configuration) {
+        super.onPictureInPictureModeChanged(active, config)
+        pip?.invokeMethod("changed", active)
+    }
+
     override fun onDestroy() {
+        pip?.setMethodCallHandler(null)
+        reader?.dispose()
+        checks?.dispose()
+        checks = null
+        playback?.dispose()
+        playback = null
         assistant?.dispose()
         assistant = null
         recording?.dispose()

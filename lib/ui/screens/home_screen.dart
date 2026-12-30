@@ -206,7 +206,32 @@ class _HomeDashboardTab extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppDimensions.space16),
-                // Banner minh họa vector + thẻ trắng nổi 3 thao tác nhanh
+                ValueListenableBuilder(
+                  valueListenable: scope.roomSession.session.policy,
+                  builder: (_, policy, _) {
+                    if (!policy.blocked && policy.notice.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return Card(
+                      child: ListTile(
+                        leading: Icon(
+                          policy.blocked
+                              ? Icons.engineering_outlined
+                              : Icons.campaign_outlined,
+                        ),
+                        title: Text(
+                          policy.blocked
+                              ? 'Hệ thống đang bảo trì'
+                              : 'Thông báo hệ thống',
+                        ),
+                        subtitle: policy.notice.isEmpty
+                            ? null
+                            : Text(policy.notice),
+                      ),
+                    );
+                  },
+                ),
+                // Banner và ba thao tác nhanh
                 _HeroWithQuickActions(
                   onCreateRoom: () => openRealCreateFlow(context),
                   onJoinRoom: () => openRealJoinFlow(context),
@@ -290,6 +315,7 @@ class _HomeDashboardTab extends StatelessWidget {
                   for (var i = 0; i < recentRooms.length; i++) ...[
                     RoomCard(
                       room: recentRooms[i],
+                      isHost: recentRooms[i].hostId == account.user?.id,
                       isCleaning: home.isCleaning(recentRooms[i].id),
                       onTap: () => openCatalogRoom(context, recentRooms[i]),
                     ),
@@ -500,7 +526,7 @@ class _HeroWithQuickActions extends StatelessWidget {
 
     return Column(
       children: [
-        const HomeHeroIllustration(height: 170),
+        const HomeHeroIllustration(),
         Transform.translate(
           offset: const Offset(0, -18),
           child: Container(

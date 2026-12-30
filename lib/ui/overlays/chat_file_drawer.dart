@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../controller/chat_controller.dart';
 import '../../controller/file_controller.dart';
 import '../../model/meeting_file.dart';
+import '../../model/search_text.dart';
 import '../components/chat_input.dart';
 import '../components/file_item.dart';
 import '../components/file_progress.dart';
@@ -24,6 +25,7 @@ Future<void> showChatFileDrawer(
   ChatFileTab initialTab = ChatFileTab.chat,
   int? focusId,
   bool canChat = true,
+  String draft = '',
 }) {
   return showGeneralDialog<void>(
     context: context,
@@ -40,6 +42,7 @@ Future<void> showChatFileDrawer(
           initialTab: initialTab,
           focusId: focusId,
           canChat: canChat,
+          draft: draft,
         ),
       );
     },
@@ -70,6 +73,7 @@ class ChatFileDrawer extends StatefulWidget {
     this.initialTab = ChatFileTab.chat,
     this.focusId,
     this.canChat = true,
+    this.draft = '',
   });
 
   final ChatController chatController;
@@ -77,6 +81,7 @@ class ChatFileDrawer extends StatefulWidget {
   final ChatFileTab initialTab;
   final int? focusId;
   final bool canChat;
+  final String draft;
 
   @override
   State<ChatFileDrawer> createState() => _ChatFileDrawerState();
@@ -89,12 +94,14 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
   final _target = GlobalKey();
   bool _locating = false;
   String? _inlineNotice;
+  String? _query;
   int _lastRenderedMessageCount = 0;
 
   @override
   void initState() {
     super.initState();
     _tab = widget.initialTab;
+    _chatInput.text = widget.draft;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncPanelOpenFlags();
     });
@@ -248,6 +255,14 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
     }
     final raw = _chatInput.text;
     if (raw.trim().isEmpty) return;
+    final check = ChatController.sanitizeContent(
+      raw,
+      maxLength: widget.chatController.maxMessageLength,
+    );
+    if (check.error != null) {
+      setState(() => _inlineNotice = check.error);
+      return;
+    }
     _chatInput.clear();
     setState(() => _inlineNotice = null);
     final err = await widget.chatController.send(raw);
@@ -408,6 +423,13 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
                   lines: 1,
                 ),
               ),
+              if (_tab == ChatFileTab.chat)
+                IconButton(
+                  tooltip: _query == null ? 'Tìm tin nhắn' : 'Dừng tìm kiếm',
+                  onPressed: () =>
+                      setState(() => _query = _query == null ? '' : null),
+                  icon: Icon(_query == null ? Icons.search : Icons.search_off),
+                ),
               IconButton(
                 tooltip: 'Đóng',
                 onPressed: () => Navigator.of(context).pop(),
@@ -453,14 +475,108 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
     );
   }
 
+  Future<void> _messageActions(ChatEntry entry) async {
+    final chat = widget.chatController;
+    final pinned = chat.pinned?.serverId == entry.serverId;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.push_pin_outlined),
+                title: Text(
+                  pinned ? 'Bỏ ghim' : 'Ghim cho tôi trong phiên này',
+                ),
+                onTap: () => Navigator.pop(ctx, 'pin'),
+              ),
+              if (widget.canChat) ...[
+                ListTile(
+                  leading: const Icon(Icons.reply),
+                  title: const Text('Trả lời bằng trích dẫn'),
+                  subtitle: const Text('Soạn tin nhắn cho cả phòng'),
+                  onTap: () => Navigator.pop(ctx, 'reply'),
+                ),
+                Wrap(
+                  children: [
+                    for (final emoji in ['👍', '❤️', '👏', '😂', '😮'])
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, emoji),
+                        child: Text(
+                          emoji,
+                          style: const TextStyle(fontSize: 24),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'pin') {
+      chat.pin(pinned ? null : entry.serverId);
+      return;
+    }
+    final text = entry.content.replaceAll(RegExp(r'\s+'), ' ').characters;
+    final excerpt = text.take(80).join() + (text.length > 80 ? '…' : '');
+    final reaction = action == 'reply' ? '' : '$action ';
+    final draft =
+        '↪ ${entry.displayName} «$excerpt» $reaction${_chatInput.text}';
+    _chatInput.value = TextEditingValue(
+      text: draft,
+      selection: TextSelection.collapsed(offset: draft.length),
+    );
+    setState(() => _query = null);
+  }
+
   Widget _buildChatBody() {
     final chat = widget.chatController;
-    final entries = chat.entries;
+    final query = searchText(_query ?? '');
+    final entries = query.isEmpty
+        ? chat.entries
+        : chat.entries
+              .where(
+                (e) =>
+                    searchText(e.displayName).contains(query) ||
+                    searchText(e.content).contains(query),
+              )
+              .toList();
     final myId = chat.currentUserId;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_query != null)
+          TextField(
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'Tìm trong tin đã tải',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: (q) => setState(() => _query = q),
+          )
+        else if (chat.pinned case final pin?)
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.push_pin, size: 16),
+            title: Text(
+              '${pin.displayName} · ${pin.content}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: IconButton(
+              tooltip: 'Bỏ ghim',
+              icon: const Icon(Icons.close),
+              onPressed: () => chat.pin(null),
+            ),
+            onTap: () => _messageActions(pin),
+          ),
         if (chat.loadingInitial && entries.isEmpty)
           const LinearProgressIndicator(minHeight: 2),
         if (chat.historyError != null && entries.isEmpty)
@@ -475,7 +591,25 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
             ),
           ),
         Expanded(
-          child: entries.isEmpty
+          child: entries.isEmpty && query.isNotEmpty
+              ? Center(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Không tìm thấy tin nhắn'),
+                        if (chat.hasMoreHistory)
+                          TextButton(
+                            onPressed: chat.loadingOlder
+                                ? null
+                                : _loadOlderKeepingScroll,
+                            child: const Text('Tải tin cũ hơn'),
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+              : entries.isEmpty
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
@@ -553,16 +687,22 @@ class _ChatFileDrawerState extends State<ChatFileDrawer> {
                             Center(
                               child: label(dayStr, size: 11.5, color: muted),
                             ),
-                          ChatEntryBubble(
-                            entry: entry,
-                            mine: entry.isMine(myId),
-                            onRetry: entry.canRetry
-                                ? () => chat.retry(entry.clientMessageId!)
-                                : null,
-                            onDiscard: entry.canRetry
-                                ? () =>
-                                      chat.discardDraft(entry.clientMessageId!)
-                                : null,
+                          GestureDetector(
+                            onLongPress: entry.serverId == null
+                                ? null
+                                : () => _messageActions(entry),
+                            child: ChatEntryBubble(
+                              entry: entry,
+                              mine: entry.isMine(myId),
+                              onRetry: entry.canRetry
+                                  ? () => chat.retry(entry.clientMessageId!)
+                                  : null,
+                              onDiscard: entry.canRetry
+                                  ? () => chat.discardDraft(
+                                      entry.clientMessageId!,
+                                    )
+                                  : null,
+                            ),
                           ),
                         ],
                       ),

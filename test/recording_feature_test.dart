@@ -914,9 +914,22 @@ void main() {
         await tester.tap(find.byKey(const Key('recording-player-forward')));
         await tester.pump();
         expect(fakeVideoPlatform.positionOf(1), const Duration(seconds: 10));
+        await tester.tap(find.byTooltip('Mốc thời gian'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Thêm mốc tại 00:10'));
+        await tester.pump();
+        expect(find.byTooltip('Xóa mốc'), findsOneWidget);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('recording-player-rewind')));
         await tester.pump();
         expect(fakeVideoPlatform.positionOf(1), Duration.zero);
+
+        await tester.tap(find.byTooltip('Mốc thời gian'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ListTile, '00:10'));
+        await tester.pumpAndSettle();
+        expect(fakeVideoPlatform.positionOf(1), const Duration(seconds: 10));
 
         // Bật/tắt toàn màn hình không lỗi
         await tester.tap(find.byKey(const Key('recording-player-fullscreen')));

@@ -4,16 +4,68 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/mock_meeting_controller.dart';
+import '../../controller/board_controller.dart';
+import '../overlays/whiteboard_overlay.dart';
+import '../sheets/screen_scan_sheet.dart';
 import 'meeting_widgets.dart';
 import '../../model/room.dart';
 import '../../model/participant.dart';
 import 'video_tile.dart';
+import 'recording_stage.dart';
+
+class _ZoomPresentation extends StatefulWidget {
+  const _ZoomPresentation({super.key, required this.child});
+  final Widget child;
+  @override
+  State<_ZoomPresentation> createState() => _ZoomPresentationState();
+}
+
+class _ZoomPresentationState extends State<_ZoomPresentation> {
+  final transform = TransformationController();
+
+  @override
+  void dispose() {
+    transform.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onDoubleTapDown: (tap) {
+      final p = tap.localPosition;
+      transform.value = transform.value.getMaxScaleOnAxis() > 1.01
+          ? Matrix4.identity()
+          : (Matrix4.identity()
+              ..setEntry(0, 0, 2)
+              ..setEntry(1, 1, 2)
+              ..setEntry(0, 3, -p.dx)
+              ..setEntry(1, 3, -p.dy));
+    },
+    child: InteractiveViewer(
+      transformationController: transform,
+      minScale: 1,
+      maxScale: 4,
+      child: widget.child,
+    ),
+  );
+}
 
 class VideoGrid extends StatelessWidget {
-  VideoGrid(this.s, this.open, {super.key, required this.wide});
+  VideoGrid(
+    this.s,
+    this.open, {
+    super.key,
+    required this.wide,
+    this.annotations,
+    this.onAnnotate,
+    this.allowSelection = true,
+  });
+  final BoardController? annotations;
+  final VoidCallback? onAnnotate;
   final MockMeetingController s;
   final ValueChanged<Panel> open;
   final bool wide;
+  final bool allowSelection;
   final Set<String> _renderedTileIds = <String>{};
 
   Widget? _liveVideoFor(Participant p, {required bool mine}) {
@@ -66,10 +118,12 @@ class VideoGrid extends StatelessWidget {
     return VideoTile(
       p,
       photo: s.photos[p.participantId],
-      active: p == s.speaker,
-      onTap: () => s.select(p),
+      active: s.isLiveRoom
+          ? s.speaking(p) || s.focused == p.participantId
+          : p == s.speaker,
+      onTap: allowSelection ? () => s.select(p) : null,
       radius: radius,
-      caption: s.assistant?.hands.contains(p.participantId) == true
+      caption: s.interactions?.raised(p.participantId) == true
           ? '✋ ${caption ?? p.displayName}'
           : caption,
       small: small,
@@ -105,7 +159,7 @@ class VideoGrid extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         tile(speaker, radius: 25),
-        if (speaker.mediaState.micRequested) tag('4899744', 'Đang nói'),
+        if (s.speaking(speaker)) tag('4899744', 'Đang nói'),
         if (!wide && rest.isNotEmpty)
           Positioned(
             right: 14,
@@ -233,9 +287,14 @@ class VideoGrid extends StatelessWidget {
     );
   }
 
+  List<Participant> get _socialOrder {
+    final primary = s.speaker;
+    return [primary, ...s.members.where((p) => p != primary)];
+  }
+
   Widget social(BuildContext context) {
     final compact = wide && MediaQuery.sizeOf(context).height < 390;
-    final list = s.members;
+    final list = _socialOrder;
     final cols = compact && list.length > 6
         ? (list.length / 2).ceil().clamp(4, 6)
         : wide
@@ -291,21 +350,199 @@ class VideoGrid extends StatelessWidget {
     final share = s.sharing;
     final remote = s.liveMedia?.remoteScreen;
     if (remote != null) {
-      return ColoredBox(
-        color: Colors.black,
-        child: RTCVideoView(
-          remote,
-          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+      final presenterName = s.remoteScreenSharer?.displayName ?? 'Thành viên';
+      return ClipRRect(
+        key: presentationKey,
+        borderRadius: BorderRadius.circular(22),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(
+              color: Colors.black,
+              child: _ZoomPresentation(
+                key: ValueKey(s.liveMedia?.remoteScreenPublicationId ?? remote),
+                child: AnnotatedPresentation(remote, annotations),
+              ),
+            ),
+            if (annotations != null)
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: IconButton.filled(
+                  tooltip: 'Chú thích màn hình',
+                  onPressed: onAnnotate,
+                  icon: const Icon(Icons.draw_outlined),
+                ),
+              ),
+            Positioned(
+              left: 12,
+              top: 12,
+              right: 62,
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  Container(
+                    decoration: box(
+                      const Color(0xe30a1716),
+                      10,
+                      const Color(0x40a7f3d0),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        Icon(
+                          Icons.present_to_all_rounded,
+                          size: 14,
+                          color: videoMint,
+                        ),
+                        Flexible(
+                          child: Text(
+                            '$presenterName đang chia sẻ',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: type(11, videoMint),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (s.hasRemoteScreenAudio)
+                    Container(
+                      decoration: box(
+                        const Color(0xe30a1716),
+                        10,
+                        const Color(0x40a7f3d0),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          Icon(
+                            Icons.volume_up_rounded,
+                            size: 14,
+                            color: videoMint,
+                          ),
+                          Text('Có âm thanh', style: type(11, videoMint)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (s.liveMedia case final media?)
+              Positioned(right: 8, top: 8, child: ScanButton(media)),
+          ],
         ),
       );
     }
     if (share && s.liveMedia != null) {
-      return const ColoredBox(
-        color: Colors.black87,
+      final scopeLabel = s.sharingAppOnly
+          ? 'Chỉ một ứng dụng'
+          : 'Toàn bộ màn hình';
+      final audioLabel = s.sharingAudio
+          ? 'Có âm thanh hệ thống'
+          : 'Không âm thanh';
+      final notice = s.liveMedia?.screenShareNotice;
+      return Container(
+        key: presentationKey,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xff0d2b26), Color(0xff143d35)],
+          ),
+          border: Border.all(color: const Color(0x40a7f3d0)),
+        ),
         child: Center(
-          child: Text(
-            'Bạn đang chia sẻ màn hình',
-            style: TextStyle(color: Colors.white),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 10,
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: const Color(0x26a7f3d0),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.present_to_all_rounded,
+                    color: videoMint,
+                    size: 28,
+                  ),
+                ),
+                Text(
+                  'Bạn đang chia sẻ màn hình',
+                  textAlign: TextAlign.center,
+                  style: type(16, surface, FontWeight.w700),
+                ),
+                ScanButton(s.liveMedia!),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: box(
+                        const Color(0x26a7f3d0),
+                        10,
+                        const Color(0x40a7f3d0),
+                      ),
+                      child: Text(scopeLabel, style: type(11, videoMint)),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: box(
+                        const Color(0x26a7f3d0),
+                        10,
+                        const Color(0x40a7f3d0),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          Icon(
+                            s.sharingAudio
+                                ? Icons.volume_up_rounded
+                                : Icons.volume_off_rounded,
+                            size: 13,
+                            color: videoMint,
+                          ),
+                          Text(audioLabel, style: type(11, videoMint)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (notice != null && notice.isNotEmpty)
+                  Text(
+                    notice,
+                    textAlign: TextAlign.center,
+                    style: type(11, const Color(0xffd4efe5), FontWeight.w400),
+                  ),
+              ],
+            ),
           ),
         ),
       );
@@ -474,12 +711,20 @@ class VideoGrid extends StatelessWidget {
         if (s.sharing) ...[
           label(
             s.isLiveRoom
-                ? 'Chia sẻ màn hình qua Android'
+                ? '${s.sharingAppOnly ? "Chỉ một ứng dụng" : "Toàn màn hình"} · ${s.sharingAudio ? "Có âm thanh hệ thống" : "Không âm thanh"}'
                 : '${s.shareAppOnly ? "Một ứng dụng" : "Toàn màn hình"} · ${s.shareAudio ? "Có âm thanh mẫu" : "Không âm thanh"}',
             size: 12,
             color: muted,
           ),
           SizedBox(height: 124, child: tile(s.self)),
+          if (annotations != null && onAnnotate != null)
+            action('Chú thích màn hình', onAnnotate!, icon: '98e3f4dd'),
+          if (s.sharingAudio && s.isLiveRoom)
+            action(
+              'Tắt âm thanh chia sẻ',
+              () => s.stopLiveScreenAudio(),
+              icon: 'd804ab58',
+            ),
           action(
             'Dừng chia sẻ',
             () => s.media(share: false),
@@ -551,8 +796,8 @@ class VideoGrid extends StatelessWidget {
                         size: 12,
                       ),
                       action(
-                        'Ghi chú',
-                        () => open(Panel.notes),
+                        'Bảng trắng',
+                        () => open(Panel.board),
                         icon: '42400fd7',
                         size: 12,
                       ),
@@ -658,7 +903,7 @@ class VideoGrid extends StatelessWidget {
     // hoặc các bố cục dựng trực tiếp, tính toán tập thành viên khác đang hiển thị và ô tiêu điểm.
     final visibleRemotes = s.demo.type == RoomType.social
         ? {
-            for (final p in s.members.take(12))
+            for (final p in _socialOrder.take(12))
               if (p.participantId != s.selfId) p.participantId,
           }
         : {

@@ -34,11 +34,25 @@ extension on FrameFilter {
       double scale,
       double offset, {
       bool nose = false,
+      bool aboveEyes = false,
       double opacity = 1,
     }) {
-      final width = scale * span, height = width * art.height / art.width;
-      final ox = nose ? f[1]!.x * w : cx - s * span * offset;
-      final oy = nose ? f[1]!.y * h : cy + c * span * offset;
+      final aspect = art.height / art.width;
+      var width = scale * span;
+      var ox = nose ? f[1]!.x * w : cx - s * span * offset;
+      var oy = nose ? f[1]!.y * h : cy + c * span * offset;
+      if (aboveEyes) {
+        // Keep the rotated artwork in frame on close-ups without covering
+        // the eyes. Preserve the original size when there is enough room.
+        final across = c.abs() + s.abs() * aspect;
+        final down = s.abs() + c.abs() * aspect;
+        final space = (cy - .35 * span).clamp(.08 * h, h.toDouble());
+        width = min(width, min(.96 * w / across, space / down));
+        final halfW = width * across / 2, halfH = width * down / 2;
+        ox = ox.clamp(halfW, w - halfW);
+        oy = oy.clamp(halfH, h - halfH);
+      }
+      final height = width * aspect;
       final radius = sqrt(width * width + height * height) / 2;
       for (
         int row = max(0, (oy - radius).floor());
@@ -79,6 +93,7 @@ extension on FrameFilter {
           'face' => .55,
           _ => 0,
         },
+        aboveEyes: _sticker['anchor'] == 'top',
       );
     }
   }

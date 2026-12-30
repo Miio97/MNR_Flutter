@@ -855,6 +855,7 @@ final class FileController extends ChangeNotifier {
   Future<void> downloadAndExport(
     MeetingFile file, {
     Rect? sharePositionOrigin,
+    bool export = true,
   }) async {
     final svc = _service;
     final roomId = _boundRoomId;
@@ -867,6 +868,7 @@ final class FileController extends ChangeNotifier {
     // Nếu tệp đã tải về (hoặc là tệp gốc trên máy mình) và vẫn còn trên ổ đĩa -> mở chia sẻ/lưu ngay!
     if (current?.savedPath case final existingPath?) {
       if (await File(existingPath).exists()) {
+        if (!export) return;
         await svc.exporter.exportFile(
           filePath: existingPath,
           fileName: file.originalName,
@@ -952,6 +954,7 @@ final class FileController extends ChangeNotifier {
       );
       _publish();
 
+      if (!export) return;
       await svc.exporter.exportFile(
         filePath: saved.path,
         fileName: file.originalName,

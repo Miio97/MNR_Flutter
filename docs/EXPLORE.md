@@ -7,11 +7,17 @@
 3. **Không dùng** bỏ một loại. **Đặt lại** bỏ cả ba. **Hoàn tác** lấy lại cấu hình đã lưu. **Áp dụng** lưu theo máy chủ và tài khoản. Đóng tab để giải phóng camera.
 4. Chọn **Tham gia phòng video**. Nhập mã phòng đang mở trên máy chủ và PIN nếu có. Có thể tạo phòng từ Web hoặc Desktop. Nút này cũng có ở **Trang chủ → Tham gia**. Phòng mẫu tạo cục bộ không có mã hợp lệ trên máy chủ.
 5. Chọn **Xem trước camera**, **Bật camera** rồi **Tham gia**. Video chỉ được gửi sau khi máy chủ xác nhận thành viên. Khi cần duyệt, đợi quyết định của chủ phòng. Có thể vào với camera tắt.
-6. Trong phòng, dùng **Hiệu ứng camera** để thay đổi rồi **Áp dụng**. Chủ phòng có thể bật hoặc tắt quyền nhãn dán của thành viên. Khi mất kết nối hoặc về nền, ứng dụng dừng camera. Sau khi kết nối lại, chủ động bật camera nếu muốn tiếp tục phát.
+6. Trong phòng, mở **Thêm → Hiệu ứng**. Chạm một mẫu để áp dụng ngay lên video đang phát. Đóng bảng sẽ giữ lựa chọn cuối cùng. **Không dùng** gỡ loại đang chọn, **Gỡ tất cả hiệu ứng** bỏ cả ba loại. Chọn hiệu ứng khi camera đang tắt sẽ giữ camera tắt. Khi mất kết nối hoặc ứng dụng bị ẩn hoàn toàn, ứng dụng dừng camera. Sau khi kết nối lại, chủ động bật camera nếu muốn tiếp tục phát.
 
 ## Phạm vi
 
 Trang Khám phá chỉ xem trước trên thiết bị. Trong phòng thật, camera và micro có thể phát độc lập. Màn hình chia sẻ dùng một track riêng, không qua hiệu ứng camera. Xem [kiến trúc media](MEDIA_ARCHITECTURE.md).
+
+### Khi đã áp dụng nhưng chưa thấy nhãn dán
+
+1. Vào **Khám phá → Xem trước bằng camera → Nhãn dán**. Hướng mặt về camera sao cho thấy rõ hai mắt, chọn một nhãn và tắt **Kích hoạt bằng cử chỉ** để thử chế độ thủ công. Camera mô phỏng không có khuôn mặt sẽ không hiện nhãn. Nhãn trên đầu tự co theo khoảng trống phía trên mắt khi mặt gần camera.
+2. Nếu dùng cử chỉ, giữ mặt trong khung và thực hiện đúng cử chỉ trong hai lần nhận diện liên tiếp. Nhãn sẽ ẩn khi cử chỉ kết thúc. Nếu mẫu đã bỏ cử chỉ sau khi cập nhật danh mục, ứng dụng khôi phục nhãn ở chế độ thủ công.
+3. Nếu xem trước được nhưng vào phòng lại mất nhãn, nhờ chủ phòng mở danh sách thành viên và chọn **⋮ → Cho phép dùng nhãn dán** cạnh tên của bạn. Chọn lại mẫu trong **Thêm → Hiệu ứng → Nhãn dán** để cập nhật hình đang phát.
 
 ## Dữ liệu và xử lý
 

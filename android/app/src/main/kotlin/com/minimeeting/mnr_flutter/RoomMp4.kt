@@ -41,7 +41,7 @@ internal class RoomMp4(
         check(output.usableSpace > 16L * 1024 * 1024)
         muxer = MediaMuxer(output.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val videoFormat = MediaFormat.createVideoFormat(
-            MediaFormat.MIMETYPE_VIDEO_AVC, RoomVideo.WIDTH, RoomVideo.HEIGHT
+            MediaFormat.MIMETYPE_VIDEO_AVC, video.width, video.height
         ).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, 2_500_000)
