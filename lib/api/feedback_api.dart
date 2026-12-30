@@ -54,15 +54,15 @@ final class FeedbackApi {
     }
   }
 
-  Future<void> send(FeedbackKind kind, String text) async {
+  Future<void> send(FeedbackKind kind, String text, {String image = ''}) async {
     final detail = text.trim();
-    if (detail.isEmpty || detail.length > maxLength) {
+    if (detail.isEmpty || detail.length > maxLength || image.length > 80000) {
       throw const ApiException('VALIDATION_ERROR');
     }
     await _signal.request('FEEDBACK_NEW', {
       'kind': kind.code,
       'detail': detail,
-      'image': '',
+      'image': image,
     }, expected: 'APP_RESULT');
   }
 }

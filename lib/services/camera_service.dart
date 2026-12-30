@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:flutter/services.dart';
 
 import '../model/media_device.dart';
 import 'effects/android_frames.dart';
@@ -117,6 +118,7 @@ class CameraService {
   }
 
   bool get _hasConfiguredEffects =>
+      _recipe['tuning'] != null ||
       _recipe['FILTER'] != null ||
       _recipe['BACKGROUND'] != null ||
       _recipe['STICKER'] != null ||
@@ -133,16 +135,20 @@ class CameraService {
       final prepared = await prepareArtwork(recipe);
       if (_closed || revision != _revision) return;
       _recipe = prepared;
-      if (_frames == null &&
-          _hasConfiguredEffects &&
-          Platform.isAndroid &&
-          stream != null) {
-        final trackId = stream?.getVideoTracks().firstOrNull?.id;
-        if (trackId != null) {
-          await _tryAttachProcessor(trackId, _epoch);
+      // A selection can finish loading between opening the camera and its
+      // first frame. Wait for the track before attaching, and attach only once.
+      final epoch = _epoch;
+      await _serialize(() async {
+        if (_closed || revision != _revision || epoch != _epoch) return;
+        if (_frames == null && _hasConfiguredEffects && Platform.isAndroid) {
+          final id = stream?.getVideoTracks().firstOrNull?.id;
+          if (id != null) {
+            await _tryAttachProcessor(id, epoch);
+            return;
+          }
         }
-      }
-      await _apply();
+        await _apply();
+      });
       if (_closed || revision != _revision) return;
       onMessage({'event': 'configured'});
     } catch (_) {
@@ -169,11 +175,17 @@ class CameraService {
       _frames = processor;
       await _apply();
       return processor;
-    } catch (_) {
-      // Nếu JNI isolate không gắn được trên thiết bị, giữ luồng camera gốc hoạt động bình thường.
+    } catch (error) {
       processor?.close();
       if (identical(_frames, processor)) {
         _frames = null;
+      }
+      if (!_closed && epoch == _epoch) {
+        onMessage({
+          'event': 'error',
+          'code': 'VISION',
+          'details': error.toString(),
+        });
       }
       return null;
     }
@@ -237,9 +249,34 @@ class CameraService {
     }
   }
 
-  Future<void> start(bool front, {String? deviceId}) async {
-    if (_closed) return;
+  Future<void> _verifyFrame(MediaStreamTrack track) async {
+    if (Platform.isAndroid &&
+        await const MethodChannel('mmr/device_checks')
+                .invokeMethod<bool>('video', track.id) !=
+            true) {
+      throw StateError('Camera did not deliver a frame');
+    }
+  }
+
+  // A cancelled getUserMedia may finish after stop. Release the old stream
+  // before asking the platform for another camera.
+  Future<void> _operations = Future<void>.value();
+
+  Future<void> _serialize(Future<void> Function() action) {
+    final next = _operations.then((_) => action());
+    _operations = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> start(bool front, {String? deviceId}) {
+    if (_closed) return Future<void>.value();
+    if (stream != null) throw StateError('Camera already open');
     final epoch = ++_epoch;
+    return _serialize(() => _open(epoch, front, deviceId));
+  }
+
+  Future<void> _open(int epoch, bool front, String? deviceId) async {
+    if (_closed || epoch != _epoch) return;
     isFrontCamera = front;
     await refreshDevices();
     if (epoch != _epoch) return;
@@ -265,6 +302,7 @@ class CameraService {
 
     RTCVideoRenderer? renderer;
     CameraFrames? processor;
+    var adopted = false;
     try {
       if (epoch != _epoch) return;
       final track = input.getVideoTracks().first;
@@ -286,23 +324,21 @@ class CameraService {
         final facing = await Helper.switchCamera(track)
             .timeout(const Duration(seconds: 5));
         if (facing) throw StateError('Rear camera unavailable');
-        if (processor != null) {
-          try {
-            await processor.nextFrame();
-          } catch (_) {}
-        }
         if (epoch != _epoch) return;
       }
 
       renderer.srcObject = input;
       track.enabled = true;
+      await _verifyFrame(track);
+      if (epoch != _epoch) return;
       view = renderer;
       stream = input;
+      adopted = true;
       await refreshDevices();
       if (epoch != _epoch) return;
       onMessage({'event': 'camera'});
     } finally {
-      if (!identical(stream, input)) {
+      if (!adopted) {
         if (identical(_frames, processor)) _frames = null;
         await _release(input, renderer, processor);
       }
@@ -313,18 +349,16 @@ class CameraService {
   bool get switching => _switching;
   Future<bool> switchLens() async {
     final track = stream?.getVideoTracks().firstOrNull;
-    if (track == null || _switching) return false;
+    if (track == null || _switching || devices.length < 2) return false;
     final epoch = _epoch;
     _switching = true;
+    bool? switched;
     try {
       final facing = await Helper.switchCamera(track)
           .timeout(const Duration(seconds: 5));
+      switched = facing;
       if (epoch != _epoch) return false;
-      if (_frames != null) {
-        try {
-          await _frames!.nextFrame();
-        } catch (_) {}
-      }
+      await _verifyFrame(track);
       if (epoch != _epoch || facing == isFrontCamera) return false;
       isFrontCamera = facing;
       selectedDeviceId = devices
@@ -333,18 +367,20 @@ class CameraService {
           ?.deviceId;
       onMessage({'event': 'camera'});
       return true;
+    } on TimeoutException {
+      // A native switch can still be pending. Never issue a second one.
+      if (epoch == _epoch) onMessage({'event': 'error', 'code': 'CAMERA'});
+      return false;
     } catch (_) {
       if (epoch == _epoch) {
         try {
-          final facing = await Helper.switchCamera(track)
-              .timeout(const Duration(seconds: 5));
-          if (epoch != _epoch) return false;
-          if (facing != isFrontCamera) throw StateError('Camera unavailable');
-          if (_frames != null) {
-            try {
-              await _frames!.nextFrame();
-            } catch (_) {}
+          if (switched != null && switched != isFrontCamera) {
+            final facing = await Helper.switchCamera(track)
+                .timeout(const Duration(seconds: 5));
+            if (epoch != _epoch) return false;
+            if (facing != isFrontCamera) throw StateError('Camera unavailable');
           }
+          await _verifyFrame(track);
         } catch (_) {
           if (epoch == _epoch) onMessage({'event': 'error', 'code': 'CAMERA'});
         }
@@ -383,7 +419,7 @@ class CameraService {
     stream = null;
     view = null;
     _frames = null;
-    return _release(input, renderer, processor);
+    return _serialize(() => _release(input, renderer, processor));
   }
 
   void dispose() {

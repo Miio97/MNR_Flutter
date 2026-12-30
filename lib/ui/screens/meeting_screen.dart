@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/chat_controller.dart';
@@ -17,6 +20,7 @@ import '../components/meeting_header.dart';
 import '../components/meeting_toolbar.dart';
 import '../components/meeting_widgets.dart';
 import '../components/video_grid.dart';
+import '../components/recording_stage.dart';
 import '../dialogs/permission_dialog.dart';
 import '../overlays/chat_file_drawer.dart';
 import '../overlays/game_overlay.dart';
@@ -61,7 +65,150 @@ class MeetingScreen extends StatefulWidget {
   State<MeetingScreen> createState() => _MeetingScreenState();
 }
 
-class _MeetingScreenState extends State<MeetingScreen> {
+class _MeetingScreenState extends State<MeetingScreen>
+    with WidgetsBindingObserver {
+  Timer? _hideControls;
+  bool _controlsVisible = true;
+  bool _currentRoute = false;
+  bool _accessible = false;
+  final _touches = <int>{};
+
+  void _scheduleHide() {
+    _hideControls?.cancel();
+    if (!_currentRoute ||
+        _pipOverlay != null ||
+        _touches.isNotEmpty ||
+        _accessible) {
+      return;
+    }
+    _hideControls = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _controlsVisible = false);
+    });
+  }
+
+  void _revealControls() {
+    if (!_controlsVisible) setState(() => _controlsVisible = true);
+    _scheduleHide();
+  }
+
+  void _endTouch(PointerEvent event) {
+    _touches.remove(event.pointer);
+    if (_touches.isEmpty) _revealControls();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    final accessible = MediaQuery.accessibleNavigationOf(context);
+    if (_currentRoute != current || _accessible != accessible) {
+      _currentRoute = current;
+      _accessible = accessible;
+      _controlsVisible = true;
+      _scheduleHide();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _revealControls();
+    } else {
+      _touches.clear();
+      _hideControls?.cancel();
+    }
+  }
+
+  static const _pipChannel = MethodChannel('mmr/pip');
+  bool? _pipEnabled;
+  OverlayEntry? _pipOverlay;
+
+  void _syncPip() {
+    final active = widget.roomSession?.phase == RoomSessionPhase.joined;
+    if (_pipEnabled == active) return;
+    _pipEnabled = active;
+    unawaited(_pipAction('active', active));
+  }
+
+  void _showPip(bool active) {
+    if (!active) {
+      _pipOverlay?.remove();
+      _pipOverlay?.dispose();
+      _pipOverlay = null;
+      _revealControls();
+      return;
+    }
+    if (_pipOverlay != null) return;
+    _hideControls?.cancel();
+    // Cover tools, chat and any dialogs without dismissing a pending action.
+    final entry = OverlayEntry(
+      opaque: true,
+      builder: (_) => Theme(
+        data: meetingTheme(),
+        child: Material(
+          color: Colors.black,
+          child: IgnorePointer(
+            child: ListenableBuilder(
+              listenable: _listenable,
+              builder: (_, _) {
+                if (widget.roomSession?.phase != RoomSessionPhase.joined) {
+                  return const Center(
+                    child: Icon(Icons.signal_wifi_off, color: Colors.white),
+                  );
+                }
+                final remote = widget.media?.remoteScreen;
+                final video = remote == null
+                    ? VideoGrid(
+                        s,
+                        open,
+                        wide: true,
+                      ).tile(s.speaker, small: true, radius: 0)
+                    : AnnotatedPresentation(remote, _annotations);
+                final recorder = _recording;
+                if (recorder == null) return video;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    video,
+                    if (recorder.recording)
+                      Positioned(
+                        top: 4,
+                        left: 4,
+                        child: RecordingTimer(recorder),
+                      )
+                    else if (recorder.state?.active.isNotEmpty == true)
+                      Positioned(
+                        top: 4,
+                        left: 4,
+                        child: badge(
+                          '● Đang ghi',
+                          color: pink,
+                          fill: dangerTint,
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    Overlay.of(context, rootOverlay: true).insert(entry);
+    _pipOverlay = entry;
+  }
+
+  Future<void> _pipAction(String action, [bool? active]) async {
+    try {
+      await _pipChannel.invokeMethod<bool>(action, active);
+    } on MissingPluginException {
+      // The meeting remains usable on platforms without Android PiP.
+    } on PlatformException {
+      // PiP is optional and may be disabled by the device.
+    }
+  }
+
+  final _stageKey = GlobalKey();
   LiveRecordingController? _recording;
   bool _wasRecording = false;
 
@@ -143,13 +290,36 @@ class _MeetingScreenState extends State<MeetingScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final room = widget.roomSession;
     final media = widget.media;
     final library = widget.recordingLibrary;
+    if (room != null && media != null) {
+      _pipChannel.setMethodCallHandler((call) async {
+        if (mounted && call.method == 'changed') {
+          _showPip(call.arguments == true);
+        }
+      });
+      room.addListener(_syncPip);
+      _syncPip();
+    }
     if (room != null && media != null && library != null) {
       _recording = LiveRecordingController(
         room,
-        capture: AndroidRoomCapture(media),
+        capture: AndroidRoomCapture(
+          media,
+          layout: () {
+            if (!mounted || _pipOverlay != null) return null;
+            return measureStage(
+              _stageKey,
+              selfId: room.selfParticipantId,
+              mirror: media.camera.isFrontCamera,
+              presenter:
+                  media.remoteScreenSharerId ??
+                  (media.sharing ? room.selfParticipantId : null),
+            );
+          },
+        ),
         library: library,
       )..addListener(_onRecordingChanged);
     }
@@ -174,6 +344,15 @@ class _MeetingScreenState extends State<MeetingScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _hideControls?.cancel();
+    if (widget.roomSession != null && widget.media != null) {
+      _pipChannel.setMethodCallHandler(null);
+      widget.roomSession!.removeListener(_syncPip);
+      _pipOverlay?.remove();
+      _pipOverlay?.dispose();
+      unawaited(_pipAction('ended'));
+    }
     widget.media?.removeListener(_syncAnnotations);
     _annotations?.dispose();
     _demoBoard?.dispose();
@@ -185,12 +364,13 @@ class _MeetingScreenState extends State<MeetingScreen> {
     super.dispose();
   }
 
-  Future<void> _openSideDrawer(ChatFileTab tab) async {
+  Future<void> _openSideDrawer(ChatFileTab tab, {String draft = ''}) async {
     await showChatFileDrawer(
       context,
       chatController: _chat,
       fileController: _files,
       initialTab: tab,
+      draft: draft,
       canChat: s.can(Panel.chat),
     );
   }
@@ -212,6 +392,17 @@ class _MeetingScreenState extends State<MeetingScreen> {
   }
 
   Future<void> open(Panel panel) async {
+    if (panel == Panel.share) {
+      if (widget.media?.shareStarting == true) return;
+      if (s.sharing) {
+        s.media(share: false);
+        return;
+      }
+    }
+    if (panel == Panel.chat && !s.can(Panel.chat) && s.can(Panel.files)) {
+      await _openSideDrawer(ChatFileTab.files);
+      return;
+    }
     if (!s.can(panel)) return;
     if (panel == Panel.board) return _draw(false);
     if (panel == Panel.chat) {
@@ -242,14 +433,10 @@ class _MeetingScreenState extends State<MeetingScreen> {
           session: s,
           initial: panel,
           onOpenGame: _openGame,
+          onRequestDevice: s.isLiveRoom && s.isHost && s.can(Panel.chat)
+              ? (draft) => _openSideDrawer(ChatFileTab.chat, draft: draft)
+              : null,
           onDraw: _draw,
-          onOpenSidePanel: (sidePanel) {
-            unawaited(
-              _openSideDrawer(
-                sidePanel == Panel.files ? ChatFileTab.files : ChatFileTab.chat,
-              ),
-            );
-          },
         ),
       ),
     );
@@ -333,155 +520,171 @@ class _MeetingScreenState extends State<MeetingScreen> {
       },
       child: Scaffold(
         resizeToAvoidBottomInset: false,
-        body: SafeArea(
-          child: ListenableBuilder(
-            listenable: _listenable,
-            builder: (_, _) {
-              final livePhase = widget.roomSession?.phase;
-              final liveScenario = livePhase == RoomSessionPhase.reconnecting
-                  ? Scenario.reconnecting
-                  : s.scenario;
-              if ([
-                Scenario.loading,
-                Scenario.empty,
-                Scenario.error,
-                Scenario.disconnected,
-                Scenario.reconnecting,
-                Scenario.waiting,
-              ].contains(liveScenario)) {
-                return ReconnectOverlay(
-                  liveScenario,
-                  onLeave: () => open(Panel.leave),
-                  onContinue: s.continuePreview,
+        body: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (event) {
+            _touches.add(event.pointer);
+            _revealControls();
+          },
+          onPointerUp: _endTouch,
+          onPointerCancel: _endTouch,
+          child: SafeArea(
+            child: ListenableBuilder(
+              listenable: _listenable,
+              builder: (_, _) {
+                final livePhase = widget.roomSession?.phase;
+                final liveScenario = livePhase == RoomSessionPhase.reconnecting
+                    ? Scenario.reconnecting
+                    : s.scenario;
+                if ([
+                  Scenario.loading,
+                  Scenario.empty,
+                  Scenario.error,
+                  Scenario.disconnected,
+                  Scenario.reconnecting,
+                  Scenario.waiting,
+                ].contains(liveScenario)) {
+                  return ReconnectOverlay(
+                    liveScenario,
+                    onLeave: () => open(Panel.leave),
+                    onContinue: s.continuePreview,
+                  );
+                }
+                final screenSize = MediaQuery.sizeOf(context);
+                final wide = screenSize.width > screenSize.height;
+                final horizontalPad = screenSize.width < 360 ? 8.0 : 16.0;
+                final overlay =
+                    wide && s.demo.type == RoomType.meeting && !s.sharing;
+                final micOn = widget.media != null
+                    ? widget.media!.micEnabled
+                    : s.self.mediaState.micRequested;
+                final camOn = widget.media != null
+                    ? widget.media!.cameraEnabled
+                    : s.self.mediaState.cameraRequested;
+                final bar = MeetingToolbar(
+                  canShare: s.can(Panel.share),
+                  sharing: s.sharing,
+                  shareBusy: widget.media?.shareStarting == true,
+                  mic: micOn,
+                  camera: camOn,
+                  onMic: () => toggle(true),
+                  onCamera: () => toggle(false),
+                  open: open,
+                  wide: wide,
+                  unreadChat: _chat.unreadCount,
+                  unreadFiles: _files.unreadCount,
                 );
-              }
-              final screenSize = MediaQuery.sizeOf(context);
-              final wide = screenSize.width > screenSize.height;
-              final horizontalPad = screenSize.width < 360 ? 8.0 : 16.0;
-              final overlay =
-                  wide && s.demo.type == RoomType.meeting && !s.sharing;
-              final micOn = widget.media != null
-                  ? widget.media!.micEnabled
-                  : s.self.mediaState.micRequested;
-              final camOn = widget.media != null
-                  ? widget.media!.cameraEnabled
-                  : s.self.mediaState.cameraRequested;
-              final bar = MeetingToolbar(
-                mic: micOn,
-                camera: camOn,
-                onMic: () => toggle(true),
-                onCamera: () => toggle(false),
-                open: open,
-                wide: wide,
-                unreadChat: _chat.unreadCount,
-                unreadFiles: _files.unreadCount,
-              );
-              return Padding(
-                padding: EdgeInsets.fromLTRB(
-                  horizontalPad,
-                  wide ? 2 : 10,
-                  horizontalPad,
-                  wide ? 4 : 12,
-                ),
-                child: Column(
-                  spacing: wide ? 6 : 12,
-                  children: [
-                    MeetingHeader(s, open, wide: wide),
-                    Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.only(bottom: overlay ? 16 : 0),
-                            child: VideoGrid(
-                              s,
-                              open,
-                              wide: wide,
-                              annotations: _annotations,
-                              onAnnotate: () => _draw(true),
-                            ),
-                          ),
-                          if (overlay)
-                            Align(
-                              alignment: Alignment.bottomCenter,
-                              child: bar,
-                            ),
-                          if (s.interactions?.feedback case final text?)
-                            ReactionOverlay(text, null)
-                          else if (s.reaction != null)
-                            ReactionOverlay(s.reaction!, s.stickerIcon),
-                          if (s.hand ||
-                              s.otherHands > 0 ||
-                              s.scenario == Scenario.denied ||
-                              widget.media?.sharing == true ||
-                              widget.media?.usingTurn == true ||
-                              widget.media?.error != null)
-                            Positioned(
-                              top: 50,
-                              left: 8,
-                              right: 8,
-                              child: Wrap(
-                                spacing: 4,
-                                runSpacing: 4,
-                                children: [
-                                  if (widget.media?.sharing == true)
-                                    badge(
-                                      widget.media!.sharingAudio
-                                          ? 'Đang chia sẻ · Có âm thanh'
-                                          : 'Đang chia sẻ màn hình',
-                                    ),
-                                  if (s.hand) badge('✋ Giơ tay'),
-                                  if (s.otherHands > 0)
-                                    InkWell(
-                                      onTap: () => open(Panel.members),
-                                      child: badge(
-                                        '✋ ${s.otherHands} người giơ tay',
-                                      ),
-                                    ),
-                                  if (s.scenario == Scenario.denied)
-                                    badge(
-                                      'Thiếu quyền micrô, camera',
-                                      color: pink,
-                                      fill: dangerTint,
-                                    ),
-                                  if (widget.media?.usingTurn == true)
-                                    badge('Đang dùng TURN'),
-                                  if (widget.media?.error != null)
-                                    badge(
-                                      widget.media!.error!,
-                                      color: pink,
-                                      fill: dangerTint,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          if (s.game case final game?)
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPad,
+                    wide ? 2 : 10,
+                    horizontalPad,
+                    wide ? 4 : 12,
+                  ),
+                  child: Column(
+                    spacing: wide ? 6 : 12,
+                    children: [
+                      MeetingHeader(s, open, wide: wide),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
                             Padding(
                               padding: EdgeInsets.only(
-                                bottom: overlay ? 62 : 0,
+                                bottom: overlay && _controlsVisible ? 16 : 0,
                               ),
-                              child: GameOverlay(
-                                controller: game,
-                                onManage: _openGame,
-                              ),
-                            ),
-                          if (_recording case final recorder?)
-                            Positioned(
-                              top: 0,
-                              left: 4,
-                              child: LiveRecordingOverlay(
-                                controller: recorder,
-                                onTap: () => open(Panel.record),
+                              child: VideoGrid(
+                                s,
+                                open,
+                                key: _stageKey,
+                                allowSelection: _controlsVisible,
+                                wide: wide,
+                                annotations: _annotations,
+                                onAnnotate: () => _draw(true),
                               ),
                             ),
-                        ],
+                            if (overlay && _controlsVisible)
+                              Align(
+                                alignment: Alignment.bottomCenter,
+                                child: bar,
+                              ),
+                            if (s.interactions?.feedback case final text?)
+                              ReactionOverlay(text, null)
+                            else if (s.reaction != null)
+                              ReactionOverlay(s.reaction!, s.stickerIcon),
+                            if (s.hand ||
+                                s.otherHands > 0 ||
+                                s.scenario == Scenario.denied ||
+                                widget.media?.sharing == true ||
+                                widget.media?.usingTurn == true ||
+                                widget.media?.error != null)
+                              Positioned(
+                                top: 50,
+                                left: 8,
+                                right: 8,
+                                child: Wrap(
+                                  spacing: 4,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (widget.media?.sharing == true)
+                                      badge(
+                                        widget.media!.sharingAudio
+                                            ? 'Đang chia sẻ · Có âm thanh'
+                                            : 'Đang chia sẻ màn hình',
+                                      ),
+                                    if (s.hand) badge('✋ Giơ tay'),
+                                    if (s.otherHands > 0)
+                                      InkWell(
+                                        onTap: () => open(Panel.members),
+                                        child: badge(
+                                          '✋ ${s.otherHands} người giơ tay',
+                                        ),
+                                      ),
+                                    if (s.scenario == Scenario.denied)
+                                      badge(
+                                        'Thiếu quyền micrô, camera',
+                                        color: pink,
+                                        fill: dangerTint,
+                                      ),
+                                    if (widget.media?.usingTurn == true)
+                                      badge('Đang dùng TURN'),
+                                    if (widget.media?.error != null)
+                                      badge(
+                                        widget.media!.error!,
+                                        color: pink,
+                                        fill: dangerTint,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            if (s.game case final game?)
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: overlay && _controlsVisible ? 62 : 0,
+                                ),
+                                child: GameOverlay(
+                                  controller: game,
+                                  onManage: _openGame,
+                                ),
+                              ),
+                            if (_recording case final recorder?)
+                              Positioned(
+                                top: 0,
+                                left: 4,
+                                child: LiveRecordingOverlay(
+                                  controller: recorder,
+                                  onTap: () => open(Panel.record),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    if (!overlay) bar,
-                  ],
-                ),
-              );
-            },
+                      if (!overlay && _controlsVisible) bar,
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),

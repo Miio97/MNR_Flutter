@@ -1,9 +1,5 @@
 package com.minimeeting.mnr_flutter
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Rect
 import android.opengl.GLES20 as GL
 import android.opengl.GLUtils
@@ -19,6 +15,7 @@ import org.webrtc.VideoFrame
 import org.webrtc.VideoFrameDrawer
 import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -47,43 +44,54 @@ private class Feed(val source: Map<String, String>, private val track: VideoTrac
 }
 
 /** Track attachment runs on Flutter's platform thread. EGL stays on the encoder thread. */
-internal class RoomVideo(private val plugin: FlutterWebRTCPlugin) {
-    companion object {
-        const val WIDTH = 1280
-        const val HEIGHT = 720
-    }
+internal class RoomVideo(private val plugin: FlutterWebRTCPlugin, initial: List<Source>) {
+    private val portrait = initial.firstOrNull { it["kind"] == "STAGE" }?.let {
+        it.number("height") > it.number("width")
+    } == true
+    val width = if (portrait) 720 else 1280
+    val height = if (portrait) 1280 else 720
 
-    @Volatile private var feeds = emptyList<Feed>()
-    private var layout = emptyList<Feed>()
-    private var tiles = emptyList<Rect>()
+    private data class Tile(val source: Source, val feed: Feed?)
+    private data class Scene(val stage: Source, val tiles: List<Tile>)
+    @Volatile private var scene = Scene(emptyMap(), emptyList())
+    private var layout: Scene? = null
+    private var boxes = emptyList<Rect>()
     private var egl: EglBase? = null
-    private var buffer: GlTextureFrameBuffer? = null
+    private var overlay: GlTextureFrameBuffer? = null
+    private val cache = mutableMapOf<Feed, GlTextureFrameBuffer>()
     private val frameDrawer = VideoFrameDrawer()
     private val drawer = GlRectDrawer()
     private val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+    private val mirror = FloatArray(16).also {
+        Matrix.setIdentityM(it, 0)
+        Matrix.translateM(it, 0, 1f, 0f, 0f)
+        Matrix.scaleM(it, 0, -1f, 1f, 1f)
+    }
 
-    fun update(sources: List<Map<String, String>>) {
-        val screen = sources.firstOrNull { it["kind"] == "SCREEN" }
-        val selected = if (screen != null) listOf(screen) else sources.filter {
-            it["kind"] == "VIDEO" || it["kind"] == "TITLE"
-        }
-        val previous = feeds
-        val next = selected.map { source ->
-            previous.firstOrNull { it.source == source } ?: run {
-                val id = source["trackId"]
-                val peer = source["peerConnectionId"]?.ifEmpty { null }
-                try {
-                    val track = if (id == null) null else plugin.getTrackForId(id, peer) as? VideoTrack
-                    Feed(source, track?.takeUnless { it.isDisposed })
+    fun update(sources: List<Source>) {
+        val stage = sources.firstOrNull { it["kind"] == "STAGE" }.orEmpty()
+        val visible = sources.filter { it["kind"] == "VIDEO" || it["kind"] == "SCREEN" }
+        val old = scene
+        if (stage == old.stage && visible == old.tiles.map { it.source }) return
+        val previous = old.tiles.mapNotNull { it.feed }.distinct()
+        val feeds = mutableMapOf<Pair<String, String?>, Feed?>()
+        val next = visible.map { source ->
+            val id = source["trackId"]
+            val peer = source["peerConnectionId"]
+            val feed = if (id == null) null else feeds.getOrPut(id to peer) {
+                previous.firstOrNull {
+                    it.source["trackId"] == id && it.source["peerConnectionId"] == peer
+                } ?: try {
+                    val track = plugin.getTrackForId(id, peer?.ifEmpty { null }) as? VideoTrack
+                    track?.takeUnless { it.isDisposed }?.let { Feed(source, it) }
                 } catch (_: RuntimeException) {
-                    Feed(source, null) // Receiver was just removed.
+                    null // Receiver was removed during a layout change.
                 }
             }
+            Tile(source, feed)
         }
-        if (previous != next) {
-            feeds = next
-            previous.filterNot { it in next }.forEach { it.close() }
-        }
+        scene = Scene(stage, next)
+        previous.filterNot { it in feeds.values }.forEach { it.close() }
     }
 
     fun open(surface: Surface) {
@@ -91,85 +99,78 @@ internal class RoomVideo(private val plugin: FlutterWebRTCPlugin) {
         egl = context
         context.createSurface(surface)
         context.makeCurrent()
-        buffer = GlTextureFrameBuffer(GL.GL_RGBA).also { it.setSize(WIDTH, HEIGHT) }
+        overlay = GlTextureFrameBuffer(GL.GL_RGBA).also { it.setSize(width, height) }
     }
 
-    // Paint the backdrop only when the roster changes. The persistent framebuffer
-    // holds the last frame of each tile even with different source frame rates.
-    private fun layout(feeds: List<Feed>, target: GlTextureFrameBuffer) {
-        val cols = when (feeds.size) { 0, 1 -> 1; in 2..4 -> 2; in 5..9 -> 3; else -> 4 }
-        val rows = ((feeds.size + cols - 1) / cols).coerceAtLeast(1)
-        val width = WIDTH / cols
-        val height = HEIGHT / rows
-        val image = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(image)
-        canvas.drawColor(Color.rgb(11, 31, 36))
-        canvas.scale(1f, -1f, 0f, HEIGHT / 2f)
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(185, 245, 220)
-            textAlign = Paint.Align.CENTER
+    private fun layout(current: Scene, target: GlTextureFrameBuffer) {
+        val stage = RecordingStage(width, height, current.stage)
+        val tiles = current.tiles.map { it.source }
+        boxes = tiles.map(stage::box)
+        val keep = current.tiles.mapNotNull { it.feed }.toSet()
+        for (feed in cache.keys - keep) cache.remove(feed)?.release()
+        val image = stage.overlay(tiles)
+        try {
+            GL.glBindTexture(GL.GL_TEXTURE_2D, target.textureId)
+            GLUtils.texSubImage2D(GL.GL_TEXTURE_2D, 0, 0, 0, image)
+            GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+        } finally {
+            image.recycle()
         }
-        fun caption(value: String?, x: Float, y: Float, size: Float) {
-            if (value.isNullOrEmpty()) return
-            text.textSize = size
-            val length = text.breakText(value, true, width - 32f, null)
-            canvas.drawText(value, 0, length, x, y, text)
+        layout = current
+    }
+
+    // Keep a texture per track, not a retained WebRTC frame. The small floating
+    // tile must survive redraws of the speaker even when its camera is idle.
+    private fun refresh(feed: Feed) {
+        val frame = feed.take() ?: return
+        try {
+            val texture = cache.getOrPut(feed) { GlTextureFrameBuffer(GL.GL_RGBA) }
+            val scale = min(1.0, 1280.0 / max(frame.rotatedWidth, frame.rotatedHeight))
+            texture.setSize(max(1, (frame.rotatedWidth * scale).roundToInt()),
+                max(1, (frame.rotatedHeight * scale).roundToInt()))
+            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, texture.frameBufferId)
+            frameDrawer.drawFrame(frame, drawer, null, 0, 0, texture.width, texture.height)
+        } finally {
+            frame.release()
         }
-        tiles = feeds.mapIndexed { index, feed ->
-            val left = index % cols * width
-            val top = index / cols * height
-            val cx = left + width / 2f
-            val cy = top + height / 2f
-            val kind = feed.source["kind"]
-            val label = feed.source["label"]
-            if (kind == "TITLE") {
-                caption("MINI MEETING ROOM", cx, cy - 72, 22f)
-                caption(label, cx, cy, 44f)
-                caption(feed.source["names"], cx, cy + 58, 25f)
-            } else if (kind == "VIDEO") {
-                caption(label, cx, top + height - 9f, 22f)
-            }
-            val gap = if (kind == "SCREEN") 0 else 3
-            Rect(left + gap, top + gap, left + width - gap, top + height - gap * 11)
-        }
-        GL.glBindTexture(GL.GL_TEXTURE_2D, target.textureId)
-        GLUtils.texSubImage2D(GL.GL_TEXTURE_2D, 0, 0, 0, image)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
-        image.recycle()
-        layout = feeds
     }
 
     fun draw(timeUs: Long) {
-        val target = checkNotNull(buffer)
-        val current = feeds
-        if (layout !== current || tiles.isEmpty()) layout(current, target)
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, target.frameBufferId)
-        current.forEachIndexed { index, source ->
-            val frame = source.take() ?: return@forEachIndexed
-            try {
-                val box = tiles[index]
-                val scale = min(box.width().toDouble() / frame.rotatedWidth, box.height().toDouble() / frame.rotatedHeight)
-                val width = (frame.rotatedWidth * scale).roundToInt()
-                val height = (frame.rotatedHeight * scale).roundToInt()
-                GL.glEnable(GL.GL_SCISSOR_TEST)
-                GL.glScissor(box.left, HEIGHT - box.bottom, box.width(), box.height())
-                GL.glClearColor(0.04f, 0.1f, 0.12f, 1f)
-                GL.glClear(GL.GL_COLOR_BUFFER_BIT)
-                GL.glDisable(GL.GL_SCISSOR_TEST)
-                frameDrawer.drawFrame(frame, drawer, null,
-                    box.centerX() - width / 2, HEIGHT - box.centerY() - height / 2, width, height)
-            } finally {
-                frame.release()
-            }
-        }
+        val target = checkNotNull(overlay)
+        val current = scene
+        if (layout !== current) layout(current, target)
+        current.tiles.mapNotNull { it.feed }.distinct().forEach(::refresh)
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
-        drawer.drawRgb(target.textureId, identity, WIDTH, HEIGHT, 0, 0, WIDTH, HEIGHT)
+        GL.glClearColor(0.04f, 0.1f, 0.12f, 1f)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        GL.glEnable(GL.GL_SCISSOR_TEST)
+        current.tiles.forEachIndexed { index, tile ->
+            val box = boxes[index]
+            if (box.isEmpty || tile.source["trackId"] == null) return@forEachIndexed
+            GL.glScissor(box.left, height - box.bottom, box.width(), box.height())
+            GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+            val tex = cache[tile.feed] ?: return@forEachIndexed
+            val sx = box.width().toDouble() / tex.width
+            val sy = box.height().toDouble() / tex.height
+            val scale = if (tile.source["kind"] == "SCREEN") min(sx, sy) else max(sx, sy)
+            val w = (tex.width * scale).roundToInt()
+            val h = (tex.height * scale).roundToInt()
+            drawer.drawRgb(tex.textureId, if (tile.source["mirror"] == "true") mirror else identity,
+                tex.width, tex.height, box.centerX() - w / 2, height - box.centerY() - h / 2, w, h)
+        }
+        GL.glDisable(GL.GL_SCISSOR_TEST)
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA)
+        drawer.drawRgb(target.textureId, identity, width, height, 0, 0, width, height)
+        GL.glDisable(GL.GL_BLEND)
         GlUtil.checkNoGLES2Error("Room recording")
         checkNotNull(egl).swapBuffers(timeUs * 1000L)
     }
 
     fun release() {
-        runCatching { buffer?.release() }
+        cache.values.forEach { runCatching { it.release() } }
+        cache.clear()
+        runCatching { overlay?.release() }
         runCatching { drawer.release() }
         runCatching { frameDrawer.release() }
         runCatching { egl?.release() }

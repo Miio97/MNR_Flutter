@@ -19,6 +19,7 @@ import 'package:mnr_flutter/ui/components/board_painter.dart';
 import 'package:mnr_flutter/controller/collaboration_controller.dart';
 import 'package:mnr_flutter/controller/mock_meeting_controller.dart';
 import 'package:mnr_flutter/services/room_session_service.dart';
+import 'package:mnr_flutter/services/app_policy.dart';
 import 'package:mnr_flutter/services/session_service.dart';
 import 'package:mnr_flutter/ui/components/meeting_widgets.dart';
 import 'package:mnr_flutter/ui/screens/meeting_screen.dart';
@@ -93,7 +94,7 @@ final class _Signal implements SignalGateway {
       .where((event) => event.type == type && event.roomId == roomId)
       .listen(handler);
 
-  void emit(String type, JsonMap body, {String roomId = 'r_demo'}) =>
+  void emit(String type, JsonMap body, {String? roomId = 'r_demo'}) =>
       _events.add(SignalEvent.create(type, roomId, null, body));
 
   void addGuest() => emit('PARTICIPANT_JOINED', {
@@ -119,6 +120,73 @@ void main() {
     await room.joinRoom(roomId: 'r_demo', joinCode: 'MMR-ABCDEFGHJKLMNPQR');
     await settle();
   }
+
+  test(
+    'APP_CHANGED refreshes limits and discards late profile replies',
+    () async {
+      final sync = PolicySync(signal);
+      addTearDown(sync.dispose);
+      final first = Completer<JsonMap>();
+      signal.replies['APP_PROFILE'] = () => first.future;
+      final pending = sync.refresh();
+      signal.replies['APP_PROFILE'] = () => {
+        'maintenance': true,
+        'mode': 'BLOCK',
+        'notice': ' Bảo trì ',
+        'KBPS': 450,
+        'FPS': 10,
+        'HEIGHT': 240,
+      };
+      signal.emit('APP_CHANGED', {}, roomId: null);
+      await settle();
+      first.complete({'KBPS': 2200});
+      await pending;
+      expect(sync.value.notice, 'Bảo trì');
+      expect(sync.value.blocked, isTrue);
+      expect(
+        (sync.value.kbps, sync.value.fps, sync.value.height),
+        (450, 10, 240),
+      );
+      sync.disconnect(clear: true);
+      signal.emit('APP_CHANGED', {}, roomId: null);
+      await settle();
+      expect(sync.value.notice, isEmpty);
+      expect(sync.value.kbps, 2500);
+      expect(signal.requests.where((r) => r.$1 == 'APP_PROFILE'), hasLength(2));
+    },
+  );
+
+  test(
+    'WB_CURSOR is room-scoped, ignores invalid points and never adds strokes',
+    () async {
+      await join();
+      signal.addGuest();
+      signal.replies['INTERACTION_SYNC'] = () => {
+        'boardRevision': 0,
+        'done': true,
+        'strokes': [],
+        'wb': {'open': true, 'editors': []},
+      };
+      signal.replies['WB_CURSOR'] = () => {'ok': true};
+      final board = BoardController(room);
+      addTearDown(board.dispose);
+      await settle();
+      final cursor = {'participantId': 'p_guest', 'x': 0.2, 'y': 0.6};
+      signal.emit('WB_CURSOR', cursor, roomId: 'other');
+      signal.emit('WB_CURSOR', {...cursor, 'participantId': 'p_demo'});
+      signal.emit('WB_CURSOR', {...cursor, 'participantId': 'unknown'});
+      signal.emit('WB_CURSOR', {...cursor, 'x': 1.01});
+      expect(board.presence.value, isEmpty);
+      signal.emit('WB_CURSOR', cursor);
+      expect(board.presence.value['p_guest']?.point, const Offset(.2, .6));
+      board.pointAt(const Offset(.1, .7), laser: true);
+      await settle();
+      final sent = signal.requests.singleWhere((r) => r.$1 == 'WB_CURSOR');
+      expect(sent.$2, {'x': .1, 'y': .7});
+      expect(sent.$3, 'r_demo');
+      expect(board.strokes, isEmpty);
+    },
+  );
 
   Matcher apiError(String code) =>
       throwsA(isA<ApiException>().having((error) => error.code, 'code', code));
@@ -429,14 +497,15 @@ void main() {
     expect(find.text('Ghi chú'), findsNothing);
     expect(find.text('Thông tin phòng'), findsNothing);
     expect(find.text('Trò chuyện'), findsNothing);
-    expect(find.text('Camera và hiệu ứng'), findsOneWidget);
+    expect(find.text('Thành viên'), findsNothing);
+    expect(find.text('Tệp'), findsNothing);
     expect(find.text('Chú thích màn hình'), findsNothing);
     for (final name in [
       'Giơ tay',
       'Biểu cảm',
-      'Chia sẻ',
+      'Hiệu ứng',
       'Bảng trắng',
-      'Tệp',
+      'Mini Game',
       'Ghi hình',
     ]) {
       expect(find.text(name), findsOneWidget);
@@ -628,6 +697,45 @@ void main() {
     },
   );
 
+  Future<void> manageGuest(WidgetTester t) async {
+    await t.tap(find.byTooltip('Danh sách thành viên'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('manage-p_guest')));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Tắt micro đúng người từ menu ⋮', (t) async {
+    await meeting(t);
+    signal.replies['STOP_PUBLISH'] = () => {
+      'delta': {'revision': 14, 'member': _guest(mic: false), 'userId': 42},
+    };
+    await manageGuest(t);
+    await tap(t, 'Tắt micro');
+    final request = signal.requests.last;
+    expect(request.$1, 'STOP_PUBLISH');
+    expect(request.$2['kind'], 'AUDIO');
+    expect(request.$2['targetParticipantId'], 'p_guest');
+    expect(room.otherParticipants.single.mediaState.micRequested, isFalse);
+  });
+
+  testWidgets('Menu ⋮ chọn sẵn người nhận quyền và chờ xác nhận', (t) async {
+    await meeting(t);
+    signal.replies['TRANSFER_HOST'] = () => {
+      'delta': {'revision': 14, 'host': 'p_guest'},
+    };
+    await manageGuest(t);
+    await tap(t, 'Chuyển chủ phòng');
+    expect(signal.requests.where((r) => r.$1 == 'TRANSFER_HOST'), isEmpty);
+    await tap(t, 'Chuyển quyền cho An');
+    final request = signal.requests.singleWhere((r) => r.$1 == 'TRANSFER_HOST');
+    expect(request.$2['targetParticipantId'], 'p_guest');
+    expect(room.isHost, isFalse);
+    await t.tap(find.byTooltip('Danh sách thành viên'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('manage-p_guest')), findsNothing);
+    expect(find.text('Tắt micro tất cả'), findsNothing);
+  });
+
   testWidgets('Chủ phòng thấy tay và tắt camera từ danh sách thành viên', (
     t,
   ) async {
@@ -649,16 +757,12 @@ void main() {
     expect(signal.requests.last.$2['kind'], 'VIDEO');
   });
 
-  testWidgets('Chủ phòng cấp quyền nhãn dán trong Cài đặt → Phân quyền', (
-    t,
-  ) async {
+  testWidgets('Chủ phòng cấp quyền nhãn dán từ menu thành viên', (t) async {
     await meeting(t);
     signal.replies['SET_STICKERS'] = () => {
       'delta': {'revision': 14, 'member': _guest(stickers: true), 'userId': 42},
     };
-    await tap(t, 'Thêm');
-    await tap(t, 'Cài đặt');
-    await tap(t, 'Phân quyền');
+    await manageGuest(t);
     await tap(t, 'Cho phép dùng nhãn dán');
     expect(signal.requests.last.$1, 'SET_STICKERS');
     expect(signal.requests.last.$2['targetParticipantId'], 'p_guest');
@@ -674,7 +778,6 @@ void main() {
       'delta': {'revision': 14, 'host': 'p_guest'},
     });
     await t.pumpAndSettle();
-    await tap(t, 'Thêm');
     await tap(t, 'Chia sẻ');
     expect(find.text('Bắt đầu chia sẻ'), findsOneWidget);
   });
@@ -744,13 +847,28 @@ void main() {
     },
   );
 
+  testWidgets('Cài đặt chỉ giữ các tùy chọn của phòng và kết thúc cuộc họp', (
+    t,
+  ) async {
+    await meeting(t);
+    await tap(t, 'Thêm');
+    expect(find.text('Quản lý phòng chờ'), findsOneWidget);
+    await tap(t, 'Cài đặt');
+    expect(find.text('Quản lý phòng chờ'), findsNothing);
+    expect(find.text('Quản lý thành viên'), findsNothing);
+    expect(find.text('Phòng chờ'), findsOneWidget);
+    expect(find.text('Khóa phòng'), findsOneWidget);
+    expect(find.text('Kết thúc cuộc họp'), findsOneWidget);
+  });
+
   testWidgets('Danh sách chờ dùng userId và chỉ đổi khi nhận bản mới', (
     t,
   ) async {
     await meeting(t);
     expect(find.byTooltip('Chất lượng mạng'), findsOneWidget);
     expect(find.byTooltip('1 người đang chờ'), findsOneWidget);
-    await tap(t, 'Thành viên');
+    await t.tap(find.byTooltip('Danh sách thành viên'));
+    await t.pumpAndSettle();
     await tap(t, 'Quản lý phòng chờ');
     await tap(t, 'Xem yêu cầu');
     await tap(t, 'Cho vào');
@@ -772,9 +890,9 @@ void main() {
         'delta': {'revision': 14, 'member': _guest(mic: false), 'userId': 42},
       };
       signal.replies['KICK'] = () => throw const ApiException('TIMEOUT');
-      await tap(t, 'Thêm');
-      await tap(t, 'Cài đặt');
-      await tap(t, 'Tắt micro');
+      await t.tap(find.byTooltip('Danh sách thành viên'));
+      await t.pumpAndSettle();
+      await tap(t, 'Tắt micro tất cả');
       await tap(t, 'Tắt tiếng tất cả');
       expect(
         signal.requests
@@ -784,11 +902,9 @@ void main() {
       );
       expect(find.text('Không có micro đang bật'), findsOneWidget);
       await tap(t, 'Hủy');
-      await tap(t, 'Thêm');
-      await tap(t, 'Cài đặt');
+      await manageGuest(t);
       await tap(t, 'Mời ra khỏi phòng');
       expect(find.text('Chặn tham gia lại'), findsNothing);
-      await tap(t, 'An');
       await tap(t, 'Mời An rời phòng');
       expect(find.textContaining('chưa phản hồi kịp'), findsOneWidget);
       expect(room.otherParticipants.single.displayName, 'An');

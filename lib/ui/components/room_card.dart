@@ -9,12 +9,14 @@ import '../theme/app_text_styles.dart';
 /// Thẻ hiển thị phòng thật từ `RoomInfo` (đang hoạt động hoặc gần đây) kèm mã mời `MMR-...`.
 class RoomCard extends StatelessWidget {
   final RoomInfo room;
+  final bool isHost;
   final bool isCleaning;
   final VoidCallback? onTap;
 
   const RoomCard({
     super.key,
     required this.room,
+    this.isHost = false,
     this.isCleaning = false,
     this.onTap,
   });
@@ -132,12 +134,25 @@ class RoomCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: AppDimensions.space8),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: tokens.textSecondary,
-                ),
+                if (effectiveOnTap != null && !room.isClosed) ...[
+                  const SizedBox(width: AppDimensions.space8),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: tokens.textSecondary,
+                  ),
+                ] else if (effectiveOnTap != null && isHost) ...[
+                  const SizedBox(width: AppDimensions.space8),
+                  Tooltip(
+                    message: 'Mở lại phòng',
+                    child: CircleAvatar(
+                      radius: 18,
+                      backgroundColor: tokens.mintSoft,
+                      foregroundColor: tokens.primary,
+                      child: const Icon(Icons.arrow_forward_rounded, size: 21),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

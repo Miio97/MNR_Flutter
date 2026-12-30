@@ -7,6 +7,7 @@ import '../api/api_client.dart';
 import '../api/api_exception.dart';
 import '../api/connection_state.dart';
 import '../api/signaling_client.dart';
+import 'app_policy.dart';
 import '../config.dart';
 import '../model/user.dart';
 import 'storage_service.dart';
@@ -26,15 +27,18 @@ final class SessionService extends ChangeNotifier {
       if (!signedIn || state != signal.state) return;
       if (state == ServerConnectionState.connected) {
         lastError = null;
+        unawaited(policy.refresh());
       } else if (signal.lastError != null) {
         lastError = signal.lastError;
       }
+      if (state != ServerConnectionState.connected) policy.disconnect();
       _publish();
     });
   }
 
   late final ApiClient api;
   final SignalingClient signal;
+  late final policy = PolicySync(signal);
   late final StreamSubscription<ServerConnectionState> _stateChanges;
   final StorageService storage;
   User? _user;
@@ -72,6 +76,7 @@ final class SessionService extends ChangeNotifier {
   }
 
   void _reset() {
+    policy.disconnect(clear: true);
     _version++;
     _opening = null;
     _restoring = false;
@@ -321,6 +326,7 @@ final class SessionService extends ChangeNotifier {
   /// Luôn dọn cục bộ. Trả lỗi nếu server chưa xác nhận thu hồi phiên.
   Future<void> logout() async {
     if (_disposed) return;
+    policy.disconnect(clear: true);
     ++_version;
     _opening = null;
     _expiry?.cancel();
@@ -350,6 +356,7 @@ final class SessionService extends ChangeNotifier {
     _disposed = true;
     unawaited(_stateChanges.cancel());
     _reset();
+    policy.dispose();
     signal.dispose();
     api.close();
     super.dispose();

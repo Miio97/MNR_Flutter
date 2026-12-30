@@ -8,23 +8,31 @@
 
 Đăng nhập bằng **tên đăng nhập** đúng chữ hoa, chữ thường. Email dùng để nhận OTP. Khi chọn **Lưu tài khoản**, ứng dụng lưu phiên trong kho bảo mật của thiết bị và xác minh lại với Java khi mở ứng dụng. **Đổi tài khoản** giữ phiên để chọn lại. **Đăng xuất** bỏ lưu tài khoản đang dùng và yêu cầu máy chủ thu hồi phiên. Sau khi đăng nhập, ứng dụng mở sảnh 5 tab (Trang chủ, Bản ghi, Khám phá, Lịch họp, Cài đặt Sáng/Tối) và kết nối sang giao diện trong cuộc họp. Trên [thanh điều hướng đáy](lib/ui/components/home_nav_bar.dart), tab đang chọn mở rộng để hiện tên bên cạnh biểu tượng.
 
-**[Ghi hình cuộc họp trên Android](docs/MEDIA_ARCHITECTURE.md#ghi-hình-cuộc-họp)** · Trong phòng, chọn **Thêm → Ghi hình → Bắt đầu ghi hình**. Thành viên cần xin quyền chủ phòng. Chạm chỉ báo ghi hình để tạm dừng, tiếp tục hoặc **Dừng và lưu bản ghi**. File MP4 xuất hiện trong tab **Bản ghi** của tài khoản trên thiết bị đã ghi. Ứng dụng tự dừng ghi khi vào nền, rời phòng, mất kết nối hoặc bị thu hồi quyền.
+**[Ghi hình cuộc họp trên Android](docs/MEDIA_ARCHITECTURE.md#ghi-hình-cuộc-họp)** · Trong phòng, chọn **Thêm → Ghi hình → Bắt đầu ghi hình**. Thành viên cần xin quyền chủ phòng. Chạm chỉ báo ghi hình để tạm dừng, tiếp tục hoặc **Dừng và lưu bản ghi**. File MP4 xuất hiện trong tab **Bản ghi** của tài khoản trên thiết bị đã ghi. Bản ghi giữ bố cục các ô video trong phòng. Khi có người chia sẻ màn hình, bản ghi ưu tiên hiển thị trọn nội dung và xếp các ô thành viên bên dưới hoặc bên phải. Ứng dụng dừng ghi khi bị ẩn hoàn toàn, rời phòng, mất kết nối hoặc bị thu hồi quyền.
 
 **[Hồ sơ và bảo mật](docs/api/account.md)** mở từ ảnh đại diện trên Trang chủ hoặc thẻ tên trong Cài đặt. Khi thay đổi tên hiển thị, tên đăng nhập hoặc email, nhấn **Lưu thay đổi**. Xác minh email mới bằng OTP. Ảnh chụp hoặc ảnh từ thư viện được xem trước và lưu riêng. Vào **Cài đặt → Đổi mật khẩu** để dùng mật khẩu hiện tại hoặc chọn **Quên mật khẩu?** để nhận mã qua email. Sau khi đổi, các thiết bị khác cần đăng nhập lại.
 
 **Cài đặt → Thiết bị cuộc họp** cho phép chọn camera trước/sau, mic và loa ưu tiên cho lần vào phòng tiếp theo. Có ba lựa chọn mic gồm **Mic trên máy** (mặc định), **Mic tai nghe có dây** và **Mic Bluetooth**. Chạm **Làm mới danh sách** để kiểm tra thiết bị sau khi kết nối. Khi chọn Bluetooth, hãy cấp quyền **Thiết bị ở gần** nếu Android yêu cầu. Nếu thiếu thiết bị đã chọn, ứng dụng dùng thiết bị khả dụng và giữ lựa chọn cho lần sau. Android có thể ghép mic và loa của cùng tai nghe Bluetooth. Các lựa chọn này, giao diện và chấm thông báo được lưu riêng theo tài khoản và máy chủ trên thiết bị.
 
-**Cài đặt → Trợ giúp và phản hồi** mở thẳng màn hình **Gửi và xem phản hồi** để báo lỗi, góp ý hoặc yêu cầu hỗ trợ bằng văn bản. Xem trạng thái và câu trả lời trong **Phản hồi đã gửi**. Xem [hợp đồng phản hồi qua WebSocket](docs/api/notification.md).
+**Cài đặt → Trợ giúp và phản hồi** mở màn hình **Gửi và xem phản hồi**. Android cho phép chọn, xem trước và gỡ một ảnh trước khi gửi. Xem trạng thái và câu trả lời trong **Phản hồi đã gửi**. Xem [hợp đồng phản hồi qua WebSocket](docs/api/notification.md).
+
+Xem [cách thử công cụ cuộc họp trên Android](docs/MEETING_TOOLS.md) để kiểm tra con trỏ, chọn đối tượng, quét màn hình, tìm kiếm, cửa sổ nổi và mốc bản ghi.
 
 Chạy `flutter run` để kết nối [máy chủ AWS](https://minimeetingroom.duckdns.org) qua HTTPS và WSS trên cổng 443. Không cần cùng Wi-Fi với Backend. Nếu trước đây chạy bằng `--dart-define-from-file`, hãy bỏ cấu hình LAN cũ và khởi chạy lại. Xem [cách đổi môi trường](docs/api/bridge.md).
 
 **[Khám phá](docs/EXPLORE.md)** dùng danh mục do Java công bố. Thử bộ lọc, nhãn dán và hình nền bằng camera, chọn **Áp dụng** rồi vào phòng bằng mã của máy chủ. Ứng dụng xử lý hình ảnh trên máy trước khi gửi tới người khác.
 
-Trên Trang chủ, **Vào phòng** mở lịch qua máy chủ. Trong **Phòng gần đây**, chủ phòng có thể chạm phòng đã đóng để mở lại sau khi máy chủ dọn xong. Nếu mất WSS, ứng dụng báo lỗi kết nối. Android và iOS đã có cấu hình nhận [liên kết mời](docs/JOIN_MEETING.md#lien-ket-moi). Cần xác minh tên miền cho từng bản ký phát hành.
+Trên Trang chủ, **Vào phòng** mở lịch qua máy chủ. Trong **Phòng gần đây**, chỉ chủ phòng thấy mũi tên **Mở lại phòng** sau khi máy chủ dọn xong phiên cũ. Chạm mũi tên hoặc thẻ phòng để mở lại. Nếu mất WSS, ứng dụng báo lỗi kết nối. Android và iOS đã có cấu hình nhận [liên kết mời](docs/JOIN_MEETING.md#lien-ket-moi). Cần xác minh tên miền cho từng bản ký phát hành.
 
 **[Tham gia cuộc họp](docs/JOIN_MEETING.md)** hướng dẫn phân biệt phòng thật với bản mẫu. Phòng thật dùng `flutter_webrtc` cho camera, micro, loa, hình ảnh và chia sẻ màn hình. Xem [kiến trúc Android](docs/MEDIA_ARCHITECTURE.md) và [quy trình nghiệm thu](docs/MEDIA_TESTING.md).
 
-**Công cụ cuộc họp** mở từ **Thêm**. Tùy quyền của bạn, các ô nhanh gồm Giơ tay, Biểu cảm, Chia sẻ, Bảng trắng, Tệp và Ghi hình. Khi đang phát, chọn **Dừng chia sẻ** để kết thúc ngay. Mở **Camera và hiệu ứng** để chọn hình nền, bộ lọc hoặc nhãn dán. Dùng nút **Chat** trên thanh chính để trò chuyện và chạm tên phòng để xem thông tin.
+Thanh điều khiển tự ẩn sau 5 giây không thao tác. Chạm vào vùng video để hiện lại, chạm lần nữa để ghim người nói. Khi đang giữ tay trên màn hình hoặc bật điều hướng hỗ trợ tiếp cận, thanh luôn hiện.
+
+Trên thanh điều khiển, chọn **Chia sẻ** để mở tùy chọn trình chiếu và âm thanh. Khi đang chia sẻ màn hình, chọn **Dừng** để kết thúc ngay. Dùng **Chat** để trò chuyện, chạm tên phòng để xem thông tin và chạm số người ở đầu phòng để xem danh sách thành viên.
+
+**Thêm** tập hợp các ô Giơ tay, Biểu cảm, Hiệu ứng, Bảng trắng, Mini Game và Ghi hình tùy quyền. Mở **Chat → Tệp chia sẻ** để gửi và nhận tệp. Nút Chat đếm cả tin nhắn và tệp chưa xem. Mở **Thêm → Hiệu ứng** rồi chạm vào bộ lọc, hình nền hoặc nhãn dán để đổi ngay trên video đang phát. Đóng bảng sẽ giữ lựa chọn cuối cùng.
+
+**Cửa sổ nổi** tự mở khi về màn hình chính trong phòng họp trên thiết bị Android hỗ trợ và cho phép Hình trong hình. Cửa sổ ưu tiên màn hình người khác đang chia sẻ, sau đó đến người được ghim hoặc đang nói. Chạm để mở rộng, hoặc mở lại ứng dụng để tiếp tục thao tác. Rời phòng sẽ tắt chế độ này.
 
 **Bảng trắng** mở từ **Thêm → Bảng trắng**. Thanh công cụ nổi ở cạnh dưới khi cầm dọc và chuyển sang trái khi xoay ngang. Chạm vào tỷ lệ ở góc trên bên phải để chọn **Vừa bảng** (xem đủ bảng 16∶9), **Lấp đầy** (mặc định 100%) hoặc **Toàn màn hình** (ẩn các thanh công cụ). Dùng hai ngón tay để thu phóng và di chuyển hoặc chọn **Kéo** để di chuyển bằng một ngón. Thao tác xem chỉ ảnh hưởng đến thiết bị của bạn.
 
@@ -36,9 +44,9 @@ Chạm lại **Bút** để ẩn hoặc hiện bảng màu nhanh khi cầm dọc
 
 **Chất lượng mạng** hiển thị bằng ba vạch sóng ở đầu phòng. Chạm vào biểu tượng để xem độ trễ, dao động và tỷ lệ mất gói. Chỉ số nào chưa đo được sẽ được ẩn. Khi cả ba vạch màu xám, ứng dụng đang chờ số liệu. Ứng dụng tự giảm chất lượng camera khi mạng yếu.
 
-Chủ phòng có thể cấp hoặc thu hồi quyền dùng nhãn dán cho từng người trong **Thêm → Cài đặt → Phân quyền**. Chạm ô video của thành viên để ưu tiên người đó, chạm lại để theo dõi người nói tự động.
+Trong danh sách thành viên, chủ phòng bấm **⋮** bên phải từng người để tắt micro, tắt camera, hạ tay, dừng chia sẻ, cấp hoặc thu hồi quyền dùng nhãn dán và ghi hình. Các mục hiển thị theo trạng thái của người đó. **Chuyển chủ phòng** và **Mời ra khỏi phòng** cần xác nhận đúng người đã chọn. **Tắt micro tất cả** áp dụng cho mọi người trừ chủ phòng. Thành viên có thể tự bật lại micro.
 
-Trong phòng thật, mở **Thêm → Cài đặt** để bật duyệt, khóa phòng, tắt micro, cấp quyền nhãn dán, chuyển quyền chủ phòng hoặc mời thành viên rời phòng. Vào **Thành viên → Quản lý phòng chờ** để duyệt hoặc từ chối yêu cầu. Thành viên có thể bật lại micro sau khi bị tắt. Chạm tên phòng để sao chép mã. Chủ phòng có thể chọn **Mời thành viên** để gửi thông báo trong ứng dụng theo địa chỉ email.
+Mở **Thêm → Cài đặt** để bật hoặc tắt chế độ duyệt, khóa phòng hoặc kết thúc cuộc họp. Để duyệt yêu cầu vào phòng, chạm biểu tượng đồng hồ ở đầu phòng khi có người chờ hoặc mở **Thêm → Quản lý phòng chờ**. Chạm tên phòng để sao chép mã hoặc chọn **Mời thành viên** để gửi thông báo trong ứng dụng theo địa chỉ email.
 
 Mở **Thêm → Mini Game** để xem [trò chơi trong phòng](docs/api/game.md). Chủ phòng chọn Vòng quay, Đua vịt hoặc Roulette, thời lượng từ 1 đến 60 giây và ít nhất hai người chơi. Máy chủ quyết định kết quả. Khi vào muộn hoặc kết nối lại, ứng dụng phát tiếp theo thời gian máy chủ.
 

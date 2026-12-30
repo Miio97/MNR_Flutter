@@ -281,6 +281,45 @@ void main() {
     expect(capture.calls, isEmpty);
   });
 
+  testWidgets('Cấp rồi thu hồi quyền ghi hình từ menu ⋮ đúng thành viên', (
+    t,
+  ) async {
+    await t.runAsync(() => setup());
+    final meeting = MockMeetingController(
+      RoomDemo.team,
+      roomSession: room,
+      liveRecording: recorder,
+    );
+    addTearDown(meeting.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: meetingTheme(),
+        home: Scaffold(
+          body: MeetingSheet(session: meeting, initial: Panel.members),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    for (final allow in [true, false]) {
+      signal.replies['RECORDING_PERMISSION'] = () =>
+          _snapshot(allow ? 2 : 3, allowed: allow ? ['p_guest'] : []);
+      final menu = find.byKey(const ValueKey('manage-p_guest'));
+      await t.ensureVisible(menu);
+      await t.tap(menu);
+      await t.pumpAndSettle();
+      await t.tap(
+        find.text(allow ? 'Cho phép ghi hình' : 'Thu hồi quyền ghi hình'),
+      );
+      await t.pumpAndSettle();
+      expect(signal.permission, {
+        'targetParticipantId': 'p_guest',
+        'allowed': allow,
+      });
+      expect(recorder.state!.allowed.contains('p_guest'), allow);
+      expect(capture.calls, isEmpty);
+    }
+  });
+
   testWidgets('Chủ phòng duyệt yêu cầu trực tiếp từ bảng ghi hình', (t) async {
     await showPanel(t, host: true);
     signal.push(_snapshot(2, requested: ['p_guest']));

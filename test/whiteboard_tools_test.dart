@@ -44,6 +44,48 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('Con trỏ laser tự ẩn mà không tạo nét', (t) async {
+    await open(t);
+    await select(t,'Tùy chọn bảng','Con trỏ laser');
+    await t.tapAt(t.getCenter(viewport));
+    await t.pump();
+    expect(board.presence.value,contains(''));
+    expect(board.strokes,isEmpty);
+    await t.pump(const Duration(milliseconds:700));
+    expect(board.presence.value,isEmpty);
+  });
+
+  testWidgets('Kéo và đổi kích thước ảnh giữ ID nét và ID tệp', (t) async {
+    await open(t);
+    final item = BoardStroke.local(
+      'IMAGE',
+      [const Offset(.42, .42), const Offset(.58, .58)],
+      Colors.black,
+      2,
+      text: '27',
+    );
+    await board.add(item);
+    await t.pumpAndSettle();
+    await select(t, 'Tùy chọn bảng', 'Chọn đối tượng');
+    await t.dragFrom(t.getCenter(viewport), const Offset(-22, -17));
+    await t.pumpAndSettle();
+    final moved = board.strokes.single;
+    expect(moved.points.first.dx, lessThan(.42));
+    expect(moved.points.last.dx - moved.points.first.dx, closeTo(.16, .001));
+    final handle = find.descendant(
+      of: viewport,
+      matching: find.byIcon(Icons.open_in_full),
+    );
+    await t.dragFrom(t.getCenter(handle), const Offset(28, 22));
+    await t.pumpAndSettle();
+    final resized = board.strokes.single;
+    expect(resized.id, item.id);
+    expect(resized.text, '27');
+    expect(resized.points.first, moved.points.first);
+    expect(resized.points.last.dx, greaterThan(moved.points.last.dx));
+    expect(resized.points.last.dy, greaterThan(moved.points.last.dy));
+  });
+
   testWidgets('Bảng màu nổi đổi màu, độ dày và giữ lựa chọn khi xoay', (
     t,
   ) async {

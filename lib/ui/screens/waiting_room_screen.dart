@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
@@ -14,6 +15,7 @@ import '../../controller/room_controller.dart';
 import '../../main.dart';
 import '../../model/media_device.dart';
 import '../../model/participant.dart';
+import '../components/audio_check.dart';
 import '../../model/room.dart';
 import '../../services/room_session_service.dart';
 import '../dialogs/permission_dialog.dart';
@@ -613,6 +615,14 @@ class _RoomWaitingScreenState extends State<RoomWaitingScreen> {
                   ],
                 ),
 
+                if (!waitingApproval &&
+                    defaultTargetPlatform == TargetPlatform.android)
+                  AudioCheck(
+                    trackId: _media.audio.stream
+                        ?.getAudioTracks()
+                        .firstOrNull
+                        ?.id,
+                  ),
                 if (waitingApproval) ...[
                   const SizedBox(height: 14),
                   _ApprovalPendingBanner(

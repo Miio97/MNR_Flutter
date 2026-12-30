@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../controller/media_controller.dart';
+import '../model/recording_layout.dart';
 
 abstract interface class RecordingCapture {
   bool get supported;
@@ -17,7 +18,19 @@ abstract interface class RecordingCapture {
 
 /// Pass track handles to the Android encoder. No media bytes cross this channel.
 final class AndroidRoomCapture implements RecordingCapture {
-  AndroidRoomCapture(this.media);
+  AndroidRoomCapture(this.media, {required this.layout});
+
+  final RecordingLayout? Function() layout;
+  RecordingLayout? _stage;
+  late bool _portrait;
+
+  double? get _shareAspect {
+    final frame = media.remoteScreen?.value;
+    if (frame == null || frame.width <= 0 || frame.height <= 0) return null;
+    return frame.aspectRatio; // Includes the WebRTC rotation metadata.
+  }
+
+  Timer? _layoutTimer;
 
   final MediaController media;
   static const _channel = MethodChannel('mmr/room_recorder');
@@ -34,13 +47,11 @@ final class AndroidRoomCapture implements RecordingCapture {
 
   List<Map<String, String>> _sources() {
     final session = media.roomSession!;
-    final people = {
-      for (final p in session.participants) p.participantId: p.displayName,
-    };
+    final people = {for (final p in session.participants) p.participantId};
     final sources = <Map<String, String>>[];
     void add(String? person, String kind, String? id, [String peer = '']) {
       if (person == null ||
-          !people.containsKey(person) ||
+          !people.contains(person) ||
           id == null ||
           id.isEmpty) {
         return;
@@ -48,7 +59,6 @@ final class AndroidRoomCapture implements RecordingCapture {
       sources.add({
         'key': '$kind/$person',
         'kind': kind,
-        'label': people[person]!,
         'trackId': id,
         'peerConnectionId': peer,
       });
@@ -71,21 +81,22 @@ final class AndroidRoomCapture implements RecordingCapture {
     for (final track in media.receivedTracks) {
       add(track.participantId, track.kind, track.id, track.peer);
     }
-    // Keep an audio-only meeting identifiable without recording any app UI.
-    if (!sources.any((s) => s['kind'] == 'VIDEO' || s['kind'] == 'SCREEN')) {
-      sources.add({
-        'kind': 'TITLE',
-        'key': 'title',
-        'label': session.room?.name ?? 'Mini Meeting Room',
-        'names': people.values.take(12).join('  ·  '),
-      });
-    }
-    return sources;
+    return _stage!.compose(
+      sources,
+      people,
+      portrait: _portrait,
+      shareAspect: _shareAspect,
+    );
   }
 
   void _listen() {
     if (_listening) return;
     _listening = true;
+    // Scrolling, resizing and pinning can change geometry without a track event.
+    _layoutTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      _stage = layout() ?? _stage;
+      unawaited(_changed());
+    });
     media.addListener(_changed);
     media.roomSession!.addListener(_changed);
     _changed();
@@ -94,6 +105,8 @@ final class AndroidRoomCapture implements RecordingCapture {
   void _detach() {
     if (!_listening) return;
     _listening = false;
+    _layoutTimer?.cancel();
+    _layoutTimer = null;
     media.removeListener(_changed);
     media.roomSession!.removeListener(_changed);
   }
@@ -126,6 +139,9 @@ final class AndroidRoomCapture implements RecordingCapture {
     if (!supported || _id != null || !media.joined || !media.inMeetingView) {
       throw StateError('Recording unavailable');
     }
+    _stage = layout();
+    if (_stage == null) throw StateError('Meeting stage unavailable');
+    _portrait = _stage!.portraitAtStart(_shareAspect);
     final id = ++_nextId;
     _id = id;
     _channel.setMethodCallHandler((call) async {
@@ -135,8 +151,8 @@ final class AndroidRoomCapture implements RecordingCapture {
         );
       }
     });
-    _last = _sources();
     try {
+      _last = _sources();
       final opening = _channel.invokeMethod<void>('start', {
         'id': id,
         'path': path,
@@ -167,6 +183,7 @@ final class AndroidRoomCapture implements RecordingCapture {
 
   @override
   Future<void> resume() async {
+    _stage = layout() ?? _stage;
     _last = _sources();
     await _channel.invokeMethod<void>('resume', {'id': _id, 'sources': _last});
     if (_id != null) _listen();
@@ -178,6 +195,7 @@ final class AndroidRoomCapture implements RecordingCapture {
     if (id == null) return;
     _detach();
     _id = null;
+    _stage = null;
     _last = const [];
     _channel.setMethodCallHandler(null);
     await _channel.invokeMethod<void>('stop', {'id': id});

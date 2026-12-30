@@ -23,7 +23,7 @@ class VideoTile extends StatelessWidget {
   });
   final Participant person;
   final int? photo;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final bool active, small;
   final double radius, strength;
   final int effect, background;
@@ -37,7 +37,7 @@ class VideoTile extends StatelessWidget {
     return Semantics(
       label:
           '$name, mic ${media.micRequested ? "bật" : "tắt"}, camera ${media.cameraRequested ? "bật" : "tắt"}',
-      button: true,
+      button: onTap != null,
       child: GestureDetector(
         onTap: onTap,
         child: Container(

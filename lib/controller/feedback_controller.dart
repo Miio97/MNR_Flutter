@@ -74,7 +74,7 @@ final class FeedbackController extends ChangeNotifier {
     }
   }
 
-  Future<void> send(FeedbackKind kind, String text) async {
+  Future<void> send(FeedbackKind kind, String text, {String image = ''}) async {
     if (_sending) throw const ApiException('SERVER_BUSY');
     if (!active) throw const ApiException('SESSION_INVALID');
     _sending = true;
@@ -82,7 +82,7 @@ final class FeedbackController extends ChangeNotifier {
     try {
       await _connect();
       if (!active) throw const ApiException('SESSION_INVALID');
-      await _api.send(kind, text);
+      await _api.send(kind, text, image: image);
     } catch (error) {
       throw ApiException.transport(error);
     } finally {

@@ -144,7 +144,15 @@ class MeetingHeader extends StatelessWidget {
             stats: session.liveMedia?.monitor?.linkStats,
             onTap: () => open(Panel.network),
           ),
-          chip('d07190e9', '${session.members.length}', Panel.members, ink),
+          Tooltip(
+            message: 'Danh sách thành viên',
+            child: chip(
+              'd07190e9',
+              '${session.members.length}',
+              Panel.members,
+              ink,
+            ),
+          ),
         ],
       ),
     );

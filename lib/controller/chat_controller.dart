@@ -119,6 +119,14 @@ final class ChatController extends ChangeNotifier {
   int _roomEpoch = 0;
 
   final Map<int, ChatEntry> _confirmedById = <int, ChatEntry>{};
+  int? _pin;
+  ChatEntry? get pinned => _confirmedById[_pin];
+
+  void pin(int? id) {
+    if (id != null && !_confirmedById.containsKey(id)) return;
+    _pin = id;
+    _publish();
+  }
   final Map<String, ChatEntry> _draftsByClientId = <String, ChatEntry>{};
   final List<String> _draftOrder = <String>[];
 
@@ -258,6 +266,7 @@ final class ChatController extends ChangeNotifier {
     _boundRoomId = roomId;
     _boundUserId = userId;
     _wasReconnecting = false;
+    _pin = null;
     _confirmedById.clear();
     _draftsByClientId.clear();
     _draftOrder.clear();
@@ -283,6 +292,7 @@ final class ChatController extends ChangeNotifier {
     _boundRoomId = null;
     _boundUserId = null;
     _wasReconnecting = false;
+    _pin = null;
     _confirmedById.clear();
     _draftsByClientId.clear();
     _draftOrder.clear();

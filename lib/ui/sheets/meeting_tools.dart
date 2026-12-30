@@ -22,18 +22,17 @@ extension _Tools on _SheetState {
                   ),
                   ('Biểu cảm', '6d440f0e', 1, () => go(Panel.reactions)),
                 ],
-                if (s.can(Panel.share))
+                if (s.can(Panel.effects))
                   (
-                    s.sharing ? 'Dừng chia sẻ' : 'Chia sẻ',
-                    'f92851e4',
-                    s.sharing ? 5 : 2,
+                    'Hiệu ứng',
+                    'effects',
+                    4,
                     () {
-                      if (s.sharing) {
-                        s.media(share: false);
-                        close();
-                      } else {
-                        go(Panel.share);
-                      }
+                      final live = s.liveMedia;
+                      if (live == null) return go(Panel.effects);
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      showCameraEffects(nav.context, live);
                     },
                   ),
                 if (s.can(Panel.board))
@@ -48,16 +47,14 @@ extension _Tools on _SheetState {
                       draw(false);
                     },
                   ),
-                if (s.can(Panel.files))
+                if (s.game != null && widget.onOpenGame != null)
                   (
-                    'Tệp',
-                    'e9a00dc7',
+                    'Mini Game',
+                    'game',
                     0,
                     () {
-                      final open = widget.onOpenSidePanel;
-                      if (open == null) return go(Panel.files);
                       close();
-                      open(Panel.files);
+                      widget.onOpenGame!();
                     },
                   ),
                 if (s.can(Panel.record))
@@ -73,21 +70,19 @@ extension _Tools on _SheetState {
               selected: s.hand ? 'Hạ tay' : null,
               quick: true,
               iconOverrides: {
+                'effects': iconBox(
+                  'effects',
+                  4,
+                  symbol: Icons.auto_awesome_outlined,
+                ),
+                'game': iconBox(
+                  'game',
+                  0,
+                  symbol: Icons.sports_esports_outlined,
+                ),
                 if (recording) '7fdd3071': RecordingTimer(recorder),
-                if (s.sharing)
-                  'f92851e4': const Icon(
-                    Icons.stop_screen_share_outlined,
-                    color: pink,
-                  ),
               },
             ),
-            if (s.sharing && s.sharingAudio)
-              row(
-                'Âm thanh chia sẻ',
-                'Đang phát âm thanh hệ thống',
-                icon: 'd804ab58',
-                tap: () => go(Panel.share),
-              ),
             if (s.liveMedia != null &&
                 (s.sharing || s.hasRemoteScreen) &&
                 widget.onDraw != null)
@@ -100,29 +95,7 @@ extension _Tools on _SheetState {
                   widget.onDraw!(true);
                 },
               ),
-            if (s.can(Panel.effects))
-              row(
-                'Camera và hiệu ứng',
-                'Hình nền, bộ lọc, nhãn dán',
-                leading: const Icon(Icons.auto_awesome_outlined, color: mint),
-                tap: () {
-                  final live = s.liveMedia;
-                  if (live == null) return go(Panel.effects);
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  showCameraEffects(nav.context, live);
-                },
-              ),
-            if (s.game != null && widget.onOpenGame != null)
-              row(
-                'Mini Game',
-                'Vòng quay, đua vịt và roulette',
-                leading: const Icon(Icons.sports_esports_rounded, color: mint),
-                tap: () {
-                  close();
-                  widget.onOpenGame!();
-                },
-              ),
+            if (s.isHost) section('Quản lý phòng'),
             if (s.isHost) waitingRow(),
             if (s.can(Panel.settings))
               row(
@@ -132,7 +105,7 @@ extension _Tools on _SheetState {
                 tap: () => go(Panel.settings),
               ),
           ],
-          inviteButton(secondary: true),
+          inviteButton(),
         );
       case Panel.reactions:
       case Panel.stickers:
@@ -191,7 +164,7 @@ extension _Tools on _SheetState {
               end: !appOnly ? badge('Đã chọn') : const SizedBox.shrink(),
             ),
             row(
-              s.isLiveRoom ? 'Chỉ một ứng dụng' : 'Chỉ một ứng dụng',
+              'Chỉ một ứng dụng',
               s.isLiveRoom
                   ? 'Chọn một ứng dụng nếu Android hỗ trợ. Kiểm tra phạm vi trước khi đồng ý.'
                   : 'Giữ các ứng dụng khác ở chế độ riêng tư',
